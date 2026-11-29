@@ -5,6 +5,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
+from tests.conftest import IDLE_DAILY
+
 from app.db import engine
 from app.main import app
 from app.models import AuditLog
@@ -24,7 +26,7 @@ def test_create_and_get_owner(client, owner):
     r = client.get(f"/api/v1/owners/{owner['id']}")
     assert r.status_code == 200
     assert r.json()["language"] == "kn"
-    assert r.json()["idle_windows"] == [{"dow": 6, "start": "09:00", "end": "14:00"}]
+    assert r.json()["idle_windows"] == IDLE_DAILY
 
 
 def test_duplicate_owner_phone_conflicts(client, owner):

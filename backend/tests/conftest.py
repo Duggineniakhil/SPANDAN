@@ -61,11 +61,16 @@ def client() -> TestClient:
     return TestClient(app, headers=AUTH)
 
 
+# Idle hours every day: a single weekly window made slot tests fail on that day's afternoon,
+# when the next window fell past the repair deadline.
+IDLE_DAILY = [{"dow": d, "start": "09:00", "end": "14:00"} for d in range(7)]
+
+
 @pytest.fixture
 def owner(client) -> dict:
     r = client.post("/api/v1/owners", json={
         "name": "Ramesh", "phone": "+919876543210", "language": "kn", "spending_limit_inr": 2500,
-        "idle_windows": [{"dow": 6, "start": "09:00", "end": "14:00"}],
+        "idle_windows": IDLE_DAILY,
     })
     assert r.status_code == 201, r.text
     return r.json()
