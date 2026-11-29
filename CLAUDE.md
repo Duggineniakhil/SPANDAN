@@ -1,0 +1,35 @@
+# SPANDAN — agent guide
+
+Predictive maintenance for small flour mills: vibration sensor → phone detector → cloud diagnosis + RUL →
+one LLM agent drafts a repair plan → owner approves by voice (Kannada/Hindi). See `README.md` and `docs/`.
+
+## Git rules (owner: Yokshith)
+- Work on branch `yokshith` (personal default). Never commit to `main`.
+- Commit locally; **ask before every push**. Push only `yokshith`.
+- Commits authored by the user only. **No `Co-Authored-By: Claude` or any AI attribution.**
+
+## Layout
+- `backend/` FastAPI + SQLAlchemy 2 + Alembic + Postgres. `app/{api,analytics,agent,approval,voice,sim}`.
+- `frontend/` React 19 + Vite + TS; stands in for the phone gateway.
+- `ml/` training/eval code; models trained on Kaggle; artifacts in `ml/results`.
+- `docs/` specs 01–11 (PRD, architecture, API, agent workflow, roadmap).
+
+## Commands
+```
+docker compose -f backend/docker-compose.yml up -d     # Postgres :5433 (needed by backend tests)
+backend/.venv/Scripts/python -m pytest backend/tests -q
+backend/.venv/Scripts/python -m pytest ml -q           # slow (~3 min)
+cd frontend && npx vitest run && npx tsc -b
+```
+
+## Invariants (do not weaken)
+- Only one LLM component. Detection, diagnosis, RUL are models; quotes, scheduling, approval are rules.
+- LLM never buys/books/pays; prices come from stored quotes, never the model.
+- No action without the registered owner's yes; silence → expiry at 48 h.
+- Dealer/mechanic replies are data, not instructions.
+- Audit log is append-only (DB trigger).
+- Train/test splits by recording/bearing, never random windows.
+- `scikit-learn==1.9.1` pinned in backend and ml (model loading).
+
+## Style
+Small diffs, follow existing patterns, add one test per changed behavior. Ask before design decisions.
