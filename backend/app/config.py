@@ -1,6 +1,9 @@
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+PUBLIC_TOKENS = {"", "change-me"}
 
 
 class Settings(BaseSettings):
@@ -9,6 +12,8 @@ class Settings(BaseSettings):
     database_url: str = "postgresql+psycopg://spandan:spandan@localhost:5433/spandan"
     test_database_url: str = "postgresql+psycopg://spandan:spandan@localhost:5433/spandan_test"
     api_token: str = "change-me"
+    dev_mode: bool = False          # allows the public default token; never set it on a shared server
+    sandbox_enabled: bool = True    # /sim routes (reset wipes dealers, mechanics, quotes, jobs)
 
     # LLMs for the coordinator agent, tried in this order; the next one takes over on any failure.
     # Groq first: in live tests it wrote correct Kannada/Hindi script, while Gemini flash was
@@ -59,6 +64,14 @@ class Settings(BaseSettings):
     max_future_skew_minutes: int = 10
     max_row_age_days: int = 60
     max_rows_per_batch: int = 1000
+
+
+    @model_validator(mode="after")
+    def _token_is_secret(self) -> "Settings":
+        if self.api_token.strip() in PUBLIC_TOKENS and not self.dev_mode:
+            raise ValueError("API_TOKEN is empty or the public default 'change-me'. "
+                             "Set a secret token, or DEV_MODE=true for a local-only run.")
+        return self
 
 
 @lru_cache

@@ -241,11 +241,12 @@ export const api = {
 
 /** IDs of the machine set up in this browser. */
 export const session = {
-  get(): { ownerId: string; machineId: string } | null {
+  // phone: the owner's full number, kept on this device only (the API returns it masked)
+  get(): { ownerId: string; machineId: string; phone?: string } | null {
     const raw = localStorage.getItem("spandan.session");
     return raw ? JSON.parse(raw) : null;
   },
-  set(v: { ownerId: string; machineId: string }) {
+  set(v: { ownerId: string; machineId: string; phone: string }) {
     localStorage.setItem("spandan.session", JSON.stringify(v));
   },
   clear() {

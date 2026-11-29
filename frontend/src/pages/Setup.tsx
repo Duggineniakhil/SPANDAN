@@ -30,7 +30,7 @@ export default function Setup() {
       const m = await api.createMachine({
         owner_id: o.id, ...machine, sensor_id: `sim-${crypto.randomUUID().slice(0, 8)}`,
       });
-      session.set({ ownerId: o.id, machineId: m.id });
+      session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone });
       nav("/monitor?start=baseline");
     } catch (err) {
       setError((err as Error).message);

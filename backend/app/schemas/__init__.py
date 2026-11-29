@@ -3,7 +3,7 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
 Language = Literal["kn", "hi", "en"]
 HHMM = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
@@ -49,6 +49,11 @@ class OwnerOut(BaseModel):
     lat: float | None
     lng: float | None
     created_at: datetime
+
+    @field_serializer("phone")
+    def _mask_phone(self, phone: str) -> str:
+        # The token is shared, so the full number must not be readable back: it is what approves plans.
+        return "•" * max(len(phone) - 4, 0) + phone[-4:]
 
 
 # ---------- Machines ----------

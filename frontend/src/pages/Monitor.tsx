@@ -36,7 +36,8 @@ export default function Monitor() {
     let gw: Gateway | null = null;
     let unsub = () => {};
     let cancelled = false; // StrictMode runs effects twice; ignore the stale request
-    api.getOwner(ids.ownerId).then((o) => !cancelled && setOwner(o)).catch(() => {});
+    // decisions are sent from this device's own number; the API only returns its last 4 digits
+    api.getOwner(ids.ownerId).then((o) => !cancelled && setOwner({ ...o, phone: ids.phone ?? o.phone })).catch(() => {});
     api.getMachine(ids.machineId).then((m) => {
       if (cancelled) return;
       setMachine(m);

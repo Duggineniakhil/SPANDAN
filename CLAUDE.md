@@ -30,6 +30,8 @@ cd frontend && npx vitest run && npx tsc -b
 - Audit log is append-only (DB trigger).
 - Train/test splits by recording/bearing, never random windows.
 - `scikit-learn==1.9.1` pinned in backend and ml (model loading).
+- Startup refuses `API_TOKEN` empty/`change-me` unless `DEV_MODE=true`. `SANDBOX_ENABLED=false` on shared servers.
+- Owner phone is returned masked (last 4); the web app keeps the full number in its local session.
 
 ## Style
 Small diffs, follow existing patterns, add one test per changed behavior. Ask before design decisions.

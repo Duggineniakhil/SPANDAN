@@ -5,7 +5,8 @@ Start it first:  docker compose up -d
 import os
 
 # Point the app at the test database before any app module creates its engine.
-from app.config import Settings
+os.environ["API_TOKEN"] = "test-token"
+from app.config import Settings  # noqa: E402
 
 _test_url = Settings().test_database_url
 os.environ["DATABASE_URL"] = _test_url

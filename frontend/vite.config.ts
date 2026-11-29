@@ -6,11 +6,11 @@ import react from "@vitejs/plugin-react";
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
   const target = env.API_URL || "http://localhost:8000";
-  const token = env.API_TOKEN || "change-me";
+  // No fallback token: without API_TOKEN the backend answers 401 instead of trusting a public default.
   const proxy = {
     target,
     changeOrigin: true,
-    headers: { Authorization: `Bearer ${token}` },
+    headers: env.API_TOKEN ? { Authorization: `Bearer ${env.API_TOKEN}` } : {},
   };
   return {
     plugins: [react()],

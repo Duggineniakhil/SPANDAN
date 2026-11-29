@@ -1,16 +1,22 @@
 from typing import Literal
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.audit import audit
+from app.config import get_settings
 from app.db import get_db
 from app.models import Message
 from app.schemas import MessageOut
 from app.sim.seed import reset
 
-router = APIRouter(prefix="/sim", tags=["sandbox"])
+def require_sandbox() -> None:
+    if not get_settings().sandbox_enabled:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Not Found")
+
+
+router = APIRouter(prefix="/sim", tags=["sandbox"], dependencies=[Depends(require_sandbox)])
 
 
 @router.post("/reset")

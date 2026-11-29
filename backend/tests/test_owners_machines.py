@@ -27,10 +27,11 @@ def test_create_and_get_owner(client, owner):
     assert r.status_code == 200
     assert r.json()["language"] == "kn"
     assert r.json()["idle_windows"] == IDLE_DAILY
+    assert r.json()["phone"] == "•••••••••3210" and owner["phone"] == "•••••••••3210"  # never the full number
 
 
 def test_duplicate_owner_phone_conflicts(client, owner):
-    r = client.post("/api/v1/owners", json={"name": "Other", "phone": owner["phone"], "language": "hi"})
+    r = client.post("/api/v1/owners", json={"name": "Other", "phone": "+919876543210", "language": "hi"})
     assert r.status_code == 409
 
 
