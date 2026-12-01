@@ -34,6 +34,12 @@ class _Stop(Exception):
         self.reason = reason
 
 
+def _stopped(turn) -> str:
+    """Why the attempt ended, with the model's own last words (kept short) for the audit log."""
+    said = " ".join((turn.text or "").split())[:200]
+    return "model stopped without submitting a plan" + (f" (it said: {said})" if said else "")
+
+
 def _run_once(ctx: AgentContext, provider: Provider, max_calls: int, deadline: float,
               owner_request: str | None = None) -> int:
     """One attempt with one provider. Returns the number of tool calls; raises _Stop or ProviderError."""
@@ -51,7 +57,7 @@ def _run_once(ctx: AgentContext, provider: Provider, max_calls: int, deadline: f
             if ctx.plan_id:
                 return calls
             if nudged:
-                raise _Stop("model stopped without submitting a plan")
+                raise _Stop(_stopped(turn))
             # one reminder, then give up
             nudged = True
             results = None
@@ -59,7 +65,7 @@ def _run_once(ctx: AgentContext, provider: Provider, max_calls: int, deadline: f
             if turn.refused:
                 raise _Stop(f"model declined: {turn.text}")
             if not turn.tool_calls:
-                raise _Stop("model stopped without submitting a plan")
+                raise _Stop(_stopped(turn))
         results = []
         for call in turn.tool_calls:
             calls += 1

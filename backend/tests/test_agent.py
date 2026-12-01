@@ -88,6 +88,25 @@ def test_slots_can_be_narrowed_to_the_afternoon(ctx):
     assert err
 
 
+def test_slots_can_wait_for_an_out_of_stock_part(ctx):
+    """Found by the agent eval (#15): the part arrived in 2 days, but the 3 earliest slots were all before that."""
+    ctx.diagnosis.rul_days_low = 6.0
+    out, err = call(ctx, "find_repair_slots", skill="bearing", part_lead_time_days=2)
+    assert not err, out
+    for s in out["slots"]:
+        assert ctx.db.get(MechanicSlot, uuid.UUID(s["slot_id"])).start_at >= ctx.now + timedelta(days=2)
+    assert call(ctx, "find_repair_slots", skill="bearing", part_lead_time_days=-1)[1]
+
+
+def test_slots_can_be_limited_to_affordable_mechanics(ctx):
+    """Found by the agent eval (#8): on a tight budget the cheaper mechanic's slot was not among the 3 earliest."""
+    cheapest = min(m.rate_inr for m in ctx.db.scalars(select(Mechanic)) if "bearing" in (m.skills or []))
+    out, err = call(ctx, "find_repair_slots", skill="bearing", max_rate_inr=cheapest)
+    assert not err, out
+    assert {s["rate_inr"] for s in out["slots"]} == {cheapest}
+    assert call(ctx, "find_repair_slots", skill="bearing", max_rate_inr=cheapest - 1)[1]  # nobody that cheap
+
+
 def test_zero_days_left_is_the_tightest_deadline_not_none(ctx):
     """Found by the replay tool: 0.0 days left was treated as 'no deadline' and a slot a day later was booked."""
     ctx.diagnosis.rul_days_low, ctx.diagnosis.rul_days_high, ctx.diagnosis.rul_status = 0.0, 0.02, "ok"
@@ -129,7 +148,7 @@ def test_submit_plan_builds_prices_server_side(ctx):
                                   "bearing_without_part", "wrong_bearing", "wrong_skill", "part_arrives_late",
                                   "two_bearings", "quote_without_price", "stale_quote", "unknown_slot", "slot_taken",
                                   "slot_too_soon", "slot_after_deadline", "outside_idle_hours", "empty_script",
-                                  "script_too_long"])
+                                  "script_too_long", "part_for_non_bearing"])
 def test_submit_plan_rules(ctx, case):
     qid, sid = _quote_and_slot(ctx)
     args = dict(quote_id=qid, slot_id=sid, fault_code="bearing_outer", summary_en="x", voice_script=KANNADA_SCRIPT)
@@ -180,6 +199,9 @@ def test_submit_plan_rules(ctx, case):
         args["voice_script"] = "   "
     elif case == "script_too_long":
         args["voice_script"] = KANNADA_SCRIPT * 20
+    elif case == "part_for_non_bearing":  # found by the Lyzr eval: misalignment plan bought a bearing anyway
+        ctx.diagnosis.faults = [*ctx.diagnosis.faults, {"fault": "misalignment", "confidence": 0.7, "evidence": "2x"}]
+        args["fault_code"] = "misalignment"
     out, err = call(ctx, "submit_plan", **args)
     assert err and "rejected" in out["error"]
     expect = {"bearing_without_part": "needs the replacement bearing", "wrong_bearing": "not this machine's bearing",
@@ -187,7 +209,8 @@ def test_submit_plan_rules(ctx, case):
               "two_bearings": "orders 1 bearing", "quote_without_price": "has no price", "stale_quote": "older than 24 hours",
               "unknown_slot": "unknown slot_id", "slot_taken": "no longer free", "slot_too_soon": "starts too soon",
               "slot_after_deadline": "after the repair deadline", "outside_idle_hours": "outside the owner's idle hours",
-              "empty_script": "voice_script is empty", "script_too_long": "too long"}
+              "empty_script": "voice_script is empty", "script_too_long": "too long",
+              "part_for_non_bearing": "needs no part"}
     if case in expect:
         assert expect[case] in out["error"]
     assert ctx.plan_id is None and ctx.failed_submissions == 1

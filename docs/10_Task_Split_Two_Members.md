@@ -85,7 +85,7 @@ Until the other side is ready, each member mocks the other: M1 uses a mock serve
 - [x] **M2-08** Sandbox simulator: dealers + parts catalog + mechanics + weekly slot calendars; `/sim/reset`
 - [x] **M2-09** Messy multilingual dealer replies (kn/hi/en mix) and one prompt-injection reply
 - [x] **M2-10** Agent tools: `get_machine_context`, `search_parts` (rule-ranked), `request_quote`, `find_repair_slots` (rule-ranked: idle windows × free slots × RUL deadline), `check_mechanic_availability`, `submit_plan`, all with strict JSON schemas
-- [x] **M2-11** Agent loop (Groq + Gemini fallback, provider-neutral wrapper, 12-call cap, 90 s timeout, fallback on any failure)
+- [x] **M2-11** Agent loop (Lyzr Agent Studio primary since 1 Dec 2026, Groq + Gemini fallback, provider-neutral wrapper, 12-call cap, 90 s timeout, fallback on any failure)
 - [x] **M2-12** System prompt + voice-script instructions (doc 06 §7)
 
 ### Week 3–4 · Rules & approval engine

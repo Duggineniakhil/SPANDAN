@@ -9,7 +9,7 @@ must send and read to plug into it, and a sensible order to build in.
 |------|--------|
 | Backend API + DB (M2-01 – M2-05) | ✅ live: owners, machines, baseline, telemetry, health, audit |
 | Anomaly events + server backup rule (M2-07) | ✅ |
-| Sandbox dealers/mechanics + coordinator agent (M2-08 – M2-12) | ✅ Groq + Gemini fallback, writes the plan and the owner's message in Kannada/Hindi |
+| Sandbox dealers/mechanics + coordinator agent (M2-08 – M2-12) | ✅ Lyzr agent (Groq + Gemini fallback), writes the plan and the owner's message in Kannada/Hindi |
 | Approval engine (M2-13 – M2-18) | ✅ owner approve/reject (only from the registered number), executor, 24 h reminder, 48 h expiry, owner messages |
 | Diagnosis + RUL (M2-19 – M2-26) | ✅ trained, evaluated and live: every alert is diagnosed from raw windows and gets days-left |
 | Voice (Gnani) (M2-27 – M2-31) | ✅ voice note out, spoken reply in, re-plan on a request |

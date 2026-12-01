@@ -61,8 +61,11 @@ Tests use the `spandan_test` database and wipe it between tests.
 
 ## Coordinator agent
 
-Set `GROQ_API_KEY` and/or `GEMINI_API_KEY` in `.env`. `AGENT_PROVIDERS=groq,gemini` sets the order; the next
-provider takes over on any failure (API error, timeout, or plans the rules keep rejecting). Without keys,
+The agent's reasoning runs on **Lyzr Agent Studio** (primary); Groq and Gemini are fallbacks. Set `LYZR_API_KEY` in `.env`
+and run `python scripts/lyzr_setup.py` once: it creates the coordinator agent on Lyzr and saves `LYZR_AGENT_ID`.
+The tools still run on our server, behind the plan rules: each call sends Lyzr the task, the tool schemas and the
+conversation so far, and the agent answers one JSON object (`tool_calls` or `done`). Optional `GROQ_API_KEY` /
+`GEMINI_API_KEY`. `AGENT_PROVIDERS=lyzr,groq,gemini` sets the order; the next provider takes over on any failure (API error, timeout, or plans the rules keep rejecting). Without keys,
 events are still diagnosed but not planned. Run `POST /api/v1/sim/reset` once so there are dealers and mechanics.
 
 Code: `app/agent/` (tools, provider wrapper, loop, prompt), `app/sim/` (sandbox), `app/events.py`,
@@ -88,7 +91,7 @@ ffmpeg must be on the PATH to accept browser/phone recordings (WebM, OGG, M4A...
   Shruthi (kn) / Shivani (hi); STT `prisma-v3.0`), retries the "one request at a time" 429.
 - `notes.py`: the plan's voice note, generated right after planning and cached by text in `VOICE_DIR` (`var/voice/`, gitignored).
 - `phrases.py` + `cache/`: fixed phrases in kn/hi/en, committed. Regenerate: `.venv/Scripts/python -m app.voice.phrases --force`.
-- `intent.py`: keywords for short replies; one LLM call (Groq/Gemini) for longer or mixed ones; doubtful = `unclear`, never a guessed yes.
+- `intent.py`: keywords for short replies; one LLM call (Lyzr, falling back to Groq/Gemini) for longer or mixed ones; doubtful = `unclear`, never a guessed yes.
 - `reply.py`: checks the number and the plan state **before** any audio leaves the server; stores the transcript and a
   reference to the recording in the audit log; `unclear` is asked again twice, then the owner is sent to the buttons;
   a request ("can the mechanic come tomorrow morning?") cancels the plan and the agent re-plans with those words.

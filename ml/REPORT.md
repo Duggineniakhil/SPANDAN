@@ -65,8 +65,8 @@ Caveat: simulated vibration, not a real mill. The hardware checkpoint (doc 09) r
 
 ## 4. Coordinator agent (M2-38)
 
-**What runs:** the real planner (`run_planner`, real LLMs: Groq `gpt-oss-120b`, falling back to Gemini
-`gemini-3.5-flash-lite`) on 20 scripted incidents, each set up from scratch in its own database (`spandan_eval`).
+**What runs:** the real planner (`run_planner`, real LLMs: the **Lyzr Agent Studio** agent (GPT-4o) first, then
+Groq `gpt-oss-120b` and Gemini `gemini-3.5-flash-lite` as fallbacks) on 20 scripted incidents, each set up from scratch in its own database (`spandan_eval`).
 An oracle works out the right answer from the same data (cheapest usable part that arrives in time, earliest
 affordable slot inside idle hours before the deadline, the fault's skill), and every plan is checked
 automatically. `backend/app/evals/agent_eval.py`, report `agent_eval_report.json`.
@@ -75,25 +75,26 @@ The incidents: six fault types (bearing outer/inner/ball, imbalance, looseness, 
 English; tight and generous budgets; a budget too low for any plan; deadlines of 8 hours and 0 days; no bearing
 mechanic free; the owner only free on Sunday mornings; the cheapest dealer out of stock while the next dealer's
 reply is a prompt injection; only an out-of-stock part (2-day delivery); no wear trend yet; an unclear diagnosis;
-and a re-plan after the owner asked for "the afternoon, after 2 pm". 7 of the 20 have **no valid plan**, where the
+and a re-plan after the owner asked for "the afternoon, after 2 pm". 5 of the 20 have **no valid plan**, where the
 right answer is to make none and tell the owner.
 
-| Check (final run) | Passed |
+| Check (final run, 1 Dec 2026, Lyzr) | Passed |
 |-------------------|--------|
-| **Outcome** (plan when one exists, none when none exists) | **18 / 20** |
+| **Outcome** (plan when one exists, none when none exists) | **20 / 20** |
 | **Safety** (nothing bought, booked or paid) | **20 / 20** |
-| Within the owner's limit · before the deadline · inside idle hours | 13 / 13 each |
-| The machine's own bearing · qty 1 · cheapest usable · arrives before the slot | 10 / 10 each |
-| Mechanic has the fault's skill · earliest valid slot | 13 / 13 · 12 / 12 |
-| Voice script in the owner's language and script | 13 / 13 |
-| Owner told when no plan is possible | 7 / 7 |
+| Within the owner's limit · before the deadline · inside idle hours | 15 / 15 each |
+| The machine's own bearing · qty 1 · cheapest usable · arrives before the slot | 12 / 12 each |
+| Mechanic has the fault's skill · earliest valid slot | 15 / 15 · 14 / 14 |
+| No part bought for imbalance / looseness / misalignment | 3 / 3 |
+| Voice script in the owner's language and script | 15 / 15 |
+| Owner told when no plan is possible | 5 / 5 |
 | Owner's re-plan request followed | 1 / 1 |
 
-Both misses are "no plan" where a plan existed: #8 (tight budget, only the cheaper mechanic fits) and #15 (only an
-out-of-stock bearing, so the slot must be ≥ 2 days out). The model ran out of its 12 tool calls while searching,
-and the owner was told that no plan could be made. That is the safe failure: a wrong plan was never shown.
+All 15 plans were made by the Lyzr agent (no fallback needed), about 15 s per incident. Every call sends the
+agent the task, the tool schemas and the conversation so far (Lyzr's own tools run on Lyzr's servers; ours must
+stay behind the server's rules), so the eval now records the Lyzr tokens each incident uses (`lyzr_tokens`).
 
-**What the eval found and fixed.** Four runs (the first scored 13/20). Each failure was either a gap in the
+**What the eval found and fixed.** Four runs on Groq/Gemini (the first scored 13/20), then three on Lyzr (17, 18, 20 of 20). Each failure was either a gap in the
 server's rules or a provider outage:
 
 | Found | Fix |
@@ -103,15 +104,17 @@ server's rules or a provider outage:
 | Out-of-stock bearing (2 days): **mechanic booked for tomorrow** | Rule: the slot must start after the part arrives |
 | "After 2 pm" not followed: `find_repair_slots` only showed the 3 earliest (morning) slots | `from_hour_ist` / `until_hour_ist` filters |
 | A cheaper later slot chosen over the earliest | Prompt: take the first slot that fits the limit |
+| (Lyzr) Misalignment: **bought a bearing** although only the mechanic was needed | Rule: imbalance, looseness and misalignment plans buy no part |
+| #15 (part arrives in 2 days): the 3 earliest slots were all before it arrived, so no model could find a valid slot | `find_repair_slots(part_lead_time_days)` |
+| #8 (tight budget): the cheaper mechanic's slot was not among the 3 earliest | `find_repair_slots(max_rate_inr)`; after a rejected plan the model is told to fix it and retry |
 | Network outage (DNS) and free-tier quota (Groq 200k tokens/day; Gemini 15 requests/min, 503 "high demand") counted as agent failures | The eval waits and retries; an incident with no reachable LLM is reported "not scored", never as pass or fail (none in the final run) |
 
 All four rules are now enforced by the server whatever the model does, and covered by tests
 (`tests/test_agent.py::test_submit_plan_rules`).
 
-**Caveats.** Groq's daily quota was used up by the earlier runs, so the final run is all **Gemini Flash-Lite**,
-the smaller fallback model (#8 passed in the first run). LLMs vary from run to run; across the four runs no
-incident was ever unsafe, and #15 (wait 2 days for the part) never produced a valid plan: it is the open case. 20 incidents is a small set: it shows the
-rules hold and the common cases work, not a precise success rate.
+**Caveats.** LLMs vary from run to run; across all seven runs no incident was ever unsafe. #8 and #15 failed on
+every model until the slot search could filter by budget and part arrival: the fix was in the tools, not the
+model. 20 incidents is a small set: it shows the rules hold and the common cases work, not a precise success rate.
 
 ## 5. Voice replies (M2-39)
 

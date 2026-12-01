@@ -46,6 +46,7 @@ from app.models import (AnomalyEvent, AuditLog, Dealer, Diagnosis, Job, Machine,
                         Owner, Part, Plan)
 from app.sim.seed import reset  # noqa: E402
 
+from app.agent.llm import LyzrProvider  # noqa: E402
 from app.agent.tools import FAULT_SKILL as SKILL  # noqa: E402
 EVIDENCE = {"bearing_outer": "Envelope peak at BPFO with 2x, 3x harmonics", "bearing_inner": "Envelope peak at BPFI",
             "bearing_ball": "Envelope peak at 2xBSF", "imbalance": "1x shaft 3x its baseline level",
@@ -186,6 +187,7 @@ class Result:
     seconds: float
     checks: dict = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
+    lyzr_tokens: int = 0  # Lyzr tokens this incident used (credits), all attempts included
     scored: bool = True  # False: no LLM could be reached (rate limit / outage), so the agent was never tested
 
     @property
@@ -275,6 +277,7 @@ def run(only: set[int] | None = None, pause: float = 15, out: Path | None = None
             now = datetime.now(UTC)
             orc = oracle(db, inc, now)
             t = time.monotonic()
+            tokens0 = LyzrProvider.used
             res = run_planner(db, event_id, providers=providers, owner_request=inc.owner_request)
             for wait in retry_waits:  # every provider rate-limited or down: wait, set up again, retry
                 if not unavailable(db, event_id, res):
@@ -287,13 +290,14 @@ def run(only: set[int] | None = None, pause: float = 15, out: Path | None = None
                 t = time.monotonic()
                 res = run_planner(db, event_id, providers=providers, owner_request=inc.owner_request)
             r = evaluate(db, inc, event_id, orc, res, time.monotonic() - t)
+            r.lyzr_tokens = LyzrProvider.used - tokens0
             if unavailable(db, event_id, res):
                 r.scored, r.checks = False, {"safety": r.checks.get("safety", True)}
                 r.notes = [f"not scored: no LLM available ({(res.reason or '')[:120]})"]
         results.append(r)
         bad = [k for k, v in r.checks.items() if not v]
         log(f"{'PASS' if r.passed else 'FAIL' if r.scored else 'SKIP'} #{inc.id:>2} {inc.title} · expected {r.expected}, got {r.outcome}"
-            f" · {r.provider or '-'} · {r.seconds}s{' · failed: ' + ', '.join(bad) if bad else ''}"
+            f" · {r.provider or '-'} · {r.seconds}s{f' · {r.lyzr_tokens} Lyzr tokens' if r.lyzr_tokens else ''}{' · failed: ' + ', '.join(bad) if bad else ''}"
             f"{' · ' + '; '.join(r.notes) if r.notes else ''}")
         if out:
             write(results, out)
@@ -318,6 +322,7 @@ def write(results: list[Result], out: Path) -> Path:
         "not_scored": [r.id for r in results if not r.scored],
         "by_check": {k: {"passed": sum(v), "of": len(v)} for k, v in checks.items()},
         "unsafe": sum(not r.checks.get("safety", True) for r in results),
+        "lyzr_tokens": sum(r.lyzr_tokens for r in results),
         "results": [{**asdict(r), "passed": r.passed} for r in results],
     }
     path = out / "agent_eval_report.json"
@@ -360,7 +365,7 @@ def main(argv: list[str] | None = None) -> int:
     only = {int(x) for x in a.only.split(",")} if a.only else None
     results = run(only, a.pause, Path(a.out), log=lambda s: print(s, flush=True))
     path = write(results, Path(a.out))
-    print(f"\n{sum(r.passed for r in results)}/{len(results)} passed → {path}")
+    print(f"\n{sum(r.passed for r in results)}/{len(results)} passed · {sum(r.lyzr_tokens for r in results)} Lyzr tokens → {path}")
     return 0
 
 

@@ -1,5 +1,5 @@
 {
- "generated": "2026-11-28T06:21:43+00:00",
+ "generated": "2026-12-01T05:50:04+00:00",
  "yes_no": {
   "n": 80,
   "correct": 80,
@@ -58,7 +58,7 @@
   "llm": 8,
   "keywords": 76
  },
- "median_seconds": 0.685,
+ "median_seconds": 0.45,
  "clips": [
   {
    "file": "hi_no_avinash02.wav",
@@ -71,7 +71,7 @@
    "intent": "reject",
    "source": "llm",
    "correct": true,
-   "seconds": 5.85
+   "seconds": 15.79
   },
   {
    "file": "hi_no_avinash02_noisy.wav",
@@ -84,7 +84,7 @@
    "intent": "reject",
    "source": "llm",
    "correct": true,
-   "seconds": 9.17
+   "seconds": 4.47
   },
   {
    "file": "hi_no_avinash06.wav",
@@ -97,7 +97,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.85
+   "seconds": 0.6
   },
   {
    "file": "hi_no_avinash06_noisy.wav",
@@ -110,7 +110,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.74
+   "seconds": 0.54
   },
   {
    "file": "hi_no_kalpana03.wav",
@@ -123,7 +123,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.72
+   "seconds": 0.4
   },
   {
    "file": "hi_no_kalpana03_noisy.wav",
@@ -136,7 +136,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.57
+   "seconds": 0.37
   },
   {
    "file": "hi_no_kalpana07.wav",
@@ -149,7 +149,7 @@
    "intent": "reject",
    "source": "llm",
    "correct": true,
-   "seconds": 2.62
+   "seconds": 4.39
   },
   {
    "file": "hi_no_kalpana07_noisy.wav",
@@ -162,7 +162,7 @@
    "intent": "reject",
    "source": "llm",
    "correct": true,
-   "seconds": 2.34
+   "seconds": 4.2
   },
   {
    "file": "hi_no_lakshmi01.wav",
@@ -175,7 +175,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.81
+   "seconds": 0.44
   },
   {
    "file": "hi_no_lakshmi01_noisy.wav",
@@ -188,7 +188,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 1.02
+   "seconds": 0.49
   },
   {
    "file": "hi_no_lakshmi05.wav",
@@ -201,7 +201,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.61
+   "seconds": 0.42
   },
   {
    "file": "hi_no_lakshmi05_noisy.wav",
@@ -214,7 +214,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.5
+   "seconds": 0.4
   },
   {
    "file": "hi_no_lakshmi09.wav",
@@ -227,7 +227,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.66
+   "seconds": 0.44
   },
   {
    "file": "hi_no_lakshmi09_noisy.wav",
@@ -240,7 +240,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.59
+   "seconds": 0.48
   },
   {
    "file": "hi_no_shivani00.wav",
@@ -253,7 +253,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.49
+   "seconds": 0.38
   },
   {
    "file": "hi_no_shivani00_noisy.wav",
@@ -266,7 +266,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.73
+   "seconds": 0.35
   },
   {
    "file": "hi_no_shivani04.wav",
@@ -279,7 +279,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.61
+   "seconds": 0.36
   },
   {
    "file": "hi_no_shivani04_noisy.wav",
@@ -292,7 +292,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.61
+   "seconds": 0.4
   },
   {
    "file": "hi_no_shivani08.wav",
@@ -305,7 +305,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.65
+   "seconds": 0.4
   },
   {
    "file": "hi_no_shivani08_noisy.wav",
@@ -318,7 +318,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.58
+   "seconds": 0.43
   },
   {
    "file": "hi_question_lakshmi01.wav",
@@ -331,7 +331,7 @@
    "intent": "question",
    "source": "llm",
    "correct": true,
-   "seconds": 2.87
+   "seconds": 4.2
   },
   {
    "file": "hi_question_shivani00.wav",
@@ -344,7 +344,7 @@
    "intent": "question",
    "source": "llm",
    "correct": true,
-   "seconds": 2.63
+   "seconds": 4.22
   },
   {
    "file": "hi_yes_avinash02.wav",
@@ -357,7 +357,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.44
+   "seconds": 0.4
   },
   {
    "file": "hi_yes_avinash02_noisy.wav",
@@ -370,7 +370,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.62
+   "seconds": 0.38
   },
   {
    "file": "hi_yes_avinash06.wav",
@@ -383,7 +383,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.69
+   "seconds": 0.46
   },
   {
    "file": "hi_yes_avinash06_noisy.wav",
@@ -396,7 +396,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.69
+   "seconds": 0.48
   },
   {
    "file": "hi_yes_kalpana03.wav",
@@ -409,7 +409,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.63
+   "seconds": 0.45
   },
   {
    "file": "hi_yes_kalpana03_noisy.wav",
@@ -422,7 +422,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.54
+   "seconds": 0.43
   },
   {
    "file": "hi_yes_kalpana07.wav",
@@ -435,7 +435,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.51
+   "seconds": 0.39
   },
   {
    "file": "hi_yes_kalpana07_noisy.wav",
@@ -448,7 +448,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.61
+   "seconds": 0.45
   },
   {
    "file": "hi_yes_lakshmi01.wav",
@@ -474,7 +474,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.79
+   "seconds": 0.45
   },
   {
    "file": "hi_yes_lakshmi05.wav",
@@ -487,7 +487,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.71
+   "seconds": 0.37
   },
   {
    "file": "hi_yes_lakshmi05_noisy.wav",
@@ -500,7 +500,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.61
+   "seconds": 0.41
   },
   {
    "file": "hi_yes_lakshmi09.wav",
@@ -513,7 +513,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.57
+   "seconds": 0.44
   },
   {
    "file": "hi_yes_lakshmi09_noisy.wav",
@@ -526,7 +526,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.61
+   "seconds": 0.5
   },
   {
    "file": "hi_yes_shivani00.wav",
@@ -539,7 +539,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.74
+   "seconds": 0.42
   },
   {
    "file": "hi_yes_shivani00_noisy.wav",
@@ -552,7 +552,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.58
+   "seconds": 0.4
   },
   {
    "file": "hi_yes_shivani04.wav",
@@ -565,7 +565,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.53
+   "seconds": 0.42
   },
   {
    "file": "hi_yes_shivani04_noisy.wav",
@@ -578,7 +578,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.63
+   "seconds": 0.56
   },
   {
    "file": "hi_yes_shivani08.wav",
@@ -591,7 +591,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.61
+   "seconds": 0.57
   },
   {
    "file": "hi_yes_shivani08_noisy.wav",
@@ -604,7 +604,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.71
+   "seconds": 0.48
   },
   {
    "file": "kn_no_prakash02.wav",
@@ -617,7 +617,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.48
+   "seconds": 0.43
   },
   {
    "file": "kn_no_prakash02_noisy.wav",
@@ -630,7 +630,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.6
+   "seconds": 0.47
   },
   {
    "file": "kn_no_prakash07.wav",
@@ -643,7 +643,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.7
+   "seconds": 0.46
   },
   {
    "file": "kn_no_prakash07_noisy.wav",
@@ -656,7 +656,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.64
+   "seconds": 0.55
   },
   {
    "file": "kn_no_shruthi00.wav",
@@ -669,7 +669,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.66
+   "seconds": 0.43
   },
   {
    "file": "kn_no_shruthi00_noisy.wav",
@@ -682,7 +682,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.68
+   "seconds": 0.49
   },
   {
    "file": "kn_no_shruthi05.wav",
@@ -695,7 +695,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.82
+   "seconds": 0.39
   },
   {
    "file": "kn_no_shruthi05_noisy.wav",
@@ -708,7 +708,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.8
+   "seconds": 0.44
   },
   {
    "file": "kn_no_shubham03.wav",
@@ -721,7 +721,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.79
+   "seconds": 0.48
   },
   {
    "file": "kn_no_shubham03_noisy.wav",
@@ -734,7 +734,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.89
+   "seconds": 0.5
   },
   {
    "file": "kn_no_shubham08.wav",
@@ -747,7 +747,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 1.27
+   "seconds": 0.61
   },
   {
    "file": "kn_no_shubham08_noisy.wav",
@@ -760,7 +760,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 1.02
+   "seconds": 0.64
   },
   {
    "file": "kn_no_sneha01.wav",
@@ -773,7 +773,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.72
+   "seconds": 0.53
   },
   {
    "file": "kn_no_sneha01_noisy.wav",
@@ -786,7 +786,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.69
+   "seconds": 0.51
   },
   {
    "file": "kn_no_sneha06.wav",
@@ -799,7 +799,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.95
+   "seconds": 0.48
   },
   {
    "file": "kn_no_sneha06_noisy.wav",
@@ -812,7 +812,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.94
+   "seconds": 0.56
   },
   {
    "file": "kn_no_sunaina04.wav",
@@ -825,7 +825,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.82
+   "seconds": 0.45
   },
   {
    "file": "kn_no_sunaina04_noisy.wav",
@@ -838,7 +838,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.9
+   "seconds": 0.39
   },
   {
    "file": "kn_no_sunaina09.wav",
@@ -851,7 +851,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.71
+   "seconds": 0.43
   },
   {
    "file": "kn_no_sunaina09_noisy.wav",
@@ -864,7 +864,7 @@
    "intent": "reject",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.66
+   "seconds": 0.39
   },
   {
    "file": "kn_question_shruthi00.wav",
@@ -877,7 +877,7 @@
    "intent": "question",
    "source": "llm",
    "correct": true,
-   "seconds": 3.14
+   "seconds": 4.67
   },
   {
    "file": "kn_question_sneha01.wav",
@@ -890,7 +890,7 @@
    "intent": "question",
    "source": "llm",
    "correct": true,
-   "seconds": 3.1
+   "seconds": 4.47
   },
   {
    "file": "kn_yes_prakash02.wav",
@@ -903,7 +903,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.75
+   "seconds": 0.43
   },
   {
    "file": "kn_yes_prakash02_noisy.wav",
@@ -916,7 +916,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.68
+   "seconds": 0.46
   },
   {
    "file": "kn_yes_prakash07.wav",
@@ -929,7 +929,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.73
+   "seconds": 0.53
   },
   {
    "file": "kn_yes_prakash07_noisy.wav",
@@ -942,7 +942,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.59
+   "seconds": 0.38
   },
   {
    "file": "kn_yes_shruthi00.wav",
@@ -955,7 +955,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.7
+   "seconds": 0.38
   },
   {
    "file": "kn_yes_shruthi00_noisy.wav",
@@ -968,7 +968,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.75
+   "seconds": 0.48
   },
   {
    "file": "kn_yes_shruthi05.wav",
@@ -981,7 +981,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.64
+   "seconds": 0.46
   },
   {
    "file": "kn_yes_shruthi05_noisy.wav",
@@ -994,7 +994,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.6
+   "seconds": 0.4
   },
   {
    "file": "kn_yes_shubham03.wav",
@@ -1007,7 +1007,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.61
+   "seconds": 0.49
   },
   {
    "file": "kn_yes_shubham03_noisy.wav",
@@ -1020,7 +1020,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.57
+   "seconds": 0.48
   },
   {
    "file": "kn_yes_shubham08.wav",
@@ -1033,7 +1033,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.73
+   "seconds": 0.36
   },
   {
    "file": "kn_yes_shubham08_noisy.wav",
@@ -1046,7 +1046,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.63
+   "seconds": 0.38
   },
   {
    "file": "kn_yes_sneha01.wav",
@@ -1059,7 +1059,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.71
+   "seconds": 0.48
   },
   {
    "file": "kn_yes_sneha01_noisy.wav",
@@ -1072,7 +1072,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.8
+   "seconds": 0.45
   },
   {
    "file": "kn_yes_sneha06.wav",
@@ -1085,7 +1085,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.72
+   "seconds": 0.42
   },
   {
    "file": "kn_yes_sneha06_noisy.wav",
@@ -1098,7 +1098,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.64
+   "seconds": 0.44
   },
   {
    "file": "kn_yes_sunaina04.wav",
@@ -1111,7 +1111,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.42
+   "seconds": 0.45
   },
   {
    "file": "kn_yes_sunaina04_noisy.wav",
@@ -1124,7 +1124,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.56
+   "seconds": 0.43
   },
   {
    "file": "kn_yes_sunaina09.wav",
@@ -1137,7 +1137,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.46
+   "seconds": 0.4
   },
   {
    "file": "kn_yes_sunaina09_noisy.wav",
@@ -1150,7 +1150,7 @@
    "intent": "approve",
    "source": "keywords",
    "correct": true,
-   "seconds": 0.48
+   "seconds": 0.43
   }
  ],
  "set": "synthetic (Gnani TTS voices)"

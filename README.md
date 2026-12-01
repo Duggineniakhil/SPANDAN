@@ -18,7 +18,7 @@ An injected bearing fault, start to finish, in the web app:
 1. The detector notices unusual vibration and sends the cloud the readings and 3 raw windows.
 2. The cloud diagnoses **bearing outer-race wear**. The evidence: an envelope peak at 172 Hz (BPFO), 8.6× the noise floor, with harmonics.
 3. The cloud estimates days left from the wear trend.
-4. The agent (Groq `gpt-oss-120b`, Gemini as fallback) compares dealer quotes and finds a mechanic slot. It sends the owner a ₹1,630 plan in Kannada.
+4. The agent (a Lyzr Agent Studio agent; Groq and Gemini as fallbacks) compares dealer quotes and finds a mechanic slot. It sends the owner a ₹1,630 plan in Kannada.
 5. The owner hears it as a voice note and says **ಹೌದು** (or taps **Approve**). Only their registered number is accepted.
    A reply like "yes, but have the mechanic come tomorrow morning" makes the agent re-plan with that request.
 6. The mechanic is booked and the dealer order confirmed; the owner pays at pickup.
@@ -94,7 +94,7 @@ Needs Docker, Python 3.11+ and Node 20+.
 ```bash
 # backend
 cd backend
-cp .env.example .env            # set API_TOKEN; GROQ_API_KEY and/or GEMINI_API_KEY for the agent, GNANI_API_KEY for voice (needs ffmpeg)
+cp .env.example .env            # set API_TOKEN; LYZR_API_KEY for the agent (then python scripts/lyzr_setup.py), GROQ/GEMINI keys as fallbacks, GNANI_API_KEY for voice (needs ffmpeg)
 docker compose up -d            # Postgres on localhost:5433
 python -m venv .venv && .venv/Scripts/python -m pip install -r requirements-dev.txt
 .venv/Scripts/alembic upgrade head

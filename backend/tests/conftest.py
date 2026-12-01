@@ -65,7 +65,8 @@ def client() -> TestClient:
 def owner(client) -> dict:
     r = client.post("/api/v1/owners", json={
         "name": "Ramesh", "phone": "+919876543210", "language": "kn", "spending_limit_inr": 2500,
-        "idle_windows": [{"dow": 6, "start": "09:00", "end": "14:00"}],
+        # idle 09:00-14:00 every day: with only one day a week, tests failed early in the week (no slot before the deadline)
+        "idle_windows": [{"dow": d, "start": "09:00", "end": "14:00"} for d in range(7)],
     })
     assert r.status_code == 201, r.text
     return r.json()

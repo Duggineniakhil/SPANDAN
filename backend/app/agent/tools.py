@@ -169,19 +169,30 @@ def request_quote(ctx: AgentContext, dealer_id: str, part_code: str, qty: int) -
 
 
 def find_repair_slots(ctx: AgentContext, skill: str, from_hour_ist: int | None = None,
-                      until_hour_ist: int | None = None) -> dict:
+                      until_hour_ist: int | None = None, part_lead_time_days: int | None = None,
+                      max_rate_inr: int | None = None) -> dict:
     if skill not in SKILLS:
         raise ToolError(f"skill must be one of {SKILLS}")
     for h in (from_hour_ist, until_hour_ist):
         if h is not None and not (isinstance(h, int) and 0 <= h <= 24):
             raise ToolError("from_hour_ist / until_hour_ist must be whole hours 0-24")
+    if part_lead_time_days is not None and not (isinstance(part_lead_time_days, int) and 0 <= part_lead_time_days <= 30):
+        raise ToolError("part_lead_time_days must be a whole number of days 0-30")
+    if max_rate_inr is not None and not (isinstance(max_rate_inr, int) and max_rate_inr >= 0):
+        raise ToolError("max_rate_inr must be a whole number of rupees")
     deadline = _deadline(ctx)
     earliest = ctx.now + MIN_LEAD
+    # found by the agent eval: with an out-of-stock part, the 3 earliest slots were all before it arrives
+    if part_lead_time_days:
+        earliest = max(earliest, ctx.now + timedelta(days=part_lead_time_days))
     stmt = (select(MechanicSlot, Mechanic).join(Mechanic, MechanicSlot.mechanic_id == Mechanic.id)
             .where(MechanicSlot.status == "free", MechanicSlot.start_at >= earliest, skill == any_(Mechanic.skills)))
     if deadline:
         stmt = stmt.where(MechanicSlot.start_at <= deadline)
     rows = [(s, m) for s, m in ctx.db.execute(stmt).all() if _in_idle_window(ctx.owner, s.start_at, s.end_at)]
+    # found by the agent eval (#8): on a tight budget the cheaper mechanic's later slot was not in the 3 earliest
+    if max_rate_inr is not None:
+        rows = [(s, m) for s, m in rows if m.rate_inr <= max_rate_inr]
     # optional time of day, e.g. the owner asked for "afternoon, after 2 pm" (from_hour_ist=14)
     if from_hour_ist is not None:
         rows = [(s, m) for s, m in rows if s.start_at.astimezone(IST).hour >= from_hour_ist]
@@ -288,6 +299,8 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
                 errors.append(f"the quoted part {quote.part_code} is not this machine's bearing {want}")
             elif quote.qty != 1:  # one worn bearing → one bearing, whatever a dealer's reply asks for
                 errors.append(f"a bearing repair orders 1 bearing, not {quote.qty}; request a quote for qty 1")
+        elif quote is not None:  # imbalance, looseness, misalignment: the mechanic fixes it, nothing to buy
+            errors.append(f"{fault_code} is fixed by the mechanic and needs no part; use quote_id 'none'")
 
     if errors:
         ctx.failed_submissions += 1
@@ -356,10 +369,16 @@ TOOLS: list[ToolSpec] = [
     ToolSpec("find_repair_slots",
              "Find free mechanic slots with a skill, before the repair deadline and inside the owner's idle hours. "
              "Ranked earliest first. Optional from_hour_ist / until_hour_ist narrow the time of day (e.g. the owner "
-             "asked for the afternoon: from_hour_ist 14).",
+             "asked for the afternoon: from_hour_ist 14). If the chosen part is not in stock, pass its lead_time_days as "
+             "part_lead_time_days so only slots after it arrives are returned. On a tight budget, pass max_rate_inr "
+             "(spending limit minus the part's price) to see only mechanics you can afford.",
              _obj({"skill": {"type": "string", "enum": SKILLS},
                    "from_hour_ist": {"type": "integer", "minimum": 0, "maximum": 24, "description": "slot starts at or after this hour (IST)"},
-                   "until_hour_ist": {"type": "integer", "minimum": 0, "maximum": 24, "description": "slot ends by this hour (IST)"}},
+                   "until_hour_ist": {"type": "integer", "minimum": 0, "maximum": 24, "description": "slot ends by this hour (IST)"},
+                   "part_lead_time_days": {"type": "integer", "minimum": 0, "maximum": 30,
+                                           "description": "days until the chosen part arrives; slots start after that"},
+                   "max_rate_inr": {"type": "integer", "minimum": 0,
+                                    "description": "only mechanics whose rate is at most this (budget left after the part)"}},
                   ["skill"]), find_repair_slots),
     ToolSpec("check_mechanic_availability",
              "Ask the mechanic to confirm a slot (no commitment). Returns available true/false and their reply.",
