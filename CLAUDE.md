@@ -31,6 +31,9 @@ cd frontend && npx vitest run && npx tsc -b
 - Train/test splits by recording/bearing, never random windows.
 - `scikit-learn==1.9.1` pinned in backend and ml (model loading).
 - Startup refuses `API_TOKEN` empty/`change-me` unless `DEV_MODE=true`. `SANDBOX_ENABLED=false` on shared servers.
+- Auth: `API_TOKEN` = admin (onboarding, dashboard, sim, sweep). Each phone/browser gets a device token
+  (`POST /owners/{id}/devices`, stored hashed, revocable) that only reaches its own owner. `app/security.py`
+  resolves ids in path/query/body to an owner; routes naming no id are admin-only (default deny).
 - Owner phone is returned masked (last 4); the web app keeps the full number in its local session.
 
 ## Style

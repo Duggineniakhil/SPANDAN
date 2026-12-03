@@ -176,10 +176,16 @@ export class ApiError extends Error {
   }
 }
 
+// This browser's device token (doc 07). Without one, the dev proxy adds the admin token (setup only).
+const auth = (): Record<string, string> => {
+  const token = session.get()?.token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: { "Content-Type": "application/json", ...auth(), ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
     let msg = res.statusText;
@@ -201,6 +207,8 @@ export const api = {
   health: () => request<{ status: string }>("/health"),
   createOwner: (body: { name: string; phone: string; language: string; spending_limit_inr: number }) =>
     post<Owner>("/api/v1/owners", body),
+  addDevice: (ownerId: string, name: string) =>
+    post<{ id: string; token: string }>(`/api/v1/owners/${ownerId}/devices`, { name }),
   getOwner: (id: string) => request<Owner>(`/api/v1/owners/${id}`),
   createMachine: (body: { owner_id: string; name: string; motor_rpm: number; bearing_model: string; sensor_id: string }) =>
     post<Machine>("/api/v1/machines", body),
@@ -232,7 +240,7 @@ export const api = {
     const form = new FormData();
     form.append("audio", audio, audio.type.includes("ogg") ? "reply.ogg" : "reply.webm");
     form.append("from_phone", from_phone);
-    const res = await fetch(`/api/v1/plans/${planId}/voice-reply`, { method: "POST", body: form });
+    const res = await fetch(`/api/v1/plans/${planId}/voice-reply`, { method: "POST", body: form, headers: auth() });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : res.statusText);
     return body as VoiceReply;
@@ -242,11 +250,12 @@ export const api = {
 /** IDs of the machine set up in this browser. */
 export const session = {
   // phone: the owner's full number, kept on this device only (the API returns it masked)
-  get(): { ownerId: string; machineId: string; phone?: string } | null {
+  // token: this device's API token, shown once by the server
+  get(): { ownerId: string; machineId: string; phone?: string; token?: string } | null {
     const raw = localStorage.getItem("spandan.session");
     return raw ? JSON.parse(raw) : null;
   },
-  set(v: { ownerId: string; machineId: string; phone: string }) {
+  set(v: { ownerId: string; machineId: string; phone: string; token: string }) {
     localStorage.setItem("spandan.session", JSON.stringify(v));
   },
   clear() {

@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from app.api import dashboard, events, feedback, machines, owners, plans, sim, telemetry, voice
 from app.approval.sweep import sweep_loop
 from app.config import get_settings
-from app.security import require_token
+from app.security import authorize
 
 
 @contextlib.asynccontextmanager
@@ -34,7 +34,7 @@ async def validation_error(_: Request, exc: RequestValidationError) -> JSONRespo
     return JSONResponse(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, content={"detail": errors})
 
 
-api = APIRouter(prefix="/api/v1", dependencies=[Depends(require_token)])
+api = APIRouter(prefix="/api/v1", dependencies=[Depends(authorize)])
 api.include_router(owners.router)
 api.include_router(machines.router)
 api.include_router(telemetry.router)

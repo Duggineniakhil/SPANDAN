@@ -65,6 +65,18 @@ class Owner(Base):
     created_at: Mapped[datetime] = _created_at()
 
 
+class Device(Base):
+    """A phone or browser acting for one owner. Only the SHA-256 of its token is stored (doc 07)."""
+    __tablename__ = "devices"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id"), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = _created_at()
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Machine(Base):
     __tablename__ = "machines"
     __table_args__ = (CheckConstraint(_in("state", MACHINE_STATES), name="state_valid"),)

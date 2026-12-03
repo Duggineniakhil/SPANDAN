@@ -26,11 +26,13 @@ export default function Setup() {
     setBusy(true);
     setError(null);
     try {
+      session.clear(); // a new owner is registered with the admin token, not an old device's
       const o = await api.createOwner(owner);
       const m = await api.createMachine({
         owner_id: o.id, ...machine, sensor_id: `sim-${crypto.randomUUID().slice(0, 8)}`,
       });
-      session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone });
+      const device = await api.addDevice(o.id, "Web app");
+      session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone, token: device.token });
       nav("/monitor?start=baseline");
     } catch (err) {
       setError((err as Error).message);

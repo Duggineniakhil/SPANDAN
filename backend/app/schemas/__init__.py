@@ -67,6 +67,24 @@ class MachineCreate(StrictModel):
     sensor_id: str | None = Field(default=None, max_length=64)
 
 
+class DeviceCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=60)
+
+
+class DeviceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    owner_id: uuid.UUID
+    name: str
+    created_at: datetime
+    revoked_at: datetime | None
+
+
+class DeviceTokenOut(DeviceOut):
+    token: str  # shown once; only its hash is stored
+
+
 class MachineOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
