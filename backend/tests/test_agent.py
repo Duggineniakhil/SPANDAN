@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 from app.agent.llm import ProviderError, ToolCall, ToolResult, Turn
 from app.agent.planner import run_planner
-from app.agent.tools import AgentContext, execute
+from app.agent.tools import AgentContext, _deadline, _free_slots, execute
 from app.db import SessionLocal
 from app.models import AnomalyEvent, AuditLog, Diagnosis, Machine, MechanicSlot, Owner, Plan
 from tests.test_events_sim import NORMAL, rows, setup_monitoring
@@ -131,6 +131,29 @@ def test_two_events_cannot_hold_the_same_slot(client, owner, event_id):
         t.join(5)
         out, err = result["out"]
         assert err and "no longer free" in str(out), out
+
+
+NIGHT_ONLY = [{"dow": d, "start": "03:00", "end": "03:05"} for d in range(7)]  # no slot fits
+
+
+def test_no_idle_slot_offers_working_hours_slot(ctx):
+    ctx.owner.idle_windows = NIGHT_ONLY
+    out, err = call(ctx, "find_repair_slots", skill="bearing")
+    assert not err and out["slots"] and "working hours" in out["note"]
+    plan, err = call(ctx, "submit_plan", quote_id="none", slot_id=out["slots"][0]["slot_id"], fault_code="bearing_outer",
+                     summary_en="x", voice_script=KANNADA_SCRIPT)
+    assert not err, plan
+    assert ctx.db.get(Plan, uuid.UUID(plan["plan_id"])).plan["actions"][0]["outside_idle_hours"] is True
+
+
+def test_working_hours_slot_refused_when_idle_slot_is_free(ctx):
+    every, idle = _free_slots(ctx, "bearing", _deadline(ctx))
+    outside = [s for s, _ in every if (s, _) not in idle]
+    if not idle or not outside:
+        pytest.skip("sandbox has no mix of inside/outside slots")
+    _, err = call(ctx, "submit_plan", quote_id="none", slot_id=str(outside[0].id), fault_code="bearing_outer",
+                  summary_en="x", voice_script=KANNADA_SCRIPT)
+    assert err
 
 
 @pytest.mark.parametrize("case", ["over_limit", "english_script", "foreign_quote", "unknown_fault", "no_numbers"])

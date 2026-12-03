@@ -165,20 +165,30 @@ def find_repair_slots(ctx: AgentContext, skill: str) -> dict:
     if skill not in SKILLS:
         raise ToolError(f"skill must be one of {SKILLS}")
     deadline = _deadline(ctx)
-    earliest = ctx.now + MIN_LEAD
-    stmt = (select(MechanicSlot, Mechanic).join(Mechanic, MechanicSlot.mechanic_id == Mechanic.id)
-            .where(MechanicSlot.status == "free", MechanicSlot.start_at >= earliest, skill == any_(Mechanic.skills)))
-    if deadline:
-        stmt = stmt.where(MechanicSlot.start_at <= deadline)
-    rows = [(s, m) for s, m in ctx.db.execute(stmt).all() if _in_idle_window(ctx.owner, s.start_at, s.end_at)]
-    # Rules rank: earliest first (less risk of failure), then cheaper.
-    rows.sort(key=lambda r: (r[0].start_at, r[1].rate_inr))
+    every, idle = _free_slots(ctx, skill, deadline)
+    rows, outside = (idle, False) if idle else (every, bool(every))
     slots = [{
         "slot_id": str(s.id), "mechanic": m.name, "rate_inr": m.rate_inr, "start": _ist(s.start_at), "end": _ist(s.end_at),
     } for s, m in rows[:3]]
     if not slots:
-        raise ToolError("No free mechanic slot with that skill before the deadline inside the owner's idle hours.")
-    return {"skill": skill, "deadline": _ist(deadline) if deadline else None, "slots": slots}
+        raise ToolError("No free mechanic slot with that skill before the repair deadline.")
+    out = {"skill": skill, "deadline": _ist(deadline) if deadline else None, "slots": slots}
+    if outside:
+        out["note"] = ("No free slot falls inside the owner's idle hours before the deadline. These slots stop the "
+                       "mill during working hours: say so plainly in the voice_script.")
+    return out
+
+
+def _free_slots(ctx: AgentContext, skill: str, deadline: datetime | None) -> tuple[list, list]:
+    """(all free slots before the deadline, those inside the owner's idle hours), ranked earliest then cheaper.
+    Idle-hour slots are preferred; the rest are offered only when none exist, so a failing machine still gets a plan."""
+    stmt = (select(MechanicSlot, Mechanic).join(Mechanic, MechanicSlot.mechanic_id == Mechanic.id)
+            .where(MechanicSlot.status == "free", MechanicSlot.start_at >= ctx.now + MIN_LEAD,
+                   skill == any_(Mechanic.skills)))
+    if deadline:
+        stmt = stmt.where(MechanicSlot.start_at <= deadline)
+    rows = sorted(ctx.db.execute(stmt).all(), key=lambda r: (r[0].start_at, r[1].rate_inr))
+    return rows, [(s, m) for s, m in rows if _in_idle_window(ctx.owner, s.start_at, s.end_at)]
 
 
 def check_mechanic_availability(ctx: AgentContext, slot_id: str) -> dict:
@@ -230,8 +240,9 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
             errors.append("the slot starts too soon")
         if deadline and slot.start_at > deadline:
             errors.append("the slot is after the repair deadline (earliest predicted failure)")
-        if not _in_idle_window(ctx.owner, slot.start_at, slot.end_at):
-            errors.append("the slot is outside the owner's idle hours")
+        outside_idle = not _in_idle_window(ctx.owner, slot.start_at, slot.end_at)
+        if outside_idle and any(_free_slots(ctx, sk, deadline)[1] for sk in mech.skills):
+            errors.append("the slot is outside the owner's idle hours, and a slot inside them is free")
 
     # --- cost vs owner's limit ---
     part_cost = (quote.unit_price_inr * quote.qty) if quote and quote.unit_price_inr and not errors else 0
@@ -274,6 +285,7 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
     actions.append({
         "type": "book_mechanic", "mechanic_id": str(mech.id), "mechanic": mech.name, "slot_id": str(slot.id),
         "start": slot.start_at.isoformat(), "end": slot.end_at.isoformat(), "rate_inr": mech.rate_inr,
+        "outside_idle_hours": outside_idle,
     })
     actions.append({"type": "schedule_downtime", "start": slot.start_at.isoformat(), "end": slot.end_at.isoformat()})
 
@@ -324,7 +336,7 @@ TOOLS: list[ToolSpec] = [
              _obj({"dealer_id": {"type": "string"}, "part_code": {"type": "string"},
                    "qty": {"type": "integer", "minimum": 1, "maximum": 4}}, ["dealer_id", "part_code", "qty"]), request_quote),
     ToolSpec("find_repair_slots",
-             "Find free mechanic slots with a skill, before the repair deadline and inside the owner's idle hours. Ranked earliest first.",
+             "Find free mechanic slots with a skill, before the repair deadline, inside the owner's idle hours when possible. Ranked earliest first.",
              _obj({"skill": {"type": "string", "enum": SKILLS}}, ["skill"]), find_repair_slots),
     ToolSpec("check_mechanic_availability",
              "Ask the mechanic to confirm a slot (no commitment). Returns available true/false and their reply.",

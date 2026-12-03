@@ -265,7 +265,7 @@ function PlanCard({ plan, owner, busy, onDecide, onVoice, failBy }: {
           <li><Package size={16} /><div><b>{part.description}</b><span className="muted small">{part.qty} × {part.part_code} from {part.dealer} · pay at pickup</span></div><em>{inr(part.price_inr)}</em></li>
         )}
         {mech && (
-          <li><Wrench size={16} /><div><b>{mech.mechanic}</b><span className="muted small">{when(mech.start)} – {new Date(mech.end).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })} · machine stopped</span></div><em>{inr(mech.rate_inr)}</em></li>
+          <li><Wrench size={16} /><div><b>{mech.mechanic}</b><span className="muted small">{when(mech.start)} – {new Date(mech.end).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })} · machine stopped{mech.outside_idle_hours && <b> · during working hours (no idle-time slot before the deadline)</b>}</span></div><em>{inr(mech.rate_inr)}</em></li>
         )}
       </ul>
       <div className="plan-total"><span>Total</span><b>{inr(plan.total_cost_inr)}</b><span className="muted small">limit {inr(owner.spending_limit_inr)}</span></div>

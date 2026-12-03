@@ -63,7 +63,7 @@ export interface Diagnosis {
 
 export type PlanAction =
   | { type: "buy_part"; dealer: string; dealer_id: string; quote_id: string; part_code: string; description: string; qty: number; unit_price_inr: number; price_inr: number; lead_time_days: number | null; payment: string }
-  | { type: "book_mechanic"; mechanic: string; mechanic_id: string; slot_id: string; start: string; end: string; rate_inr: number }
+  | { type: "book_mechanic"; mechanic: string; mechanic_id: string; slot_id: string; start: string; end: string; rate_inr: number; outside_idle_hours?: boolean }
   | { type: "schedule_downtime"; start: string; end: string };
 
 export interface Plan {
