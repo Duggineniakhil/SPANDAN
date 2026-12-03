@@ -46,7 +46,7 @@ def test_device_cannot_reach_another_owner(client, owner, machine, other_machine
 
 @pytest.mark.parametrize("method,path", [
     ("post", "/api/v1/owners"), ("get", "/api/v1/audit"), ("post", "/api/v1/approval/sweep"),
-    ("post", "/api/v1/sim/reset"),
+    ("post", "/api/v1/sim/reset"), ("get", "/api/v1/fleet"), ("get", "/api/v1/stats"),
 ])
 def test_admin_routes_refuse_device_tokens(client, owner, method, path):
     _, phone = _device(client, owner["id"])

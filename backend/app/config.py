@@ -18,11 +18,15 @@ class Settings(BaseSettings):
     # LLMs for the coordinator agent, tried in this order; the next one takes over on any failure.
     # Groq first: in live tests it wrote correct Kannada/Hindi script, while Gemini flash was
     # overloaded (503) and flash-lite wrote Kannada in English letters.
-    agent_providers: str = "groq,gemini"
+    agent_providers: str = "lyzr,groq,gemini"  # Lyzr first (hackathon partner); the others are fallbacks
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"  # flash models were overloaded (503) on the free tier
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
+    # Lyzr Agent Studio (hackathon partner): the agent's reasoning runs on a Lyzr agent; tools stay on our server
+    lyzr_api_key: str = ""
+    lyzr_agent_id: str = ""         # the coordinator agent (created by scripts/lyzr_setup.py)
+    lyzr_base_url: str = "https://agent-prod.studio.lyzr.ai/v3"
     agent_auto_plan: bool = True  # plan automatically when an anomaly event is diagnosed
     agent_max_tool_calls: int = 12
     agent_timeout_s: int = 90

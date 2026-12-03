@@ -11,7 +11,7 @@ Base URL: `/api/v1`. JSON everywhere. Prototype auth: one static device token pe
 | POST | `/machines` | Register machine (owner_id, name, type, motor_rpm, bearing_model, sensor_mac) |
 | POST | `/machines/{id}/baseline/start` | Start baseline period |
 | POST | `/machines/{id}/baseline/complete` | Mark baseline done; upload threshold + model version |
-| POST | `/machines/{id}/windows` | Up to 3 raw radial windows (g) `{kind: baseline\|alert, ts, fs, rpm, windows: [[...]]}`. Send a few after the baseline, and the last 3 **before** an alert's readings and `/events/anomaly`; diagnosis uses them (without them: feature-ratio rules) |
+| POST | `/machines/{id}/windows` | Up to 3 raw radial windows (g) `{kind: baseline\|alert, ts, fs, rpm, windows: [[...]]}`. Send a few after the baseline, and the last 3 **before** an alert's readings and `/events/anomaly`; diagnosis uses them (without them: feature-ratio rules). While the alert stays active, send fresh `alert` windows every 5 readings: if the cause was still `unknown` and nothing is planned yet, the cloud diagnoses again and plans once the fault is clear (`{stored, rediagnosed}`) |
 
 ### Telemetry
 | Method | Path | Purpose |
@@ -59,6 +59,12 @@ Response: `{"accepted": 58, "duplicates": 2, "rejected": []}`. Rows with an exis
 | GET | `/plans/{id}/voice-note` | The voice script as OGG/Opus (Gnani TTS, cached per text). 503 when voice is off or TTS failed: show the text |
 | POST | `/plans/{id}/voice-reply` | Multipart `audio` (≤ 30 s, ≤ 5 MB; WebM/OGG/M4A/MP3/WAV) + `from_phone` → `{transcript, intent, intent_source, action: approved\|rejected\|replanning\|reask\|use_buttons, attempt, question, decision, say: {lang, text, audio_url}}`. 403 wrong number (nothing sent to Gnani), 409 not pending, 413/415 bad audio, 503 STT failed (use the buttons) |
 | GET | `/voice/phrases/{lang}/{name}` | Cached fixed phrases: `reask`, `use_buttons`, `approved`, `rejected`, `replanning` |
+
+### Judge dashboard
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/fleet?limit=50` | Every machine, most recently active first: latest health/score, open alert, its top fault and days left, plan waiting |
+| GET | `/stats` | Headline numbers: machines, open/total alerts, plans waiting, repairs booked/done, diagnosis right per job cards, median alert → plan seconds, voice/tap replies, false alarms |
 
 ### Feedback
 | Method | Path | Purpose |

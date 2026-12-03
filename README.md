@@ -18,11 +18,15 @@ An injected bearing fault, start to finish, in the web app:
 1. The detector notices unusual vibration and sends the cloud the readings and 3 raw windows.
 2. The cloud diagnoses **bearing outer-race wear**. The evidence: an envelope peak at 172 Hz (BPFO), 8.6× the noise floor, with harmonics.
 3. The cloud estimates days left from the wear trend.
-4. The agent (Groq `gpt-oss-120b`, Gemini as fallback) compares dealer quotes and finds a mechanic slot. It sends the owner a ₹1,630 plan in Kannada.
+4. The agent (a Lyzr Agent Studio agent; Groq and Gemini as fallbacks) compares dealer quotes and finds a mechanic slot. It sends the owner a ₹1,630 plan in Kannada.
 5. The owner hears it as a voice note and says **ಹೌದು** (or taps **Approve**). Only their registered number is accepted.
    A reply like "yes, but have the mechanic come tomorrow morning" makes the agent re-plan with that request.
 6. The mechanic is booked and the dealer order confirmed; the owner pays at pickup.
 7. After the repair the mechanic's job card records what was really wrong (a training label) and the sensor learns the repaired machine's new normal.
+
+The judge dashboard (`/dashboard`) follows every alert step by step, from the first reading to the job card:
+
+![Judge dashboard: every machine, every decision](docs/images/dashboard.jpg)
 
 <table>
 <tr>
@@ -58,7 +62,9 @@ flowchart LR
 | Android app | ⏳ | Member 1 ([sync guide](docs/11_Member1_Sync_Guide.md)) |
 | Voice (Gnani STT/TTS) | ✅ | Plan as a Kannada/Hindi voice note; spoken reply → approve, reject, or "can it be tomorrow?" → new plan; unclear → asked again, then buttons |
 | Job card, false alarm | ✅ | Mechanic's job card → training label, alert closed, new baseline; owner's false alarm → threshold +5 % (max +30 %) |
-| Replay tool, dashboard | ⏳ | |
+| Replay tool | ✅ | `python -m app.replay`: plays the phone (same features and detector) from CWRU / IMS / simulated runs to failure, end to end |
+| Evaluations | ✅ | [ml/REPORT.md](ml/REPORT.md): diagnosis, days left, detector, the agent on 20 scripted incidents with real LLMs, voice replies through Gnani |
+| Judge dashboard | ✅ | `/dashboard` in the web app: all machines, headline numbers, health chart, diagnosis + evidence, each alert's step-by-step timeline (device, cloud, agent, owner, mechanic), audit log |
 | Sensor hardware (ESP32 + ADXL345) | ⏳ | After the software; the replay input uses the same format |
 
 ## Results so far
@@ -72,7 +78,7 @@ The splits never mix windows from one recording or bearing across train and test
 (only 4 IMS failures; resampling to 3.2 kHz costs accuracy): [doc 05](docs/05_ML_Models_Spec.md), and the
 [confusion matrix](ml/results/confusion_leave_one_load_out.png) and [RUL plot](ml/results/rul_ims.png).
 
-Tests: 212 backend (pytest, real Postgres, fake LLM), 10 ML, 11 web (vitest).
+Tests: 225 backend (pytest, real Postgres, fake LLM), 10 ML, 11 web (vitest).
 
 ## Safety rules the code enforces
 - **The LLM proposes, plain code disposes.** The agent has no tool that buys, books or pays. Prices come from stored quotes, never from the model.
@@ -88,7 +94,7 @@ Needs Docker, Python 3.11+ and Node 20+.
 ```bash
 # backend
 cd backend
-cp .env.example .env            # set API_TOKEN; GROQ_API_KEY and/or GEMINI_API_KEY for the agent, GNANI_API_KEY for voice (needs ffmpeg)
+cp .env.example .env            # set API_TOKEN; LYZR_API_KEY for the agent (then python scripts/lyzr_setup.py), GROQ/GEMINI keys as fallbacks, GNANI_API_KEY for voice (needs ffmpeg)
 docker compose up -d            # Postgres on localhost:5433
 python -m venv .venv && .venv/Scripts/python -m pip install -r requirements-dev.txt
 .venv/Scripts/alembic upgrade head
@@ -102,6 +108,8 @@ npm install && npm run dev      # http://localhost:5173
 
 Then open the web app: **Start the demo** → register a machine → wait for the baseline → inject a fault.
 (`POST /api/v1/sim/reset` once, to fill the sandbox dealers and mechanics.)
+
+No phone? Replay a run to failure through the whole flow: `cd backend && .venv/Scripts/python -m app.replay sim:bearing_outer --approve tap --job-card`.
 
 Models are trained in Kaggle notebooks (no local GPU or downloads): see [ml/README.md](ml/README.md).
 

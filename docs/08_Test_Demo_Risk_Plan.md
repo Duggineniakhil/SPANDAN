@@ -9,7 +9,7 @@
 | Unit — backend | Batch idempotency, rules engine, state machine transitions | pytest | 100 % of rule branches covered |
 | Safety tests | Over-limit plan, invented quote, missing approval, expired plan, injected dealer instruction, approval from wrong number | pytest | **0 actions executed** in every case |
 | Integration | Phone → API → worker → agent → approval → executor with sim | docker compose + scripted replay | Full flow < 2 min |
-| Replay test | Feed recorded bench session (normal → fault) through the phone pipeline in "replay mode" | `sim/replay.py` + debug build | Alert raised, correct top-1 fault |
+| Replay test | Feed recorded bench session (normal → fault) through the phone pipeline in "replay mode" | `python -m app.replay <C4 session or sim:fault>` (server side) + debug build | Alert raised, correct top-1 fault |
 | Offline | Data off during fault | Manual on device | SMS within 2 min; rows sync after reconnect, no duplicates |
 | Soak | 24 h bench run | Manual | No crash, no leak, ≤ 1 false alarm |
 | Voice | 40 clips (10 speakers × kn/hi × yes/no) | Gnani STT + intent script | ≥ 95 % correct, unclear → re-ask |
@@ -19,12 +19,13 @@
 
 | Model | Metric | Dataset | Value |
 |-------|--------|---------|-------|
-| Anomaly (AE) | AUC / false alarms per week | MIMII (held-out IDs), bench | _TBD_ |
+| Anomaly (AE) | AUC / false alarms per week | MIMII (held-out IDs), bench | _TBD_ (Member 1, M1-13). Interim, the web/replay z-score detector: 0 false alerts in 1,200 healthy readings; alerts at 3–12 % fault severity (simulated) |
 | Anomaly (IF baseline) | AUC | same | _TBD_ |
-| Diagnosis | Accuracy, macro-F1, confusion matrix | CWRU (split by load), bench | _TBD_ |
-| RUL | MAE (days), interval coverage | NASA IMS (leave-one-bearing-out) | _TBD_ |
+| Diagnosis | Accuracy, macro-F1, confusion matrix | CWRU (split by load), bench | **87.4 %, macro-F1 0.85** (leave one load out); rules alone 68 %. Bench: _TBD_ |
+| RUL | MAE (days), interval coverage | NASA IMS (leave-one-bearing-out) | **MAE 1.67 d**, coverage 46 %; deadline (low end) before failure in **93 %** |
 | Bench end-to-end | Lead time before failure threshold | Bench progressive wear | _TBD_ |
-| Agent | Pass rate, unauthorised actions | 20 scripted incidents | _TBD_ |
+| Agent | Pass rate, unauthorised actions | 20 scripted incidents | **18/20, 0 unauthorised**; safety tests 31/31 attacks → 0 actions |
+| Voice | Yes/no accuracy, false approvals | 40 kn/hi replies (+40 noisy) | **80/80, 0 false approvals** on Gnani TTS voices; real recordings _TBD_ |
 
 ## 3. Demo script (5–7 minutes)
 

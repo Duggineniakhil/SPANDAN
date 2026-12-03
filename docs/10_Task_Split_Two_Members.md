@@ -85,7 +85,7 @@ Until the other side is ready, each member mocks the other: M1 uses a mock serve
 - [x] **M2-08** Sandbox simulator: dealers + parts catalog + mechanics + weekly slot calendars; `/sim/reset`
 - [x] **M2-09** Messy multilingual dealer replies (kn/hi/en mix) and one prompt-injection reply
 - [x] **M2-10** Agent tools: `get_machine_context`, `search_parts` (rule-ranked), `request_quote`, `find_repair_slots` (rule-ranked: idle windows × free slots × RUL deadline), `check_mechanic_availability`, `submit_plan`, all with strict JSON schemas
-- [x] **M2-11** Agent loop (Groq + Gemini fallback, provider-neutral wrapper, 12-call cap, 90 s timeout, fallback on any failure)
+- [x] **M2-11** Agent loop (Lyzr Agent Studio primary since 1 Dec 2026, Groq + Gemini fallback, provider-neutral wrapper, 12-call cap, 90 s timeout, fallback on any failure)
 - [x] **M2-12** System prompt + voice-script instructions (doc 06 §7)
 
 ### Week 3–4 · Rules & approval engine
@@ -116,14 +116,14 @@ Until the other side is ready, each member mocks the other: M1 uses a mock serve
 ### Week 5–6 · Feedback, replay, dashboard
 - [x] **M2-32** Job-card endpoint → `feedback_labels`, close event, trigger new baseline (`app/feedback.py`; also records whether the diagnosis was right)
 - [x] **M2-33** False-alarm endpoint → label + per-machine threshold update (+5 % per false alarm since the last baseline, max +30 %)
-- [ ] **M2-34** Server-side replay tool: stream C4 / CWRU / IMS run-to-failure sequences through the full pipeline without the phone
-- [ ] **M2-35** Dashboard (Streamlit): live health chart, events, diagnosis + evidence, plan timeline, audit log
+- [x] **M2-34** Server-side replay tool: stream C4 / CWRU / IMS run-to-failure sequences through the full pipeline without the phone (`python -m app.replay`; C4 format in `backend/app/replay/sources.py`; CWRU/IMS → C4 in `ml/spandan_ml/c4.py`)
+- [x] **M2-35** Dashboard (Streamlit): live health chart, events, diagnosis + evidence, plan timeline, audit log (built as the web app's `/dashboard` page with React + Recharts, which doc 02 allows: same design, no second server; `GET /fleet`, `GET /stats`)
 
 ### Week 6–7 · Testing
-- [ ] **M2-36** Unit tests: idempotency, every rule branch, every state transition
-- [ ] **M2-37** Safety tests: over-limit plan, invented quote/price, missing approval, expired plan, injected dealer instruction, wrong-number approval → 0 actions executed
-- [ ] **M2-38** Agent eval: 20 scripted incidents, automatic checks, pass rate
-- [ ] **M2-39** Voice eval: 40 yes/no clips (kn + hi), intent accuracy
+- [x] **M2-36** Unit tests: idempotency, every rule branch, every state transition (all 49 state pairs in `test_approval.py`; every `submit_plan` rule in `test_agent.py::test_submit_plan_rules`; telemetry rows, decisions, job cards and anomaly events are idempotent)
+- [x] **M2-37** Safety tests: over-limit plan, invented quote/price, missing approval, expired plan, injected dealer instruction, wrong-number approval → 0 actions executed (`tests/test_safety.py`, plus the control: the owner's yes executes exactly once)
+- [x] **M2-38** Agent eval: 20 scripted incidents, automatic checks, pass rate (`python -m app.evals.agent_eval`; found 4 rule gaps, now enforced; see `ml/REPORT.md`)
+- [ ] **M2-39** Voice eval: 40 yes/no clips (kn + hi), intent accuracy (partly: `python -m app.evals.voice_eval` built and run on Gnani TTS voices + mill noise; real recordings from 10 people still to do)
 
 ---
 

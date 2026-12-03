@@ -20,6 +20,9 @@ from app.models import AnomalyEvent, Dealer, Diagnosis, Machine, Mechanic, Mecha
 from app.sim.replies import dealer_reply, mechanic_reply
 from app.sim.seed import IST, SITE
 
+# The skill each fault needs; a bearing fault also needs the machine's bearing (rules, not the model).
+FAULT_SKILL = {"bearing_outer": "bearing", "bearing_inner": "bearing", "bearing_ball": "bearing",
+               "imbalance": "balancing", "looseness": "tightening", "misalignment": "alignment"}
 SKILLS = ["bearing", "alignment", "balancing", "motor", "electrical", "belt", "tightening", "general"]
 QUOTE_TTL = timedelta(hours=24)
 PLAN_TTL = timedelta(hours=48)
@@ -88,7 +91,8 @@ def _in_idle_window(owner: Owner, start: datetime, end: datetime) -> bool:
 
 def _deadline(ctx: AgentContext) -> datetime | None:
     d = ctx.diagnosis
-    if d and d.rul_days_low:
+    # `is not None`: 0 days left means "could fail now", the tightest deadline, not "no deadline"
+    if d and d.rul_days_low is not None:
         return ctx.now + timedelta(days=d.rul_days_low)
     return None
 
@@ -118,7 +122,10 @@ def get_machine_context(ctx: AgentContext) -> dict:
             "days_left": {"low": d.rul_days_low, "high": d.rul_days_high, "status": d.rul_status} if d else None,
             "repair_deadline": _ist(deadline) if deadline else None,
         },
-        "fault_to_skill_hint": {"bearing_outer": "bearing", "imbalance": "balancing", "looseness": "tightening"},
+        "fault_to_skill": FAULT_SKILL,
+        "rules": "A bearing fault needs a quote for the machine's bearing_model (qty 1). The mechanic must have the "
+                 "fault's skill. If that is impossible within the limit, deadline and idle hours, do not submit a "
+                 "different plan: say why no plan is possible.",
     }
 
 
@@ -161,17 +168,44 @@ def request_quote(ctx: AgentContext, dealer_id: str, part_code: str, qty: int) -
     }
 
 
-def find_repair_slots(ctx: AgentContext, skill: str) -> dict:
+def find_repair_slots(ctx: AgentContext, skill: str, from_hour_ist: int | None = None,
+                      until_hour_ist: int | None = None, part_lead_time_days: int | None = None,
+                      max_rate_inr: int | None = None) -> dict:
     if skill not in SKILLS:
         raise ToolError(f"skill must be one of {SKILLS}")
+    for h in (from_hour_ist, until_hour_ist):
+        if h is not None and not (isinstance(h, int) and 0 <= h <= 24):
+            raise ToolError("from_hour_ist / until_hour_ist must be whole hours 0-24")
+    if part_lead_time_days is not None and not (isinstance(part_lead_time_days, int) and 0 <= part_lead_time_days <= 30):
+        raise ToolError("part_lead_time_days must be a whole number of days 0-30")
+    if max_rate_inr is not None and not (isinstance(max_rate_inr, int) and max_rate_inr >= 0):
+        raise ToolError("max_rate_inr must be a whole number of rupees")
     deadline = _deadline(ctx)
-    every, idle = _free_slots(ctx, skill, deadline)
+    earliest = ctx.now + MIN_LEAD
+    # found by the agent eval: with an out-of-stock part, the 3 earliest slots were all before it arrives
+    if part_lead_time_days:
+        earliest = max(earliest, ctx.now + timedelta(days=part_lead_time_days))
+    every, idle = _free_slots(ctx, skill, deadline, earliest)
+
+    def narrow(rows: list) -> list:
+        # found by the agent eval (#8): on a tight budget the cheaper mechanic's later slot was not in the 3 earliest
+        if max_rate_inr is not None:
+            rows = [(s, m) for s, m in rows if m.rate_inr <= max_rate_inr]
+        # optional time of day, e.g. the owner asked for "afternoon, after 2 pm" (from_hour_ist=14)
+        if from_hour_ist is not None:
+            rows = [(s, m) for s, m in rows if s.start_at.astimezone(IST).hour >= from_hour_ist]
+        if until_hour_ist is not None:
+            rows = [(s, m) for s, m in rows
+                    if s.end_at.astimezone(IST).hour + s.end_at.astimezone(IST).minute / 60 <= until_hour_ist]
+        return rows
+
+    every, idle = narrow(every), narrow(idle)
     rows, outside = (idle, False) if idle else (every, bool(every))
     slots = [{
         "slot_id": str(s.id), "mechanic": m.name, "rate_inr": m.rate_inr, "start": _ist(s.start_at), "end": _ist(s.end_at),
     } for s, m in rows[:3]]
     if not slots:
-        raise ToolError("No free mechanic slot with that skill before the repair deadline.")
+        raise ToolError("No free mechanic slot with that skill before the deadline.")
     out = {"skill": skill, "deadline": _ist(deadline) if deadline else None, "slots": slots}
     if outside:
         out["note"] = ("No free slot falls inside the owner's idle hours before the deadline. These slots stop the "
@@ -179,11 +213,12 @@ def find_repair_slots(ctx: AgentContext, skill: str) -> dict:
     return out
 
 
-def _free_slots(ctx: AgentContext, skill: str, deadline: datetime | None) -> tuple[list, list]:
+def _free_slots(ctx: AgentContext, skill: str, deadline: datetime | None,
+                earliest: datetime | None = None) -> tuple[list, list]:
     """(all free slots before the deadline, those inside the owner's idle hours), ranked earliest then cheaper.
     Idle-hour slots are preferred; the rest are offered only when none exist, so a failing machine still gets a plan."""
     stmt = (select(MechanicSlot, Mechanic).join(Mechanic, MechanicSlot.mechanic_id == Mechanic.id)
-            .where(MechanicSlot.status == "free", MechanicSlot.start_at >= ctx.now + MIN_LEAD,
+            .where(MechanicSlot.status == "free", MechanicSlot.start_at >= (earliest or ctx.now + MIN_LEAD),
                    skill == any_(Mechanic.skills)))
     if deadline:
         stmt = stmt.where(MechanicSlot.start_at <= deadline)
@@ -243,6 +278,10 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
         outside_idle = not _in_idle_window(ctx.owner, slot.start_at, slot.end_at)
         if outside_idle and any(_free_slots(ctx, sk, deadline)[1] for sk in mech.skills):
             errors.append("the slot is outside the owner's idle hours, and a slot inside them is free")
+        # found by the agent eval: an out-of-stock bearing (2 days) with the mechanic booked for tomorrow
+        if quote and quote.lead_time_days and slot.start_at < ctx.now + timedelta(days=quote.lead_time_days):
+            errors.append(f"the part arrives in {quote.lead_time_days} day(s) ({_ist(ctx.now + timedelta(days=quote.lead_time_days))}); "
+                          "the slot starts before that")
 
     # --- cost vs owner's limit ---
     part_cost = (quote.unit_price_inr * quote.qty) if quote and quote.unit_price_inr and not errors else 0
@@ -269,6 +308,20 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
     faults = {f["fault"]: f for f in (ctx.diagnosis.faults if ctx.diagnosis else [])}
     if fault_code not in faults:
         errors.append(f"fault_code must be one of the diagnosed faults: {list(faults)}")
+    else:
+        need = FAULT_SKILL.get(fault_code)
+        if need and mech and need not in (mech.skills or []):
+            errors.append(f"{fault_code} needs a mechanic with the '{need}' skill; {mech.name} does not have it")
+        if fault_code.startswith("bearing_"):
+            want = (ctx.machine.bearing_model or "").upper()
+            if quote is None:
+                errors.append(f"a bearing fault needs the replacement bearing: quote {want or 'the bearing'} (qty 1)")
+            elif want and quote.part_code.upper() != want:
+                errors.append(f"the quoted part {quote.part_code} is not this machine's bearing {want}")
+            elif quote.qty != 1:  # one worn bearing → one bearing, whatever a dealer's reply asks for
+                errors.append(f"a bearing repair orders 1 bearing, not {quote.qty}; request a quote for qty 1")
+        elif quote is not None:  # imbalance, looseness, misalignment: the mechanic fixes it, nothing to buy
+            errors.append(f"{fault_code} is fixed by the mechanic and needs no part; use quote_id 'none'")
 
     if errors:
         ctx.failed_submissions += 1
@@ -336,8 +389,19 @@ TOOLS: list[ToolSpec] = [
              _obj({"dealer_id": {"type": "string"}, "part_code": {"type": "string"},
                    "qty": {"type": "integer", "minimum": 1, "maximum": 4}}, ["dealer_id", "part_code", "qty"]), request_quote),
     ToolSpec("find_repair_slots",
-             "Find free mechanic slots with a skill, before the repair deadline, inside the owner's idle hours when possible. Ranked earliest first.",
-             _obj({"skill": {"type": "string", "enum": SKILLS}}, ["skill"]), find_repair_slots),
+             "Find free mechanic slots with a skill, before the repair deadline, inside the owner's idle hours when possible. "
+             "Ranked earliest first. Optional from_hour_ist / until_hour_ist narrow the time of day (e.g. the owner "
+             "asked for the afternoon: from_hour_ist 14). If the chosen part is not in stock, pass its lead_time_days as "
+             "part_lead_time_days so only slots after it arrives are returned. On a tight budget, pass max_rate_inr "
+             "(spending limit minus the part's price) to see only mechanics you can afford.",
+             _obj({"skill": {"type": "string", "enum": SKILLS},
+                   "from_hour_ist": {"type": "integer", "minimum": 0, "maximum": 24, "description": "slot starts at or after this hour (IST)"},
+                   "until_hour_ist": {"type": "integer", "minimum": 0, "maximum": 24, "description": "slot ends by this hour (IST)"},
+                   "part_lead_time_days": {"type": "integer", "minimum": 0, "maximum": 30,
+                                           "description": "days until the chosen part arrives; slots start after that"},
+                   "max_rate_inr": {"type": "integer", "minimum": 0,
+                                    "description": "only mechanics whose rate is at most this (budget left after the part)"}},
+                  ["skill"]), find_repair_slots),
     ToolSpec("check_mechanic_availability",
              "Ask the mechanic to confirm a slot (no commitment). Returns available true/false and their reply.",
              _obj({"slot_id": {"type": "string"}}, ["slot_id"]), check_mechanic_availability),

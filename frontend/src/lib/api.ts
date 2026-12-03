@@ -163,6 +163,58 @@ export interface VoiceReply {
   say: { lang: string; text: string; audio_url: string | null };
 }
 
+// ---------- judge dashboard ----------
+export interface FleetMachine {
+  machine_id: string;
+  name: string;
+  owner_name: string;
+  owner_language: string;
+  state: string;
+  anomaly_threshold: number | null;
+  last_ts: string | null;
+  health_index: number | null;
+  anomaly_score: number | null;
+  open_event_id: string | null;
+  open_event_status: string | null;
+  top_fault: string | null;
+  top_confidence: number | null;
+  rul_days_low: number | null;
+  pending_plan_id: string | null;
+}
+
+export interface Stats {
+  machines: number;
+  monitoring: number;
+  open_alerts: number;
+  alerts_total: number;
+  false_alarms: number;
+  plans_pending: number;
+  repairs_booked: number;
+  repairs_done: number;
+  diagnosis_checked: number;
+  diagnosis_correct: number;
+  alert_to_plan_median_s: number | null;
+  voice_decisions: number;
+  tap_decisions: number;
+}
+
+export interface TelemetryPoint {
+  ts: string;
+  anomaly_score: number | null;
+  health_index: number | null;
+  rpm_estimate: number | null;
+}
+
+export interface AuditEntry {
+  id: number;
+  ts: string;
+  actor: string;
+  action: string;
+  entity: string;
+  entity_id: string | null;
+  details: Record<string, unknown>;
+}
+
 export interface PlannerResult {
   status: "planned" | "failed" | "skipped";
   plan_id: string | null;
@@ -182,10 +234,11 @@ const auth = (): Record<string, string> => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+// admin: judge dashboard routes span every owner, so they skip the device token and use the admin one.
+async function request<T>(path: string, init?: RequestInit & { admin?: boolean }): Promise<T> {
   const res = await fetch(path, {
     ...init,
-    headers: { "Content-Type": "application/json", ...auth(), ...(init?.headers ?? {}) },
+    headers: { "Content-Type": "application/json", ...(init?.admin ? {} : auth()), ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
     let msg = res.statusText;
@@ -219,7 +272,7 @@ export const api = {
   uploadBatch: (machine_id: string, device_id: string, rows: TelemetryRow[]) =>
     post<BatchResult>("/api/v1/telemetry/batch", { machine_id, device_id, rows }),
   uploadWindows: (machineId: string, kind: "baseline" | "alert", fs: number, rpm: number, windows: number[][]) =>
-    post<{ stored: number }>(`/api/v1/machines/${machineId}/windows`, { kind, ts: new Date().toISOString(), fs, rpm, windows }),
+    post<{ stored: number; rediagnosed: boolean }>(`/api/v1/machines/${machineId}/windows`, { kind, ts: new Date().toISOString(), fs, rpm, windows }),
   // Cloud side: events, diagnosis, plans, approval (Member 2 backend)
   reportAnomaly: (machine_id: string, started_at: string, peak_score: number) =>
     post<AnomalyEvent>("/api/v1/events/anomaly", { machine_id, started_at, peak_score }),
@@ -229,6 +282,14 @@ export const api = {
   decide: (planId: string, decision: "approve" | "reject", from_phone: string) =>
     post<Decision>(`/api/v1/plans/${planId}/decision`, { decision, channel: "tap", from_phone }),
   ownerMessages: (ownerId: string) => request<Message[]>(`/api/v1/owners/${ownerId}/messages`),
+  // Judge dashboard
+  fleet: () => request<FleetMachine[]>("/api/v1/fleet", { admin: true }),
+  stats: () => request<Stats>("/api/v1/stats", { admin: true }),
+  telemetry: (machineId: string, hours = 24) =>
+    request<{ points: TelemetryPoint[]; downsampled: boolean; total_rows: number }>(
+      `/api/v1/machines/${machineId}/telemetry?from=${encodeURIComponent(new Date(Date.now() - hours * 3_600_000).toISOString())}&max_points=400`),
+  events: (machineId: string) => request<AnomalyEvent[]>(`/api/v1/events?machine_id=${machineId}`),
+  audit: (machineId: string, limit = 400) => request<AuditEntry[]>(`/api/v1/audit?machine_id=${machineId}&limit=${limit}`, { admin: true }),
   // Feedback: the mechanic's job card, the owner's false alarm
   jobCard: (jobId: string, body: { actual_fault: ActualFault; parts_replaced: string[]; notes: string; from_phone: string }) =>
     post<{ job: Job; event_status: string; machine_state: string; diagnosis_correct: boolean | null }>(`/api/v1/jobs/${jobId}/job-card`, body),
