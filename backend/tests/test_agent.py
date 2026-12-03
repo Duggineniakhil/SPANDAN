@@ -1,4 +1,5 @@
 """Agent tools, rules and the planner loop, driven by a scripted fake model (no real LLM calls)."""
+import threading
 import uuid
 from collections.abc import Callable, Generator
 from datetime import UTC, datetime
@@ -18,9 +19,7 @@ KANNADA_SCRIPT = "ಮೋಟಾರ್ ಬೇರಿಂಗ್ ಸವೆದಿದೆ
 
 # ---------- fixtures ----------
 
-@pytest.fixture
-def event_id(client, machine) -> uuid.UUID:
-    client.post("/api/v1/sim/reset")
+def _worn_event(client, machine) -> uuid.UUID:
     setup_monitoring(client, machine)
     worn = {**NORMAL, "env_bpfo_y": 0.03, "kurtosis_y": 5.5}
     client.post("/api/v1/telemetry/batch", json={"device_id": "p", "machine_id": machine["id"],
@@ -30,13 +29,22 @@ def event_id(client, machine) -> uuid.UUID:
 
 
 @pytest.fixture
+def event_id(client, machine) -> uuid.UUID:
+    client.post("/api/v1/sim/reset")
+    return _worn_event(client, machine)
+
+
+def _ctx(db, event_id) -> AgentContext:
+    event = db.get(AnomalyEvent, event_id)
+    machine = db.get(Machine, event.machine_id)
+    return AgentContext(db=db, event=event, machine=machine, owner=db.get(Owner, machine.owner_id),
+                        diagnosis=db.scalars(select(Diagnosis).where(Diagnosis.event_id == event_id)).first())
+
+
+@pytest.fixture
 def ctx(event_id):
     with SessionLocal() as db:
-        event = db.get(AnomalyEvent, event_id)
-        machine = db.get(Machine, event.machine_id)
-        owner = db.get(Owner, machine.owner_id)
-        diag = db.scalars(select(Diagnosis).where(Diagnosis.event_id == event_id)).first()
-        yield AgentContext(db=db, event=event, machine=machine, owner=owner, diagnosis=diag)
+        yield _ctx(db, event_id)
 
 
 def call(ctx, name, **args):
@@ -101,6 +109,28 @@ def test_submit_plan_builds_prices_server_side(ctx):
     assert plan.total_cost_inr == 1180 + plan.plan["actions"][1]["rate_inr"]
     assert ctx.db.get(MechanicSlot, uuid.UUID(sid)).status == "held"
     assert ctx.event.status == "planned"
+
+
+def test_two_events_cannot_hold_the_same_slot(client, owner, event_id):
+    """Two planners (different machines) pick the same slot at once: the second must wait, then be refused."""
+    m2 = client.post("/api/v1/machines", json={"owner_id": owner["id"], "name": "Second grinder", "motor_rpm": 2880,
+                                               "bearing_model": "6205-2RS", "sensor_id": "replay-cwru-002"}).json()
+    ev2 = _worn_event(client, m2)
+    with SessionLocal() as db_a, SessionLocal() as db_b:
+        a, b = _ctx(db_a, event_id), _ctx(db_b, ev2)
+        sid = call(a, "find_repair_slots", skill="bearing")[0]["slots"][0]["slot_id"]
+        assert call(b, "find_repair_slots", skill="bearing")[0]["slots"][0]["slot_id"] == sid  # b caches it as free
+        args = dict(quote_id="none", slot_id=sid, fault_code="bearing_outer", summary_en="x", voice_script=KANNADA_SCRIPT)
+        assert not call(a, "submit_plan", **args)[1]  # a holds the slot, not yet committed
+        result = {}
+        t = threading.Thread(target=lambda: result.update(out=call(b, "submit_plan", **args)))
+        t.start()
+        t.join(0.5)
+        assert t.is_alive(), "b must block on a's slot lock"
+        db_a.commit()
+        t.join(5)
+        out, err = result["out"]
+        assert err and "no longer free" in str(out), out
 
 
 @pytest.mark.parametrize("case", ["over_limit", "english_script", "foreign_quote", "unknown_fault", "no_numbers"])

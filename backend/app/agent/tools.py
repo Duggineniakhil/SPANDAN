@@ -216,7 +216,9 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
             part_desc = ctx.db.get(Part, quote.part_id).description if quote.part_id else quote.part_code
 
     # --- mechanic slot ---
-    slot = ctx.db.get(MechanicSlot, _uuid(slot_id, "slot_id"))
+    # Lock and re-read the slot: another event's planner may be holding it right now. Lock order is
+    # event → slot everywhere, so this cannot deadlock.
+    slot = ctx.db.get(MechanicSlot, _uuid(slot_id, "slot_id"), with_for_update=True, populate_existing=True)
     mech = ctx.db.get(Mechanic, slot.mechanic_id) if slot else None
     deadline = _deadline(ctx)
     if slot is None:
