@@ -11,7 +11,7 @@ from app.agent.planner import run_planner
 from app.db import SessionLocal
 from app.models import AuditLog, Diagnosis
 from app.replay.phone import AlertRule, fit_baseline, phone_features, welch_amplitude
-from app.replay.runner import Replayer
+from app.replay.runner import Replayer, ReplayError
 from app.replay.sources import (ReplayWindow, c4_windows, read_meta, sim_run_to_failure, write_session)
 from app.sim.vibration import generate_window
 from tests.test_agent import FakeProvider, good_script
@@ -168,3 +168,12 @@ def test_cli_runs_a_replay(client, monkeypatch, capsys):
     summary = json.loads(out[out.index("{"):])
     assert summary["alert"]["true_label"] == "imbalance" and summary["false_alerts"] == 0
     assert summary["diagnosis"]["top"] == "imbalance" and summary["diagnosis"]["correct"] is True
+
+
+def test_existing_owner_needs_the_full_phone(client, owner):
+    """The API returns the phone masked, so replaying for an existing owner must be given the real number."""
+    with pytest.raises(ReplayError, match="phone"):
+        replayer(client, "bearing_outer").setup(owner_id=owner["id"])
+    r = replayer(client, "bearing_outer")
+    r.setup(owner_id=owner["id"], phone="+919876543210")
+    assert r.r.owner_phone == "+919876543210"
