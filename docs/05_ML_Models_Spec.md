@@ -57,7 +57,7 @@ Notes:
 - Bearing geometry table in `backend/app/analytics/bearings.csv` (6205 and 6203 from CWRU, ZA-2115 from IMS; 6204, 6305, UC204 approximate until checked against datasheets), calculator in `bearings.py`. Computed orders match the published CWRU values (6205: BPFO 3.5848×, BPFI 5.4152×, 2×BSF 4.7135×, FTF 0.3983×).
 - **Rule scorer** (`backend/app/analytics/rules.py`, `rules-v1`): envelope spectrum (500–1,500 Hz band, Hilbert) peaks at BPFO / BPFI / 2×BSF ±2 % with harmonics and sidebands, scored by prominence over the local noise floor; imbalance from 1× vs the machine's baseline; misalignment from 2×/1× and axial/radial; looseness from 3×–10× harmonics and half-orders. Each fault gets a score in [0, 1] plus an evidence sentence; `RuleReport.features()` feeds the classifier.
   - For a 6205, 3×BPFO (10.75×) and 2×BPFI (10.83×) fall inside the same ±2 % window, so the fundamental carries most of the weight and harmonics only confirm.
-  - Thresholds were set on simulated windows (`backend/app/sim/vibration.py`): every fault ranked first from severity 0.3, 0/30 healthy windows flagged, mild faults never misread. **They must be re-checked on CWRU / IMS / bench data (M2-23).**
+  - Thresholds were set on simulated windows (`backend/app/sim/vibration.py`): every fault ranked first from severity 0.3, 0/30 healthy windows flagged, mild faults never misread. Re-checked on CWRU (M2-23, `ml/REPORT.md` §1b): no healthy window got a fault name, but at the live setting (classifier weight 0.6, unknown below 0.5) only 65 % of real fault windows are named right, 30 % come out `unknown`, ball faults 9 %. Bench data still to come.
 - If top-1 confidence < 0.5 → output `unknown` and recommend an inspection (no RUL).
 
 ## 3. Model 3 — Remaining useful life (RUL)

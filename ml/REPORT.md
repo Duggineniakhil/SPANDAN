@@ -32,6 +32,28 @@ recording instead of the fault. Resampling to our 3.2 kHz sensor removes the hig
 envelope analysis uses, which costs accuracy; ball faults are the weakest class. CWRU faults are seeded (drilled),
 not grown by wear.
 
+### 1b. Live diagnosis thresholds on real faults (M2-23)
+
+The thresholds the server uses were first set on the simulator. `spandan_ml/rules_check.py` replays the live
+decision on the 595 CWRU windows: rule score per fault, combined with the classifier as
+`1 − (1 − rule)(1 − W·p)`, then `unknown` below the cut-off. Classifier probabilities are out of fold (leave one
+motor load out), so no window is scored by a model that saw it. One 2 s window at a time; the server averages
+several alert windows, so live numbers should be a little better. Report: `rules_check_report.json`.
+
+| Setting | Fault named right | Wrong bearing fault named | `unknown` (inspection) | Healthy given a fault | Ball faults right |
+|---------|------------------|---------------------------|------------------------|-----------------------|-------------------|
+| Rules alone, STANDS_OUT 0.30 | 58.6 % | 3.3 % | 38.1 % | 0 % | 3.7 % |
+| **Live now: W 0.6, unknown < 0.5** | **65.4 %** | **4.8 %** | **29.8 %** | **0 %** | **9.3 %** |
+| W 0.8, unknown < 0.5 | 73.2 % | 8.5 % | 18.3 % | 0 % | 33.3 % |
+| W 1.0, unknown < 0.5 | 81.9 % | 11.1 % | 7.0 % | 0 % | 52.8 % |
+
+**Findings.** The simulator claims hold for healthy data (no healthy CWRU window got a fault name at any of these
+settings) but not for mild faults: 0.007″ and 0.014″ faults are often `unknown`, and ball faults are almost never
+named by the current setting. Trusting the classifier more (higher W) names far more real faults; the price is
+more wrong bearing faults (inner vs outer vs ball). All three mean the same repair (replace the bearing), so a wrong
+bearing name costs less than `unknown`, which sends the owner to an inspection with no plan. The settings were
+not changed by this check: picking the trade-off is a product decision.
+
 ## 2. Days left (RUL)
 
 **Model (`rul-loglinear-v1`):** RMS relative to the machine's own baseline; onset when it stays above 1.5×; a

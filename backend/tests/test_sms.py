@@ -1,4 +1,5 @@
 """Owner messages out by WhatsApp/SMS (outbox) and the owner's text reply back in (Twilio webhook)."""
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -17,6 +18,8 @@ from app.sms.delivery import MAX_ATTEMPTS, deliver_pending, e164
 from app.approval.state import now_utc
 from tests.test_agent import event_id  # noqa: F401  (fixture)
 from tests.test_approval import OWNER_PHONE, plan_id  # noqa: F401  (plan_id is a fixture)
+from tests.test_voice import FakeVoice, tone_wav
+from app.api import sms as sms_api
 
 BASE = "https://spandan.test"
 TOKEN = "test-auth-token"
@@ -52,9 +55,9 @@ def sign(path: str, params: dict) -> str:
     return base64.b64encode(hmac.new(TOKEN.encode(), data.encode(), hashlib.sha1).digest()).decode()
 
 
-def text_reply(client, body: str, phone: str = OWNER_PHONE, signature: str | None = None):
+def text_reply(client, body: str, phone: str = OWNER_PHONE, signature: str | None = None, **extra):
     path = "/api/v1/webhooks/twilio"
-    params = {"From": f"whatsapp:{phone}", "Body": body, "MessageSid": "SM" + uuid.uuid4().hex}
+    params = {"From": f"whatsapp:{phone}", "Body": body, "MessageSid": "SM" + uuid.uuid4().hex, **extra}
     return client.post(path, data=params, headers={"X-Twilio-Signature": signature or sign(path, params)})
 
 
@@ -141,3 +144,44 @@ def test_bad_signature_is_refused(client, twilio, plan_id):  # noqa: F811
 
 def test_webhook_is_off_without_twilio(client, plan_id):  # noqa: F811
     assert text_reply(client, "ಹೌದು").status_code == 404
+
+
+# ---------- WhatsApp voice notes ----------
+
+def voice_note(client, monkeypatch, transcript: str | None, url: str = "https://api.twilio.com/2010-04-01/Accounts/AC1/Messages/MM1/Media/ME1"):
+    fake = FakeVoice(replies=[transcript] if transcript is not None else [], fail_stt=transcript is None)
+    app.dependency_overrides[voice_api.voice_provider] = lambda: fake
+
+    async def fetch(u, settings):
+        assert u == url
+        return tone_wav()
+    monkeypatch.setattr(sms_api, "fetch_media", fetch)
+    return text_reply(client, "", NumMedia="1", MediaContentType0="audio/ogg", MediaUrl0=url)
+
+
+def test_whatsapp_voice_note_yes_approves(client, twilio, plan_id, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setattr(get_settings(), "voice_dir", str(tmp_path))
+    assert voice_note(client, monkeypatch, "ಹೌದು").status_code == 200
+    plan = plan_state(plan_id)
+    assert plan.state in ("approved", "executed") and plan.decided_via == "voice"
+    assert owner_msgs("booking_confirmed")
+
+
+def test_whatsapp_voice_note_unclear_is_asked_again(client, twilio, plan_id, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setattr(get_settings(), "voice_dir", str(tmp_path))
+    voice_note(client, monkeypatch, "hmm")
+    assert [m.kind for m in owner_msgs("reply_")] == ["reply_reask"]
+    assert plan_state(plan_id).state == "pending"
+
+
+def test_whatsapp_voice_note_without_speech_to_text_points_to_buttons(client, twilio, plan_id, monkeypatch, tmp_path):  # noqa: F811
+    monkeypatch.setattr(get_settings(), "voice_dir", str(tmp_path))
+    voice_note(client, monkeypatch, None)  # STT fails
+    assert [m.kind for m in owner_msgs("reply_")] == ["reply_use_buttons"]
+    assert plan_state(plan_id).state == "pending"
+
+
+def test_media_is_only_fetched_from_twilio():
+    from app.voice.audio import AudioError
+    with pytest.raises(AudioError):
+        asyncio.run(sms_api.fetch_media("https://evil.example/steal", get_settings()))
