@@ -1,55 +1,8 @@
-import { motion } from "framer-motion";
 import { useEffect, useRef } from "react";
 import type { Spectrum } from "../lib/features";
+import { C, STATUS_COLOR, statusOf } from "../lib/theme";
 
-export function healthColor(h: number | null): string {
-  if (h === null) return "#555555";
-  return h >= 70 ? "#ccff00" : h >= 40 ? "#f2f2f2" : "#ff4d3d";
-}
-
-/** A hex colour darkened toward black (k = 0 black, 1 unchanged). */
-function shade(hex: string, k: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const ch = (s: number) => Math.round(((n >> s) & 255) * k).toString(16).padStart(2, "0");
-  return `#${ch(16)}${ch(8)}${ch(0)}`;
-}
-
-export function HealthRing({ health, size = 220, label }: { health: number | null; size?: number; label?: string }) {
-  const r = 42;
-  const c = 2 * Math.PI * r;
-  const h = health ?? 0;
-  const color = healthColor(health);
-  // Extruded in CSS 3D: the arc is stacked LAYERS deep (back layers darker), the stack tilts back and sways.
-  const LAYERS = 7;
-  return (
-    <div className="health-ring" style={{ width: size, height: size }}>
-      <div className="ring3d">
-        {Array.from({ length: LAYERS }, (_, i) => {
-          const front = i === LAYERS - 1;
-          return (
-            <svg key={i} viewBox="0 0 100 100" width={size} height={size} className="ring3d-layer"
-              style={{ transform: `translateZ(${(i - LAYERS + 1) * 2.2}px)`, opacity: front ? 1 : 0.18 + (0.5 * i) / LAYERS }}>
-              <circle cx="50" cy="50" r={r} fill="none" stroke={front ? "#1a1a1a" : "#0d0d0d"} strokeWidth="6" />
-              <motion.circle
-                cx="50" cy="50" r={r} fill="none" stroke={color} strokeLinecap="butt"
-                strokeDasharray={c} transform="rotate(-90 50 50)" strokeWidth={6}
-                animate={{ strokeDashoffset: c * (1 - h / 100), stroke: front ? color : shade(color, 0.35 + (0.4 * i) / LAYERS) }}
-                transition={{ type: "spring", stiffness: 60, damping: 18 }}
-                style={front ? { filter: `drop-shadow(0 0 8px ${color}66)` } : undefined}
-              />
-            </svg>
-          );
-        })}
-      </div>
-      <div className="health-ring-label">
-        <motion.span key={health ?? "none"} initial={{ scale: 0.8, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }} className="health-value" style={{ color }}>
-          {health === null ? "—" : `${h}%`}
-        </motion.span>
-        <span className="health-caption">{label ?? "machine health"}</span>
-      </div>
-    </div>
-  );
-}
+export const healthColor = (h: number | null): string => STATUS_COLOR[statusOf(h)];
 
 function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, deps: unknown[]) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -70,9 +23,9 @@ function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) =
   return ref;
 }
 
-export function Waveform({ data, color = "#e8e8e8" }: { data: Float64Array | null; color?: string }) {
+export function Waveform({ data, color = C.ink }: { data: Float64Array | null; color?: string }) {
   const ref = useCanvas((ctx, w, h) => {
-    ctx.strokeStyle = "#222";
+    ctx.strokeStyle = C.line;
     ctx.beginPath();
     ctx.moveTo(0, h / 2);
     ctx.lineTo(w, h / 2);
@@ -100,11 +53,11 @@ export interface Marker {
   color: string;
 }
 
-export function SpectrumChart({ spectrum, maxHz = 1600, markers = [], color = "#ccff00" }: { spectrum: Spectrum | null; maxHz?: number; markers?: Marker[]; color?: string }) {
+export function SpectrumChart({ spectrum, maxHz = 1600, markers = [], color = C.ink }: { spectrum: Spectrum | null; maxHz?: number; markers?: Marker[]; color?: string }) {
   const ref = useCanvas((ctx, w, h) => {
     const pad = 16;
-    ctx.fillStyle = "#666";
-    ctx.font = "10px JetBrains Mono, monospace";
+    ctx.fillStyle = C.ink3;
+    ctx.font = "11px Atkinson Hyperlegible Next Variable, sans-serif";
     for (let f = 0; f <= maxHz; f += maxHz <= 600 ? 100 : 400) {
       const x = (f / maxHz) * w;
       ctx.fillText(`${f}`, Math.min(x + 2, w - 26), h - 3);
@@ -122,7 +75,7 @@ export function SpectrumChart({ spectrum, maxHz = 1600, markers = [], color = "#
     }
     // faint fill under a crisp line
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, `${color}40`);
+    grad.addColorStop(0, `${color}26`);
     grad.addColorStop(1, `${color}00`);
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -148,56 +101,9 @@ export function SpectrumChart({ spectrum, maxHz = 1600, markers = [], color = "#
       ctx.setLineDash([]);
       ctx.fillStyle = m.color;
       // stagger labels so close markers (e.g. 1× and 2×) don't overlap
-      ctx.font = "10px JetBrains Mono, monospace";
+      ctx.font = "11px Atkinson Hyperlegible Next Variable, sans-serif";
       ctx.fillText(m.label, Math.min(x + 3, w - 40), 10 + (i % 2) * 12);
     });
   }, [spectrum, maxHz, markers]);
   return <canvas ref={ref} className="chart-canvas" aria-label="Vibration spectrum" />;
-}
-
-/** Animated vibration lines, used behind the hero (and as the fallback if the video is missing). */
-export function WaveBackground() {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    let raf = 0;
-    const resize = () => {
-      canvas.width = canvas.clientWidth * (window.devicePixelRatio || 1);
-      canvas.height = canvas.clientHeight * (window.devicePixelRatio || 1);
-    };
-    resize();
-    window.addEventListener("resize", resize);
-    const lines = [
-      { amp: 0.06, freq: 0.012, speed: 0.9, color: "rgba(245,158,11,0.55)", y: 0.62 },
-      { amp: 0.04, freq: 0.02, speed: 1.4, color: "rgba(56,189,248,0.35)", y: 0.68 },
-      { amp: 0.03, freq: 0.03, speed: 2.1, color: "rgba(16,185,129,0.3)", y: 0.74 },
-    ];
-    const draw = (t: number) => {
-      const w = canvas.width;
-      const h = canvas.height;
-      ctx.clearRect(0, 0, w, h);
-      for (const l of lines) {
-        ctx.strokeStyle = l.color;
-        ctx.lineWidth = 2 * (window.devicePixelRatio || 1);
-        ctx.beginPath();
-        for (let x = 0; x <= w; x += 4) {
-          const spike = Math.exp(-(((x / w - ((t / 6000) % 1.2) + 0.1) * 14) ** 2)) * 0.12;
-          const y = h * l.y + h * (l.amp + spike) * Math.sin(x * l.freq + (t / 1000) * l.speed) * Math.sin(x * 0.003 + t / 3000);
-          if (x === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-      raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("resize", resize);
-    };
-  }, []);
-  return <canvas ref={ref} className="wave-bg" aria-hidden />;
 }

@@ -6,9 +6,9 @@ import { useMemo, useRef, type MutableRefObject, type ReactNode } from "react";
 import * as THREE from "three";
 import { clamp01 } from "./math";
 
-export const VOLT = new THREE.Color("#ccff00");
-export const AMBER = new THREE.Color("#ffb020");
-export const RED = new THREE.Color("#ff4d3d");
+export const VOLT = new THREE.Color("#2e7d57"); // healthy (Millstone ok green)
+export const AMBER = new THREE.Color("#c08a2e");
+export const RED = new THREE.Color("#b23a2e");
 export const WHITE = new THREE.Color("#f2f2f2");
 
 export { clamp01, read, smooth, type Sig } from "./math";
@@ -37,17 +37,17 @@ export function ringGeometry(rOut: number, rIn: number, width: number, segments 
   return g;
 }
 
-/** Studio lighting built locally (no HDR download): a soft key, a cool fill and a volt rim. */
+/** Studio lighting built locally (no HDR download): a soft key, a cool fill and a wheat rim. */
 export function Studio({ rim = 0.6 }: { rim?: number }) {
   return (
     <>
       <ambientLight intensity={0.25} />
       <directionalLight position={[5, 6, 4]} intensity={1.5} />
-      <directionalLight position={[-5, 2, -4]} intensity={rim} color="#ccff00" />
+      <directionalLight position={[-5, 2, -4]} intensity={rim} color="#c08a2e" />
       <Environment resolution={128} frames={1}>
         <Lightformer form="rect" intensity={2.2} position={[0, 4, 3]} scale={[8, 2, 1]} />
         <Lightformer form="rect" intensity={0.8} position={[-5, 1, 0]} rotation-y={Math.PI / 2} scale={[6, 3, 1]} />
-        <Lightformer form="rect" intensity={0.6} color="#ccff00" position={[5, 0, -2]} rotation-y={-Math.PI / 2} scale={[4, 1, 1]} />
+        <Lightformer form="rect" intensity={0.6} color="#c08a2e" position={[5, 0, -2]} rotation-y={-Math.PI / 2} scale={[4, 1, 1]} />
         <Lightformer form="ring" intensity={1.2} position={[0, -3, 4]} scale={3} />
       </Environment>
     </>

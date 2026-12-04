@@ -8,7 +8,7 @@ import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useSta
 import { useSearchParams } from "react-router-dom";
 import { CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { healthColor } from "../components/Charts";
-import { Tilt } from "../components/Tilt";
+import { AXIS, C, TOOLTIP } from "../lib/theme";
 import { can3D } from "../three/support";
 import {
   api, type AnomalyEvent, type AuditEntry, type EventDetail, type FleetMachine, type Stats, type TelemetryPoint,
@@ -79,7 +79,7 @@ const ago = (iso: string | null) => {
   return m < 1 ? "just now" : m < 60 ? `${Math.round(m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
 };
 
-export default function Dashboard() {
+export default function Fleet() {
   const [params, setParams] = useSearchParams();
   const [fleet, setFleet] = useState<FleetMachine[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -105,33 +105,33 @@ export default function Dashboard() {
   }, [refresh]);
 
   return (
-    <main className="page dash">
-      <header className="dash-head">
+    <div className="page">
+      <header className="page-head">
         <div>
-          <span className="kicker">Judge dashboard</span>
-          <h1>Every machine, every decision</h1>
+          <h1>Fleet</h1>
+          <p className="muted">Every machine and every decision, for judges and operators. Updates every {REFRESH_MS / 1000} seconds.</p>
         </div>
-        <span className="muted small"><RefreshCw size={13} className={tick % 2 ? "spin-once" : ""} /> live · every {REFRESH_MS / 1000} s</span>
+        <span className="chip ok"><RefreshCw size={13} /> Live</span>
       </header>
-      {error && <p className="error small">Backend: {error}</p>}
+      {error && <p className="note error">Can't reach the server: {error}</p>}
       {stats && <Kpis s={stats} />}
       {can3D() && fleet.length > 0 && (
-        <section className="card floor-card">
-          <div className="card-head">
+        <section className="panel">
+          <div className="panel-head">
             <h2>Mill floor</h2>
-            <span className="muted small">glow = health · red pulse = open alert · click a machine</span>
+            <span className="faint small">colour is health, a red pulse is an open alert; click a machine</span>
           </div>
           <Suspense fallback={<div className="floor-canvas" />}>
             <FleetFloor fleet={fleet} selected={selected} onSelect={(id) => setParams({ machine: id })} />
           </Suspense>
         </section>
       )}
-      <div className="dash-grid">
-        <Fleet fleet={fleet} selected={selected} onSelect={(id) => setParams({ machine: id })} />
+      <div className="fleet-layout">
+        <MachineList fleet={fleet} selected={selected} onSelect={(id) => setParams({ machine: id })} />
         {selected ? <MachineView key={selected} machineId={selected} tick={tick}
-          info={fleet.find((m) => m.machine_id === selected)} /> : <p className="muted">No machines yet.</p>}
+          info={fleet.find((m) => m.machine_id === selected)} /> : <div className="panel empty">No machines yet. Set one up to see it here.</div>}
       </div>
-    </main>
+    </div>
   );
 }
 
@@ -147,31 +147,31 @@ function Kpis({ s }: { s: Stats }) {
     ["False alarms", `${s.false_alarms}`, "marked by owners"],
   ];
   return (
-    <section className="kpis">
+    <dl className="kpis">
       {items.map(([label, value, sub]) => (
-        <Tilt key={label} className="kpi" max={10} lift={14}><span className="kicker">{label}</span><b>{value}</b><em className="muted small">{sub}</em></Tilt>
+        <div key={label} className="fact"><dt>{label}</dt><dd className="num">{value}</dd><span className="faint small">{sub}</span></div>
       ))}
-    </section>
+    </dl>
   );
 }
 
-function Fleet({ fleet, selected, onSelect }: { fleet: FleetMachine[]; selected: string | null; onSelect: (id: string) => void }) {
+function MachineList({ fleet, selected, onSelect }: { fleet: FleetMachine[]; selected: string | null; onSelect: (id: string) => void }) {
   return (
-    <section className="card fleet">
-      <div className="card-head"><h2>Machines</h2><span className="muted small">{fleet.length}</span></div>
-      <ul>
+    <section className="panel">
+      <div className="panel-head"><h2>Machines</h2><span className="faint small num">{fleet.length}</span></div>
+      <ul className="fleet-list">
         {fleet.map((m) => (
           <li key={m.machine_id}>
             <button className={`fleet-row ${m.machine_id === selected ? "active" : ""}`} onClick={() => onSelect(m.machine_id)}>
               <span className="fleet-health" style={{ color: healthColor(m.health_index) }}>
                 {m.health_index != null ? Math.round(m.health_index) : "—"}
               </span>
-              <span className="fleet-name">
+              <span>
                 <b>{m.name}</b>
-                <em className="muted small">{m.owner_name} · {m.owner_language.toUpperCase()} · {m.state} · {ago(m.last_ts)}</em>
+                <span>{m.owner_name}, {m.state}, {ago(m.last_ts)}</span>
                 {m.open_event_id && (
-                  <em className="fleet-alert small"><AlertTriangle size={12} /> {fault(m.top_fault)}
-                    {m.pending_plan_id ? " · plan waiting" : m.open_event_status === "planned" ? " · booked" : ""}</em>
+                  <span className="alert-line"><AlertTriangle size={12} /> {fault(m.top_fault)}
+                    {m.pending_plan_id ? ", plan waiting" : m.open_event_status === "planned" ? ", booked" : ""}</span>
                 )}
               </span>
             </button>
@@ -231,73 +231,73 @@ function MachineView({ machineId, tick, info }: { machineId: string; tick: numbe
   const d = detail?.diagnosis;
 
   return (
-    <div className="machine-view">
-      <section className="card">
-        <div className="card-head">
+    <div style={{ display: "grid", gap: 18, minWidth: 0 }}>
+      <section className="panel">
+        <div className="panel-head">
           <h2>{info?.name ?? "Machine"}</h2>
-          <span className="legend"><i className="lg-health" /> health <i className="lg-score" /> anomaly score <i className="lg-thr" /> threshold</span>
+          <span className="legend"><span><i style={{ background: C.ok }} />health</span><span><i style={{ background: C.ink }} />anomaly score</span><span><i style={{ background: C.bad }} />alert limit</span></span>
         </div>
         <div className="chart-box">
           {chart.length === 0 ? <div className="empty">No readings in the last 24 h.</div> : (
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={chart} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
-                <CartesianGrid stroke="#1c1c1c" vertical={false} />
+                <CartesianGrid stroke={C.line} vertical={false} />
                 <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} scale="time"
                   tickFormatter={(v) => new Date(v).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}
-                  tick={{ fill: "#666", fontSize: 10, fontFamily: "JetBrains Mono, monospace" }} />
-                <YAxis yAxisId="h" domain={[0, 100]} tick={{ fill: "#666", fontSize: 10 }} />
-                <YAxis yAxisId="s" orientation="right" scale="log" domain={[0.1, "auto"]} allowDataOverflow tick={{ fill: "#666", fontSize: 10 }} />
-                <Tooltip contentStyle={{ background: "#000", border: "1px solid #2a2a2a" }}
+                  tick={AXIS} />
+                <YAxis yAxisId="h" domain={[0, 100]} tick={AXIS} />
+                <YAxis yAxisId="s" orientation="right" scale="log" domain={[0.1, "auto"]} allowDataOverflow tick={AXIS} />
+                <Tooltip contentStyle={TOOLTIP}
                   labelFormatter={(v) => new Date(Number(v)).toLocaleString("en-IN", { hour12: false })}
                   formatter={(v, n) => [typeof v === "number" ? v.toFixed(n === "health" ? 0 : 2) : "—", String(n)]} />
-                <Line yAxisId="h" dataKey="health" stroke="#ccff00" dot={false} strokeWidth={1.5} isAnimationActive={false} connectNulls />
-                <Line yAxisId="s" dataKey="score" stroke="#e8e8e8" dot={false} strokeWidth={1} isAnimationActive={false} connectNulls />
-                {info?.anomaly_threshold && <ReferenceLine yAxisId="s" y={info.anomaly_threshold} stroke="#ff4d3d" strokeDasharray="6 4" />}
+                <Line yAxisId="h" dataKey="health" stroke={C.ok} dot={false} strokeWidth={1.5} isAnimationActive={false} connectNulls />
+                <Line yAxisId="s" dataKey="score" stroke={C.ink} dot={false} strokeWidth={1} isAnimationActive={false} connectNulls />
+                {info?.anomaly_threshold && <ReferenceLine yAxisId="s" y={info.anomaly_threshold} stroke={C.bad} strokeDasharray="6 4" />}
               </ComposedChart>
             </ResponsiveContainer>
           )}
         </div>
       </section>
 
-      <div className="dash-two">
-        <section className="card">
-          <div className="card-head"><h2>Alerts</h2><span className="muted small">{events.length}</span></div>
-          {events.length === 0 ? <p className="muted small">None.</p> : (
+      <div className="grid-2">
+        <section className="panel">
+          <div className="panel-head"><h2>Alerts</h2><span className="faint small num">{events.length}</span></div>
+          {events.length === 0 ? <p className="muted small">No alerts on this machine.</p> : (
             <ul className="event-list">
               {events.slice(0, 8).map((e) => (
                 <li key={e.id}>
                   <button className={`event-row ${e.id === current ? "active" : ""}`} onClick={() => setEventId(e.id)}>
-                    <span className={`event-status ${e.status}`}>{e.status.replace("_", " ")}</span>
-                    <span className="mono small">{new Date(e.started_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}</span>
-                    <span className="muted small">{e.source}</span>
+                    <span className={`chip ${e.status === "resolved" ? "ok" : e.status === "false_alarm" ? "" : "bad"}`}>{e.status.replace("_", " ")}</span>
+                    <span className="small num">{new Date(e.started_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}</span>
+                    <span className="faint small">{e.source}</span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
           {d && (
-            <div className="dash-diag">
-              <span className="kicker">Diagnosis</span>
-              <ul className="fault-bars">
+            <div style={{ marginTop: 16 }}>
+              <span className="label">Diagnosis</span>
+              <ul className="bars">
                 {d.faults.map((f) => (
                   <li key={f.fault}><span>{fault(f.fault)}</span><div className="bar"><i style={{ width: `${f.confidence * 100}%` }} /></div><b>{Math.round(f.confidence * 100)}%</b></li>
                 ))}
               </ul>
               <p className="muted small">{d.faults[0]?.evidence}</p>
               <p className="small">Days left: <b>{d.rul_days_low != null ? `${d.rul_days_low.toFixed(1)}${d.rul_days_high != null ? `–${d.rul_days_high.toFixed(1)}` : "+"} d` : "—"}</b> <span className="muted">({d.rul_status.replace("_", " ")})</span></p>
-              <p className="mono dim model-tag">{d.model_versions.diagnosis} · {d.model_versions.rul}</p>
+              <p className="faint small">Models: {d.model_versions.diagnosis}, {d.model_versions.rul}</p>
             </div>
           )}
         </section>
 
-        <section className="card">
-          <div className="card-head"><h2>Alert timeline</h2><span className="muted small">{timeline.length} steps</span></div>
-          {timeline.length === 0 ? <p className="muted small">Select an alert.</p> : (
+        <section className="panel">
+          <div className="panel-head"><h2>Alert timeline</h2><span className="faint small num">{timeline.length} steps</span></div>
+          {timeline.length === 0 ? <p className="muted small">Pick an alert to see who did what.</p> : (
             <ol className="timeline">
               {timeline.map(({ a, text }) => (
                 <li key={a.id} className={`actor-${a.actor}`}>
                   <span className="tl-icon" title={a.actor}>{a.action === "voice_reply" ? <Mic size={13} /> : ACTOR_ICON[a.actor]}</span>
-                  <span className="mono dim tl-time">{time(a.ts)}</span>
+                  <span className="tl-time">{time(a.ts)}</span>
                   <span className="tl-text">{text}</span>
                 </li>
               ))}
@@ -306,24 +306,24 @@ function MachineView({ machineId, tick, info }: { machineId: string; tick: numbe
         </section>
       </div>
 
-      <section className="card">
-        <div className="card-head">
+      <section className="panel">
+        <div className="panel-head">
           <h2>Audit log</h2>
-          <select className="actor-filter" value={actor} onChange={(e) => setActor(e.target.value)}>
+          <select style={{ width: "auto" }} aria-label="Filter by actor" value={actor} onChange={(e) => setActor(e.target.value)}>
             {["all", "device", "system", "agent", "owner", "mechanic", "operator"].map((x) => <option key={x}>{x}</option>)}
           </select>
         </div>
-        <p className="muted small">Append-only: a database trigger blocks edits and deletes.</p>
+        <p className="muted small" style={{ marginBottom: 12 }}>Append-only: a database trigger blocks edits and deletes.</p>
         <div className="audit-table">
           <table>
-            <thead><tr><th>time</th><th>actor</th><th>action</th><th>details</th></tr></thead>
+            <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Details</th></tr></thead>
             <tbody>
               {shownAudit.map((a) => (
                 <tr key={a.id}>
-                  <td className="mono">{time(a.ts)}</td>
+                  <td className="num">{time(a.ts)}</td>
                   <td>{a.actor}</td>
-                  <td className="mono">{a.action}</td>
-                  <td className="mono dim">{JSON.stringify(a.details).slice(0, 140)}</td>
+                  <td>{a.action}</td>
+                  <td className="faint">{JSON.stringify(a.details).slice(0, 140)}</td>
                 </tr>
               ))}
             </tbody>

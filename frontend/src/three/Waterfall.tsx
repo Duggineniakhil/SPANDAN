@@ -16,10 +16,10 @@ const WIDTH = 6;
 const DEPTH = 4.2;
 const HEIGHT = 1.6;
 
-const C_LOW = new THREE.Color("#0c0f06");
-const C_MID = new THREE.Color("#5c7a00");
-const C_HIGH = new THREE.Color("#ccff00");
-const C_PEAK = new THREE.Color("#ffffff");
+const C_LOW = new THREE.Color("#dde0e5");
+const C_MID = new THREE.Color("#7a8099");
+const C_HIGH = new THREE.Color("#1b2240");
+const C_PEAK = new THREE.Color("#c08a2e");
 
 function colorFor(v: number, out: THREE.Color) {
   if (v < 0.35) return out.copy(C_LOW).lerp(C_MID, v / 0.35);
@@ -99,7 +99,7 @@ function Surface({ spectrum, maxHz }: { spectrum: Spectrum | null; maxHz: number
         <meshBasicMaterial vertexColors side={THREE.DoubleSide} transparent opacity={0.92} />
       </mesh>
       <mesh geometry={geo} position-y={0.002}>
-        <meshBasicMaterial color="#000" wireframe transparent opacity={0.3} />
+        <meshBasicMaterial color="#1b2240" wireframe transparent opacity={0.3} />
       </mesh>
     </group>
   );

@@ -42,7 +42,7 @@ function MiniMotor({ m, pos, selected, onSelect, onHover }: {
 
   useFrame(({ clock }, dt) => {
     const t = clock.elapsedTime;
-    if (health === null) tint.set("#555555");
+    if (health === null) tint.set("#7a8099");
     else healthTint(health, tint);
     if (alert) tint.lerp(RED, 0.5 + 0.5 * Math.sin(t * 5));
     ring.current.color.copy(tint);
@@ -66,7 +66,7 @@ function MiniMotor({ m, pos, selected, onSelect, onHover }: {
         onClick={(e) => { e.stopPropagation(); onSelect(); }}
         onPointerOver={(e) => { e.stopPropagation(); hover.current = true; onHover(true); document.body.style.cursor = "pointer"; }}
         onPointerOut={() => { hover.current = false; onHover(false); document.body.style.cursor = ""; }}>
-        <meshStandardMaterial color={selected ? "#1a1f0a" : "#111"} metalness={0.4} roughness={0.6} />
+        <meshStandardMaterial color={selected ? "#f3e6c8" : "#d9dce2"} metalness={0.4} roughness={0.6} />
       </RoundedBox>
       <mesh rotation-x={-Math.PI / 2} position={[0, 0.005, 0]}>
         <ringGeometry args={[0.92, 1.0, 64]} />
@@ -171,7 +171,7 @@ export default function FleetFloor({ fleet, selected, onSelect }: { fleet: Fleet
       <PinLayer pins={pins} els={els} />
       <Studio rim={0.5} />
       <CameraGlide target={idx >= 0 ? pos[idx] : null} span={span} />
-      <gridHelper args={[60, 60, "#1c1c1c", "#101010"]} position={[0, -0.17, 0]} />
+      <gridHelper args={[60, 60, "#b9bfca", "#d3d7de"]} position={[0, -0.17, 0]} />
       {fleet.map((m, i) => (
         <MiniMotor key={m.machine_id} m={m} pos={pos[i]} selected={m.machine_id === selected} onSelect={() => onSelect(m.machine_id)}
           onHover={(on) => setHovered((h) => (on ? m.machine_id : h === m.machine_id ? null : h))} />

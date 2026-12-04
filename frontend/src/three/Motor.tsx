@@ -176,7 +176,7 @@ export function Motor({ health = 96, xray = 0, crack = 0, shake = 0, mode = "non
           </mesh>
           <mesh position={[-0.06, 0.158, 0]}>
             <boxGeometry args={[0.16, 0.004, 0.16]} />
-            <meshStandardMaterial color="#ccff00" emissive="#ccff00" emissiveIntensity={0.4} />
+            <meshStandardMaterial color="#c08a2e" emissive="#c08a2e" emissiveIntensity={0.4} />
           </mesh>
           {[0, 1, 2].map((i) => (
             <Billboard key={i} position={[0, 0.12, 0]}>

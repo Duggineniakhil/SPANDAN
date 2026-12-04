@@ -49,7 +49,7 @@ export default function MotorTwin(props: TwinState) {
         />
       </group>
       <ContactShadows position={[0, -1.06, 0]} opacity={0.55} scale={8} blur={2.4} far={2.5} />
-      <gridHelper args={[20, 40, "#1f1f1f", "#131313"]} position={[0, -1.055, 0]} />
+      <gridHelper args={[20, 40, "#b9bfca", "#d3d7de"]} position={[0, -1.055, 0]} />
       <OrbitControls enableZoom={false} enablePan={false} minPolarAngle={0.6} maxPolarAngle={1.45} autoRotate autoRotateSpeed={0.5} />
     </Stage>
   );
