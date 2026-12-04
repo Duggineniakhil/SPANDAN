@@ -109,6 +109,12 @@ npm install && npm run dev      # http://localhost:5173
 Then open the web app: **Start the demo** → register a machine → wait for the baseline → inject a fault.
 (`POST /api/v1/sim/reset` once, to fill the sandbox dealers and mechanics.)
 
+**WhatsApp / SMS (optional).** With `TWILIO_*` set in `backend/.env`, every owner message (alert, plan,
+reminder, outcome) also goes to the owner's phone, and the owner can answer the plan by text ("ಹೌದು", "नहीं",
+"yes"...) under the same rules as a tap: only the registered number, only before expiry.
+For the free WhatsApp sandbox: join it from the owner's phone, run `ngrok http 8000`, put the ngrok address in
+`PUBLIC_BASE_URL`, and set the sandbox's incoming-message URL to `<PUBLIC_BASE_URL>/api/v1/webhooks/twilio`.
+
 No phone? Replay a run to failure through the whole flow: `cd backend && .venv/Scripts/python -m app.replay sim:bearing_outer --approve tap --job-card`.
 
 Models are trained in Kaggle notebooks (no local GPU or downloads): see [ml/README.md](ml/README.md).

@@ -9,7 +9,7 @@ one LLM agent drafts a repair plan → owner approves by voice (Kannada/Hindi). 
 - Commits authored by the user only. **No `Co-Authored-By: Claude` or any AI attribution.**
 
 ## Layout
-- `backend/` FastAPI + SQLAlchemy 2 + Alembic + Postgres. `app/{api,analytics,agent,approval,voice,sim}`.
+- `backend/` FastAPI + SQLAlchemy 2 + Alembic + Postgres. `app/{api,analytics,agent,approval,voice,sms,sim}`.
 - `frontend/` React 19 + Vite + TS; stands in for the phone gateway.
 - `ml/` training/eval code; models trained on Kaggle; artifacts in `ml/results`.
 - `docs/` specs 01–11 (PRD, architecture, API, agent workflow, roadmap).
@@ -36,6 +36,9 @@ cd frontend && npx vitest run && npx tsc -b
 - Auth: `API_TOKEN` = admin (onboarding, dashboard, sim, sweep). Each phone/browser gets a device token
   (`POST /owners/{id}/devices`, stored hashed, revocable) that only reaches its own owner. `app/security.py`
   resolves ids in path/query/body to an owner; routes naming no id are admin-only (default deny).
+  Exception: `POST /api/v1/webhooks/twilio` has no token; it is trusted only by Twilio's signature.
+- Owner messages reach the phone via an outbox (`app/sms/delivery.py`); text replies use the same
+  intent rules and `decide()` as voice and taps.
 - Owner phone is returned masked (last 4); the web app keeps the full number in its local session.
 
 ## Style

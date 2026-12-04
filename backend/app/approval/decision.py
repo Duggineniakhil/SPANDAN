@@ -86,3 +86,17 @@ def decide(db: Session, plan_id: uuid.UUID, *, decision: str, channel: str, from
     result = execute_plan(db, plan)
     db.commit()
     return DecisionOutcome(plan, result)
+
+
+def withdraw_for_change(db: Session, plan_id: uuid.UUID, *, channel: str, from_phone: str,
+                        request: str | None, transcript: str) -> Plan:
+    """The owner wants a change (another day, cheaper part...): this plan is withdrawn and the slot
+    freed, so the agent can plan again with their words. Commits. Raises DecisionError if refused."""
+    plan, _ = check_decidable(db, plan_id, decision="question", channel=channel, from_phone=from_phone)
+    transition(db, plan, "cancelled", actor="owner",
+               details={"channel": channel, "reason": "owner asked for a change",
+                        "request": request, "transcript": transcript})
+    release_slot(db, plan)
+    reopen_event(db, plan)
+    db.commit()
+    return plan

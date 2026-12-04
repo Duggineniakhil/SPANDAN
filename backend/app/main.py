@@ -6,18 +6,23 @@ from fastapi import APIRouter, Depends, FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.api import dashboard, events, feedback, machines, owners, plans, sim, telemetry, voice
+from app.api import dashboard, events, feedback, machines, owners, plans, sim, sms, telemetry, voice
 from app.approval.sweep import sweep_loop
 from app.config import get_settings
 from app.security import authorize
+from app.sms.delivery import delivery_loop, twilio_enabled
 
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    interval = get_settings().approval_sweep_interval_s
-    task = asyncio.create_task(sweep_loop(interval)) if interval > 0 else None
+    settings = get_settings()
+    tasks = []
+    if settings.approval_sweep_interval_s > 0:
+        tasks.append(asyncio.create_task(sweep_loop(settings.approval_sweep_interval_s)))
+    if settings.delivery_interval_s > 0 and twilio_enabled(settings):
+        tasks.append(asyncio.create_task(delivery_loop(settings.delivery_interval_s)))
     yield
-    if task:
+    for task in tasks:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
@@ -45,6 +50,8 @@ api.include_router(feedback.router)
 api.include_router(dashboard.router)
 api.include_router(sim.router)
 app.include_router(api)
+# Twilio's callback carries no bearer token; it is checked by signature instead
+app.include_router(sms.router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["meta"])

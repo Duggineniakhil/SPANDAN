@@ -300,6 +300,10 @@ class Message(Base):
     channel: Mapped[str] = mapped_column(String(10), default="app")
     created_at: Mapped[datetime] = _created_at()
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Copy on the owner's phone (WhatsApp/SMS): when it went out, the provider's id, tries so far
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    external_id: Mapped[str | None] = mapped_column(String(64))
+    send_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class RawWindow(Base):
