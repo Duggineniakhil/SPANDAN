@@ -71,6 +71,7 @@ def run_cwru(root: str, out_dir: str, *, window_s: float = 2.0, hop_s: float = 1
 def _ims_snapshot(path: Path, test: int) -> list[dict]:
     from app.analytics.signal import kurtosis
     from app.analytics.rules import score_window
+    from app.replay.phone import phone_features
 
     snap = ims.load_snapshot(path)
     out = []
@@ -80,7 +81,11 @@ def _ims_snapshot(path: Path, test: int) -> list[dict]:
         r = score_window(y, TARGET_FS, rpm=ims.RPM, bearing_model=ims.BEARING)
         out.append({"rms_raw": float(np.sqrt(np.mean((x - x.mean()) ** 2))), "kurtosis_raw": kurtosis(x),
                     "rms": float(np.sqrt(np.mean((y - y.mean()) ** 2))), "kurtosis": kurtosis(y),
-                    **{f"rule_{s.fault}": s.score or 0.0 for s in r.scores}, "bearing": b})
+                    **{f"rule_{s.fault}": s.score or 0.0 for s in r.scores},
+                    # the phone's 22 features (one radial channel stands in for all three axes), so the
+                    # anomaly detectors can be evaluated on real data with what the phone really computes
+                    **{f"ph_{k}": v for k, v in phone_features(y, y, y, TARGET_FS, ims.RPM)[0].items()},
+                    "bearing": b})
     return out
 
 

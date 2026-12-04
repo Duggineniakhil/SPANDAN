@@ -200,6 +200,166 @@
         "false_alarms_per_week_healthy": 0.0,
         "roc_auc": 1.0
       }
+    },
+    "mahalanobis": {
+      "ims": {
+        "warning_days_before_failure": {
+          "ims-1-b3": 27.36,
+          "ims-1-b4": 6.5,
+          "ims-2-b1": 2.32,
+          "ims-3-b3": 1.11
+        },
+        "false_alarms_per_week_healthy": 0.682,
+        "roc_auc": 0.701
+      },
+      "sim": {
+        "readings_left_at_first_alert": {
+          "bearing_outer#0": 34,
+          "bearing_outer#0:severity_at_alert": 0.116,
+          "bearing_outer#1": 34,
+          "bearing_outer#1:severity_at_alert": 0.116,
+          "bearing_inner#0": 29,
+          "bearing_inner#0:severity_at_alert": 0.161,
+          "bearing_inner#1": 28,
+          "bearing_inner#1:severity_at_alert": 0.172,
+          "imbalance#0": 53,
+          "imbalance#0:severity_at_alert": 0.034,
+          "imbalance#1": 49,
+          "imbalance#1:severity_at_alert": 0.044,
+          "looseness#0": 55,
+          "looseness#0:severity_at_alert": 0.03,
+          "looseness#1": 54,
+          "looseness#1:severity_at_alert": 0.032,
+          "misalignment#0": 58,
+          "misalignment#0:severity_at_alert": 0.024,
+          "misalignment#1": 58,
+          "misalignment#1:severity_at_alert": 0.024,
+          "slow_bearing_outer#0": 234,
+          "slow_bearing_outer#0:severity_at_alert": 0.102
+        },
+        "false_alarms_per_week_healthy": 0.0,
+        "roc_auc": 1.0
+      }
+    },
+    "ensemble": {
+      "ims": {
+        "warning_days_before_failure": {
+          "ims-1-b3": 27.36,
+          "ims-1-b4": 24.8,
+          "ims-2-b1": 2.6,
+          "ims-3-b3": 1.13
+        },
+        "false_alarms_per_week_healthy": 0.844,
+        "roc_auc": 0.75
+      },
+      "sim": {
+        "readings_left_at_first_alert": {
+          "bearing_outer#0": 34,
+          "bearing_outer#0:severity_at_alert": 0.116,
+          "bearing_outer#1": 35,
+          "bearing_outer#1:severity_at_alert": 0.109,
+          "bearing_inner#0": 28,
+          "bearing_inner#0:severity_at_alert": 0.172,
+          "bearing_inner#1": 28,
+          "bearing_inner#1:severity_at_alert": 0.172,
+          "imbalance#0": 58,
+          "imbalance#0:severity_at_alert": 0.024,
+          "imbalance#1": 53,
+          "imbalance#1:severity_at_alert": 0.034,
+          "looseness#0": 52,
+          "looseness#0:severity_at_alert": 0.036,
+          "looseness#1": 50,
+          "looseness#1:severity_at_alert": 0.041,
+          "misalignment#0": 58,
+          "misalignment#0:severity_at_alert": 0.024,
+          "misalignment#1": 58,
+          "misalignment#1:severity_at_alert": 0.024,
+          "slow_bearing_outer#0": 234,
+          "slow_bearing_outer#0:severity_at_alert": 0.102
+        },
+        "false_alarms_per_week_healthy": 0.0,
+        "roc_auc": 1.0
+      }
+    },
+    "autoencoder+cusum(0.5,6)": {
+      "ims": {
+        "warning_days_before_failure": {
+          "ims-1-b3": 27.36,
+          "ims-1-b4": 25.84,
+          "ims-2-b1": 2.72,
+          "ims-3-b3": 1.1
+        },
+        "false_alarms_per_week_healthy": 0.292,
+        "roc_auc": 0.739
+      },
+      "sim": {
+        "readings_left_at_first_alert": {
+          "bearing_outer#0": 34,
+          "bearing_outer#0:severity_at_alert": 0.116,
+          "bearing_outer#1": 33,
+          "bearing_outer#1:severity_at_alert": 0.124,
+          "bearing_inner#0": 28,
+          "bearing_inner#0:severity_at_alert": 0.172,
+          "bearing_inner#1": 28,
+          "bearing_inner#1:severity_at_alert": 0.172,
+          "imbalance#0": 55,
+          "imbalance#0:severity_at_alert": 0.03,
+          "imbalance#1": 53,
+          "imbalance#1:severity_at_alert": 0.034,
+          "looseness#0": 52,
+          "looseness#0:severity_at_alert": 0.036,
+          "looseness#1": 50,
+          "looseness#1:severity_at_alert": 0.041,
+          "misalignment#0": 59,
+          "misalignment#0:severity_at_alert": 0.023,
+          "misalignment#1": 59,
+          "misalignment#1:severity_at_alert": 0.023,
+          "slow_bearing_outer#0": 230,
+          "slow_bearing_outer#0:severity_at_alert": 0.106
+        },
+        "false_alarms_per_week_healthy": 0.0,
+        "roc_auc": 1.0
+      }
+    },
+    "autoencoder+cusum(0.7,4)": {
+      "ims": {
+        "warning_days_before_failure": {
+          "ims-1-b3": 27.36,
+          "ims-1-b4": 24.97,
+          "ims-2-b1": 2.6,
+          "ims-3-b3": 1.1
+        },
+        "false_alarms_per_week_healthy": 0.227,
+        "roc_auc": 0.739
+      },
+      "sim": {
+        "readings_left_at_first_alert": {
+          "bearing_outer#0": 34,
+          "bearing_outer#0:severity_at_alert": 0.116,
+          "bearing_outer#1": 33,
+          "bearing_outer#1:severity_at_alert": 0.124,
+          "bearing_inner#0": 28,
+          "bearing_inner#0:severity_at_alert": 0.172,
+          "bearing_inner#1": 28,
+          "bearing_inner#1:severity_at_alert": 0.172,
+          "imbalance#0": 55,
+          "imbalance#0:severity_at_alert": 0.03,
+          "imbalance#1": 53,
+          "imbalance#1:severity_at_alert": 0.034,
+          "looseness#0": 52,
+          "looseness#0:severity_at_alert": 0.036,
+          "looseness#1": 50,
+          "looseness#1:severity_at_alert": 0.041,
+          "misalignment#0": 59,
+          "misalignment#0:severity_at_alert": 0.023,
+          "misalignment#1": 59,
+          "misalignment#1:severity_at_alert": 0.023,
+          "slow_bearing_outer#0": 228,
+          "slow_bearing_outer#0:severity_at_alert": 0.109
+        },
+        "false_alarms_per_week_healthy": 0.0,
+        "roc_auc": 1.0
+      }
     }
   }
 }

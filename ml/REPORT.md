@@ -98,6 +98,23 @@ learned the slow early drift of IMS 1-b4, whose first alert moved from 24.8 to 8
 and the refits added false alarms. What stays is owner-confirmed learning: a false alarm raises the threshold
 and a repair starts a new baseline.
 
+**Round 2 (same script, same data):**
+
+| Detector | IMS warning, days (1-b3 / 1-b4 / 2-b1 / 3-b3) | IMS false alarms / week | IMS AUC |
+|---|---|---|---|
+| autoencoder v1 (shipped) | 27.4 / 24.8 / 2.6 / 1.1 | 0.26 | 0.739 |
+| + CUSUM (ref 0.7, h 4) | 27.4 / 25.0 / 2.6 / 1.1 | 0.23 | 0.739 |
+| + CUSUM (ref 0.5, h 6) | 27.4 / 25.8 / 2.7 / 1.1 | 0.29 | 0.739 |
+| Mahalanobis (Ledoit-Wolf) | 27.4 / 6.5 / 2.3 / 1.1 | 0.68 | 0.701 |
+| ensemble (max of z-score, AE) | 27.4 / 24.8 / 2.6 / 1.1 | 0.84 | 0.750 |
+
+A CUSUM on log(score ÷ threshold) next to the 3-in-a-row rule moves warnings by hours to one day: within
+the noise of 4 failures, so not shipped (one more piece of state on every phone for no clear gain). The
+limit is the data: these IMS indicators are RMS and kurtosis only, which rise late for fast failures (2-b1,
+3-b3). The pipeline now also writes the phone's 22 features from the raw IMS recordings (`ph_*` columns,
+notebook 02); `anomaly_eval.py` uses them when present. Re-run notebook 02 on Kaggle, copy the CSVs to
+`ml/results/`, and re-run this comparison: that is the next real test of every detector here.
+
 Caveats: IMS gives only 4 indicators per reading (the phone has 22), and 4 failures. The simulator separates
 every detector perfectly, so it can't rank them. Isolation Forest's failure is partly its threshold rule
 (scores live in a narrow range); its AUC is the lowest regardless.

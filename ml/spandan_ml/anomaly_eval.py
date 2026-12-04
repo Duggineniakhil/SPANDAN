@@ -14,16 +14,18 @@ ROC-AUC of score/threshold. Run: python -m spandan_ml.anomaly_eval  →  ml/resu
 """
 import csv
 import json
+import math
 import sys
 from datetime import datetime
 from pathlib import Path
 
 import numpy as np
+from sklearn.covariance import LedoitWolf
 from sklearn.ensemble import IsolationForest
 from sklearn.metrics import roc_auc_score
 
 import spandan_ml  # noqa: F401  (backend on sys.path)
-from app.replay.phone import AlertRule, _percentile, _vector, fit_autoencoder, fit_baseline, phone_features
+from app.replay.phone import AlertRule, Baseline, _percentile, _vector, fit_autoencoder, fit_baseline, phone_features
 from app.replay.sources import sim_run_to_failure
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
@@ -98,26 +100,73 @@ class IForestBaseline:
         return float(-self.forest.score_samples(np.array([_vector(f, self.names)]))[0])
 
 
+class MahalanobisBaseline(Baseline):
+    """Round 2: full-covariance distance (Ledoit-Wolf shrinkage) on the standardised features; LOO threshold."""
+
+    def __init__(self, samples: list[dict]):
+        self.names = sorted(samples[0])
+        v = np.array([_vector(s, self.names) for s in samples])
+        self.mean, self.std = v.mean(0), np.maximum(v.std(0, ddof=1), 0.05)
+        z = (v - self.mean) / self.std
+        self.prec = LedoitWolf().fit(z).precision_
+        loo = []
+        for i in range(len(z)):
+            rest = np.delete(z, i, 0)
+            d = z[i] - rest.mean(0)
+            loo.append(float(d @ LedoitWolf().fit(rest).precision_ @ d) / len(self.names))
+        self.p50 = _percentile(loo, 50)
+        self.threshold = max(_percentile(loo, 99.5) * 2, self.p50 * 6)
+
+    def score(self, f: dict) -> float:
+        z = (_vector(f, self.names) - self.mean) / self.std
+        return float(z @ self.prec @ z) / len(self.names)
+
+
+class EnsembleBaseline:
+    """Round 2: the larger of z-score and autoencoder, each as score ÷ its own threshold."""
+
+    def __init__(self, samples: list[dict]):
+        self.a, self.b = fit_baseline(samples), fit_autoencoder(samples)
+        self.threshold = 1.0
+
+    def score(self, f: dict) -> float:
+        return max(self.a.score(f) / self.a.threshold, self.b.score(f) / self.b.threshold)
+
+
+# name: (fit, guarded learning, CUSUM (ref, h) on log(score / threshold); alert = 3-in-a-row OR CUSUM)
 DETECTORS = {
-    "zscore": (fit_baseline, False),
-    "autoencoder": (fit_autoencoder, False),
-    "iforest": (IForestBaseline, False),
-    "zscore+learning": (fit_baseline, True),
-    "autoencoder+learning": (fit_autoencoder, True),
+    "zscore": (fit_baseline, False, None),
+    "autoencoder": (fit_autoencoder, False, None),
+    "iforest": (IForestBaseline, False, None),
+    "zscore+learning": (fit_baseline, True, None),
+    "autoencoder+learning": (fit_autoencoder, True, None),
+    "mahalanobis": (MahalanobisBaseline, False, None),
+    "ensemble": (EnsembleBaseline, False, None),
+    "autoencoder+cusum(0.5,6)": (fit_autoencoder, False, (0.5, 6)),
+    "autoencoder+cusum(0.7,4)": (fit_autoencoder, False, (0.7, 4)),
 }
 
 
-def run(fit, learn: bool, readings: list[dict]) -> tuple[list[float], list[int]]:
+def run(fit, learn: bool, readings: list[dict], cusum: tuple[float, float] | None = None
+        ) -> tuple[list[float], list[int]]:
     """Score readings after the baseline. Returns (score/threshold per reading, indices of raised alerts)."""
     base = readings[:BASELINE_N]
     learner = GuardedLearner(fit, base) if learn else None
     model = learner.model if learner else fit(base)
     rule, ratios, raised = AlertRule(3), [], []
+    acc, cus_on, active = 0.0, False, False
     for i, f in enumerate(readings[BASELINE_N:], start=BASELINE_N):
         s = model.score(f)
         ratios.append(s / model.threshold)
-        if rule.update(s, model.threshold) == "raised":
+        rule.update(s, model.threshold)
+        if cusum:  # adds up small, persistent rises: readings above ref × threshold push it up
+            ref, h = cusum
+            acc = min(2 * h, max(0.0, acc + math.log(max(s, 1e-12) / model.threshold) - math.log(ref)))
+            cus_on = acc > h if not cus_on else acc > h / 2
+        now = rule.active or cus_on
+        if now and not active:
             raised.append(i)
+        active = now
         if learner and learner.observe(f, s, rule.active):
             model = learner.model
     return ratios, raised
@@ -133,14 +182,16 @@ def ims_units() -> list[dict]:
                 u = units.setdefault(r["unit_id"], {"unit": r["unit_id"], "failed": r["failed_with"] or None,
                                                     "times": [], "readings": []})
                 u["times"].append(datetime.strptime(r["time"], "%Y.%m.%d.%H.%M.%S"))
-                u["readings"].append({k: float(r[k]) for k in IMS_FEATURES})
+                # the phone's 22 features when the CSV has them (notebook 02 since Dec 2026), else 4 indicators
+                keys = [k for k in r if k.startswith("ph_")] or IMS_FEATURES
+                u["readings"].append({k: float(r[k]) for k in keys})
     return list(units.values())
 
 
-def ims_eval(fit, learn: bool) -> dict:
+def ims_eval(fit, learn: bool, cusum=None) -> dict:
     leads, false_raises, weeks, pos, neg = {}, 0, 0.0, [], []
     for u in ims_units():
-        ratios, raised = run(fit, learn, u["readings"])
+        ratios, raised = run(fit, learn, u["readings"], cusum)
         end = u["times"][-1]
         days_left = [(end - t).total_seconds() / 86400 for t in u["times"]]
         life = days_left[0]
@@ -174,10 +225,10 @@ def sim_runs() -> dict:
     return runs
 
 
-def sim_eval(fit, learn: bool, runs: dict) -> dict:
+def sim_eval(fit, learn: bool, runs: dict, cusum=None) -> dict:
     leads, false_raises, healthy_n, pos, neg = {}, 0, 0, [], []
     for name, (feats, sev) in runs.items():
-        ratios, raised = run(fit, learn, feats)
+        ratios, raised = run(fit, learn, feats, cusum)
         n = len(feats)
         if name.startswith("healthy"):
             false_raises += len(raised)
@@ -204,8 +255,13 @@ def sim_eval(fit, learn: bool, runs: dict) -> dict:
 def main() -> None:
     runs = sim_runs()
     report = {"baseline_readings": BASELINE_N, "detectors": {}}
-    for name, (fit, learn) in DETECTORS.items():
-        report["detectors"][name] = {"ims": ims_eval(fit, learn), "sim": sim_eval(fit, learn, runs)}
+    only = sys.argv[1:]  # optional detector names
+    if only:
+        report = json.loads((RESULTS / "anomaly_eval_report.json").read_text())
+    for name, (fit, learn, cusum) in DETECTORS.items():
+        if only and name not in only:
+            continue
+        report["detectors"][name] = {"ims": ims_eval(fit, learn, cusum), "sim": sim_eval(fit, learn, runs, cusum)}
         d = report["detectors"][name]
         print(f"{name:22s} IMS auc {d['ims']['roc_auc']:.3f} fa/wk {d['ims']['false_alarms_per_week_healthy']:6.2f} "
               f"warn {d['ims']['warning_days_before_failure']} | SIM auc {d['sim']['roc_auc']:.3f} "
