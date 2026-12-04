@@ -3,9 +3,8 @@ import { CheckCircle2, Loader2, Server, ServerOff } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { SensorArt } from "../art/Illustrations";
-import { api, session } from "../lib/api";
+import { api, LANGUAGES, session, type Language } from "../lib/api";
 
-type Lang = "kn" | "hi" | "en";
 
 export default function Setup() {
   const nav = useNavigate();
@@ -14,7 +13,7 @@ export default function Setup() {
   const [error, setError] = useState<string | null>(null);
   const existing = session.get();
 
-  const [owner, setOwner] = useState({ name: "", phone: "", language: "kn" as Lang, spending_limit_inr: 2000 });
+  const [owner, setOwner] = useState({ name: "", phone: "", language: "kn" as Language, spending_limit_inr: 2000 });
   const [machine, setMachine] = useState({ name: "Main grinder motor", motor_rpm: 2880, bearing_model: "6205-2RS" });
 
   useEffect(() => {
@@ -68,10 +67,8 @@ export default function Setup() {
         <label>Phone<input required pattern="\+?[0-9]{10,13}" value={owner.phone} onChange={(e) => setOwner({ ...owner, phone: e.target.value })} placeholder="+91 98xxxxxxxx" /></label>
         <div className="row">
           <label>Language
-            <select value={owner.language} onChange={(e) => setOwner({ ...owner, language: e.target.value as Lang })}>
-              <option value="kn">ಕನ್ನಡ Kannada</option>
-              <option value="hi">हिन्दी Hindi</option>
-              <option value="en">English</option>
+            <select value={owner.language} onChange={(e) => setOwner({ ...owner, language: e.target.value as Language })}>
+              {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.native}{l.code === "en" ? "" : ` · ${l.name}`}</option>)}
             </select>
           </label>
           <label>Spending limit (₹)

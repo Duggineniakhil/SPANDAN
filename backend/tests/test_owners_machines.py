@@ -36,7 +36,7 @@ def test_duplicate_owner_phone_conflicts(client, owner):
 
 
 @pytest.mark.parametrize("patch", [
-    {"language": "ta"},
+    {"language": "ur"},  # not one of app/locales
     {"phone": "12345"},
     {"spending_limit_inr": -1},
     {"idle_windows": [{"dow": 7, "start": "09:00", "end": "10:00"}]},

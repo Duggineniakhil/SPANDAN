@@ -3,9 +3,10 @@ import uuid
 from datetime import datetime
 from typing import Annotated, Literal
 
+from app.locales import LANGUAGES
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
 
-Language = Literal["kn", "hi", "en"]
+Language = Literal[LANGUAGES]  # app/locales/*.json
 HHMM = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 
 

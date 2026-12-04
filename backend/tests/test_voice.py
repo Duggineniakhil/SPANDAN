@@ -13,6 +13,7 @@ import httpx
 import pytest
 from sqlalchemy import select
 
+from app.locales import LANGUAGES
 from app.agent.llm import ToolCall, Turn
 from app.agent.prompts import user_message
 from app.api import voice as voice_api
@@ -220,13 +221,19 @@ def test_voice_note_falls_back_to_text(client, plan_id, voice):  # noqa: F811
     assert client.get(f"/api/v1/plans/{plan_id}/voice-note").status_code == 503
 
 
-def test_fixed_phrases_are_cached_for_every_language(client):
+# Languages whose fixed phrases are recorded in app/voice/cache. The others are generated on first use
+# when GNANI_API_KEY is set (or ahead with: python -m app.voice.phrases); until then the owner reads text.
+RECORDED = {"en", "hi", "kn"}
+
+
+def test_fixed_phrases_are_cached_for_recorded_languages(client):
     for name, texts in PHRASES.items():
-        for lang in texts:
+        for lang in RECORDED:
             assert phrase_path(name, lang).exists(), f"run: python -m app.voice.phrases ({name}_{lang})"
+        assert set(texts) == set(LANGUAGES)  # every language has the text
     r = client.get("/api/v1/voice/phrases/kn/reask")
     assert r.status_code == 200 and r.content[:4] == b"OggS"
-    assert client.get("/api/v1/voice/phrases/ta/reask").status_code == 200  # unknown language → English
+    assert client.get("/api/v1/voice/phrases/ur/reask").status_code == 200  # unknown language → English
     assert client.get("/api/v1/voice/phrases/kn/../../etc").status_code == 404
     assert client.get("/api/v1/voice/phrases/kn/whatever").status_code == 404
 

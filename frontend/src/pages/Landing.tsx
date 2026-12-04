@@ -14,7 +14,7 @@ const STEPS = [
   { n: "01", title: "Sense", text: "A clip-on vibration sensor on the motor streams readings to a phone in the mill.", Art: SensorArt, tag: "HARDWARE" },
   { n: "02", title: "Detect", text: "The phone learns this machine's normal and flags early signs of a fault. No internet needed.", Art: PhoneArt, tag: "ON-DEVICE ML" },
   { n: "03", title: "Plan", text: "Cloud models name the fault and days left. One AI agent gets quotes and a mechanic slot.", Art: CloudArt, tag: "ML + AGENT" },
-  { n: "04", title: "Approve", text: "The owner hears the plan in Kannada or Hindi and says yes or no. Nothing moves without it.", Art: OwnerArt, tag: "HUMAN" },
+  { n: "04", title: "Approve", text: "The owner hears the plan in their own language (10 Indian languages + English) and says yes or no. Nothing moves without it.", Art: OwnerArt, tag: "HUMAN" },
 ];
 
 const STORY = [
@@ -25,7 +25,7 @@ const STORY = [
   { t: "T+1 HR", title: "“ಹೌದು”", text: "Owner approves by voice. Zero lost production." },
 ];
 
-const MARQUEE = ["SENSE", "DETECT", "PLAN", "APPROVE", "ಕನ್ನಡ", "हिन्दी", "OFFLINE-FIRST", "OWNER IN CONTROL"];
+const MARQUEE = ["SENSE", "DETECT", "PLAN", "APPROVE", "ಕನ್ನಡ", "हिन्दी", "தமிழ்", "বাংলা", "OFFLINE-FIRST", "OWNER IN CONTROL"];
 
 export default function Landing() {
   const use3D = can3D();

@@ -14,6 +14,7 @@ from typing import Any, Callable
 from sqlalchemy import any_, select
 from sqlalchemy.orm import Session
 
+from app.locales import LOCALES
 from app.approval.state import transition
 from app.audit import audit
 from app.models import AnomalyEvent, Dealer, Diagnosis, Machine, Mechanic, MechanicSlot, Owner, Part, Plan, Quote, Telemetry
@@ -28,8 +29,9 @@ QUOTE_TTL = timedelta(hours=24)
 PLAN_TTL = timedelta(hours=48)
 MIN_LEAD = timedelta(hours=1)
 MAX_VOICE_CHARS = 1200
-SCRIPT_RANGES = {"kn": ("ಀ", "೿"), "hi": ("ऀ", "ॿ")}
-SCRIPT_NAMES = {"kn": "Kannada script (ಕನ್ನಡ ಲಿಪಿ, e.g. ನಮಸ್ಕಾರ)", "hi": "Devanagari script (देवनागरी, e.g. नमस्ते)"}
+# The voice script must be in the owner's own script (app/locales/*.json); English has none to check
+SCRIPT_RANGES = {c: (d["script"]["from"], d["script"]["to"]) for c, d in LOCALES.items() if d["script"]}
+SCRIPT_NAMES = {c: d["script"]["name"] for c, d in LOCALES.items() if d["script"]}
 
 
 class EventClosed(Exception):
@@ -113,6 +115,8 @@ def get_machine_context(ctx: AgentContext) -> dict:
         "owner": {
             "name": ctx.owner.name,
             "language": ctx.owner.language,
+            "language_name": LOCALES[ctx.owner.language]["name"],
+            "write_voice_script_in": SCRIPT_NAMES.get(ctx.owner.language, "English"),
             "spending_limit_inr": ctx.owner.spending_limit_inr,
             "idle_windows_ist": ctx.owner.idle_windows or "none given (any time is fine)",
         },

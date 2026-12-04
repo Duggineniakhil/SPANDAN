@@ -23,7 +23,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-LANGUAGES = ("kn", "hi", "en")
+from app.locales import LANGUAGES  # noqa: E402  (one JSON file per language)
 MACHINE_STATES = ("setup", "baseline", "monitoring", "alert", "maintenance")
 EVENT_STATUSES = ("open", "diagnosed", "planned", "resolved", "false_alarm")
 PLAN_STATES = ("draft", "pending", "approved", "rejected", "expired", "executed", "cancelled")

@@ -1,10 +1,26 @@
+// Owner languages (backend/app/locales/*.json): English and 10 Indian languages, in the app's order
+export const LANGUAGES = [
+  { code: "en", native: "English", name: "English" },
+  { code: "hi", native: "हिन्दी", name: "Hindi" },
+  { code: "kn", native: "ಕನ್ನಡ", name: "Kannada" },
+  { code: "ta", native: "தமிழ்", name: "Tamil" },
+  { code: "te", native: "తెలుగు", name: "Telugu" },
+  { code: "ml", native: "മലയാളം", name: "Malayalam" },
+  { code: "mr", native: "मराठी", name: "Marathi" },
+  { code: "bn", native: "বাংলা", name: "Bengali" },
+  { code: "gu", native: "ગુજરાતી", name: "Gujarati" },
+  { code: "pa", native: "ਪੰਜਾਬੀ", name: "Punjabi" },
+  { code: "or", native: "ଓଡ଼ିଆ", name: "Odia" },
+] as const;
+export type Language = (typeof LANGUAGES)[number]["code"];
+
 /** Thin client for the SPANDAN backend. The Vite proxy adds the bearer token. */
 
 export interface Owner {
   id: string;
   name: string;
   phone: string;
-  language: "kn" | "hi" | "en";
+  language: Language;
   spending_limit_inr: number;
 }
 

@@ -1,0 +1,58 @@
+{
+ "name": "English",
+ "native": "English",
+ "locale": "en-IN",
+ "script": null,
+ "owner": {
+  "reminder": "Reminder: the repair plan for {machine} is waiting for your answer. Total ₹{total}, {when}. Please reply yes or no.",
+  "expired": "No reply in 48 hours, so the repair plan for {machine} was cancelled. Nothing was booked. You can ask for a new plan any time.",
+  "booking_confirmed": "Booked: {mechanic} will come on {when}.{part_line} Total ₹{total}.",
+  "part_line": " Pick up {part} from {dealer} and pay ₹{part_cost} there.",
+  "rejected": "Okay, the repair plan for {machine} was cancelled. Nothing was booked.",
+  "slot_lost": "The mechanic's slot is no longer available, so nothing was booked. We are preparing a new plan for {machine}.",
+  "could_not_plan": "{machine} is vibrating unusually. We could not prepare a repair plan automatically. Please call a mechanic.",
+  "inspection": "{machine} is vibrating unusually, but the cause is not clear. Please get it inspected by a mechanic.",
+  "job_done": "Repair of {machine} is done: {fault}. The sensor is now learning the machine's normal vibration again. Run the machine as usual.",
+  "false_alarm": "Okay, the alert on {machine} is marked as a false alarm. Nothing was booked. Alerts for this machine are now a little less sensitive."
+ },
+ "faults": {
+  "bearing_outer": "bearing outer-race wear",
+  "bearing_inner": "bearing inner-race wear",
+  "bearing_ball": "bearing ball damage",
+  "imbalance": "imbalance",
+  "misalignment": "misalignment",
+  "looseness": "loose parts",
+  "no_fault_found": "no fault found",
+  "other": "another fault"
+ },
+ "phrases": {
+  "reask": "Sorry, I did not catch that. Please say yes or no.",
+  "use_buttons": "Sorry, I could not understand. Please tap Approve or Reject on the screen.",
+  "approved": "Thank you. Your approval is received and the mechanic is booked.",
+  "rejected": "Okay, this plan is cancelled. Nothing was bought.",
+  "replanning": "Okay, we are making a new plan and will send it shortly."
+ },
+ "words": {
+  "approve": [
+   "approve",
+   "ok",
+   "okay",
+   "yes"
+  ],
+  "reject": [
+   "cancel",
+   "no",
+   "reject"
+  ],
+  "filler": [
+   "ahead",
+   "fine",
+   "go",
+   "it",
+   "not",
+   "now",
+   "please",
+   "sir"
+  ]
+ }
+}

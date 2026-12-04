@@ -3,9 +3,10 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from app.config import get_settings
+from app.locales import LOCALES as _LANGS
 
 # Our owner languages → BCP-47 codes the speech APIs use
-LOCALES = {"kn": "kn-IN", "hi": "hi-IN", "en": "en-IN"}
+LOCALES = {code: d["locale"] for code, d in _LANGS.items()}
 
 
 class VoiceError(Exception):

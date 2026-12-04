@@ -4,30 +4,19 @@ import logging
 import re
 from dataclasses import dataclass
 
+from app.locales import words
 from app.agent.llm import Provider, ProviderError, ToolDef, default_providers
 
 log = logging.getLogger(__name__)
 
 INTENTS = ("approve", "reject", "question", "unclear")
 
-# Whole words/phrases, matched on the lower-cased transcript. STT writes some words in English
-# letters (code-mixed speech), so both scripts are listed.
-APPROVE = {
-    "ಹೌದು", "ಸರಿ", "ಓಕೆ", "ಆಗಲಿ", "ಹೂಂ", "houdu", "howdu", "sari",
-    "हाँ", "हां", "हा", "हाँ जी", "हां जी", "ठीक है", "ठीक", "जी हाँ", "haan", "han", "theek", "thik",
-    "ok", "okay", "yes", "approve",
-}
-REJECT = {
-    "ಬೇಡ", "ಬೇಡಾ", "ಬ್ಯಾಡ", "ಬ್ಯಾಡಾ", "ಇಲ್ಲ", "beda", "byada", "illa", "bēḍa",  # ಬ್ಯಾಡ: spoken North Karnataka form
-    "नहीं", "नही", "ना", "मत", "nahi", "nahin", "mat",
-    "no", "reject", "cancel",
-}
+# Whole words/phrases, matched on the lower-cased transcript, from every language file: owners mix
+# languages, and STT writes some words in English letters (code-mixed speech), so both scripts are listed.
+APPROVE = words("approve")
+REJECT = words("reject")
 # Words that may sit next to a yes/no without changing it ("yes, do it", "not now", "haan ji").
-FILLER = {
-    "ಮಾಡಿ", "ಮಾಡು", "ಬಿಡಿ", "ಈಗ", "ಜಿ", "ಸರ್", "ಅಣ್ಣ", "madi", "maadi", "bidi",
-    "जी", "कर", "करो", "दो", "दीजिए", "है", "अभी", "भाई", "साहब", "ji", "karo", "kar", "do", "abhi", "hai",
-    "please", "sir", "it", "now", "go", "ahead", "fine", "not",
-}
+FILLER = words("filler")
 # Short replies are decided by keywords, and only when every word is a yes/no word or a filler.
 # Anything else ("yes, but come on Monday", 4 words) goes to the LLM: found by the voice eval, where
 # "ಹೌದು, ಆದರೆ ಸೋಮವಾರ ಬನ್ನಿ" had been taken as a plain yes.
@@ -82,7 +71,7 @@ CLASSIFY_TOOL = ToolDef(
     },
 )
 
-SYSTEM = """You read the transcript of a flour-mill owner's spoken reply to a repair plan (Kannada, Hindi or English, often mixed).
+SYSTEM = """You read the transcript of a flour-mill owner's spoken reply to a repair plan (an Indian language or English, often mixed).
 Classify it with classify_reply:
 - approve: they clearly agree to the plan as it is.
 - reject: they clearly refuse it.
