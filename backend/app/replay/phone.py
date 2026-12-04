@@ -1,5 +1,5 @@
 """What the phone does to each window, in Python: features (contract C1, `frontend/src/lib/features.ts`)
-and the v0 z-score detector (`frontend/src/lib/detector.ts`). The replay tool sends the cloud exactly
+and the anomaly detectors (`frontend/src/lib/detector.ts`: z-score v0, autoencoder v1). The replay tool sends the cloud exactly
 what a phone would, so the cloud can't tell a replay from a phone.
 
 Keep in step with the TypeScript files; `tests/test_replay.py` checks the definitions on known signals.
@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-MODEL_VERSION = "zscore-replay-v0"
+MODEL_VERSION = "ae-replay-v1"
 BANDS = [(0, 25), (25, 75), (75, 150), (150, 300), (300, 600), (600, 1000), (1000, 1600)]
 BPFO_RATIO = 3.585  # 6205 bearing, as on the phone
 SIGNED = {"skew_y"}
@@ -118,6 +118,53 @@ def fit_baseline(samples: list[dict]) -> Baseline:
     b.p50 = _percentile(scores, 50)
     b.threshold = max(_percentile(scores, 99.5) * 2, b.p50 * 6)
     return b
+
+
+# ---------- detector (autoencoder v1) ----------
+
+@dataclass
+class AutoencoderBaseline(Baseline):
+    """Linear autoencoder learned from this machine's own baseline: standardise (as z-score v0), squeeze
+    to k numbers (the main patterns of normal), rebuild, and score the rebuild error. The k numbers are
+    clipped to ±3σ of what the baseline showed, so a reading that is "the normal pattern, but far too
+    strong" can't be rebuilt either. Same interface as Baseline (score / health / threshold)."""
+    components: np.ndarray = field(default_factory=lambda: np.zeros((0, 0)))  # k × d, orthonormal rows
+    code_sd: np.ndarray = field(default_factory=lambda: np.zeros(0))
+
+    def errors(self, f: dict) -> np.ndarray:
+        """Per-feature rebuild error (standardised units): which features broke the pattern."""
+        z = (_vector(f, self.names) - self.mean) / self.std
+        code = np.clip(self.components @ z, -3 * self.code_sd, 3 * self.code_sd)
+        return z - self.components.T @ code
+
+    def score(self, f: dict) -> float:
+        return float(np.mean(self.errors(f) ** 2))
+
+
+def _fit_ae(names: list[str], vecs: np.ndarray, variance: float = 0.9) -> AutoencoderBaseline:
+    mean, std = vecs.mean(axis=0), np.maximum(vecs.std(axis=0, ddof=1), 0.05)
+    z = (vecs - mean) / std
+    _, s, vt = np.linalg.svd(z, full_matrices=False)
+    share = np.cumsum(s ** 2) / max(np.sum(s ** 2), 1e-12)
+    # k: enough patterns for 90 % of normal variation, but never more than a third of the features
+    k = int(min(np.searchsorted(share, variance) + 1, max(1, len(names) // 3), len(vecs) - 1))
+    comps = vt[:k]
+    return AutoencoderBaseline(names, mean, std, components=comps,
+                               code_sd=np.maximum((z @ comps.T).std(axis=0, ddof=1), 1e-6))
+
+
+def fit_autoencoder(samples: list[dict]) -> AutoencoderBaseline:
+    """The threshold comes from leave-one-out scores: in-sample rebuilds of 30 readings are too good,
+    and a threshold set on them would fire on every new healthy reading."""
+    if len(samples) < 5:
+        raise ValueError("need at least 5 baseline windows")
+    names = sorted(samples[0])
+    vecs = np.array([_vector(s, names) for s in samples])
+    ae = _fit_ae(names, vecs)
+    loo = [_fit_ae(names, np.delete(vecs, i, axis=0)).score(s) for i, s in enumerate(samples)]
+    ae.p50 = _percentile(loo, 50)
+    ae.threshold = max(_percentile(loo, 99.5) * 2, ae.p50 * 6)
+    return ae
 
 
 @dataclass

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AlertRule, fitBaseline, healthIndex, score } from "./detector";
+import { AlertRule, fitAutoencoder, fitBaseline, healthIndex, score } from "./detector";
 import { extractFeatures, moment, rms } from "./features";
 import { fft } from "./fft";
 import { FS, generateWindow, makeRng, type FaultType } from "./signal";
@@ -49,9 +49,12 @@ describe("features", () => {
   });
 });
 
-describe("detector", () => {
+describe.each([
+  ["z-score v0", fitBaseline],
+  ["autoencoder v1", fitAutoencoder],
+] as const)("detector %s", (_, fit) => {
   const rng = makeRng(42);
-  const baseline = fitBaseline(
+  const baseline = fit(
     Array.from({ length: 30 }, () => extractFeatures(generateWindow("none", 0, 2880, rng)).features),
   );
 

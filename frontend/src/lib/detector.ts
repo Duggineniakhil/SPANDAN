@@ -1,13 +1,14 @@
 /**
  * Per-machine anomaly detector (doc 04 §5–6).
  *
- * v0 uses a standardised-distance score (mean squared z-score of log features) learned
- * during the baseline. It has the same interface the TFLite autoencoder will have:
- * fit on normal windows → score → threshold → health index.
+ * v0: standardised-distance score (mean squared z-score of log features) learned during the baseline.
+ * v1: a linear autoencoder learned from the same baseline (fewer false alarms on the NASA IMS bearings,
+ * same warning time: ml/REPORT.md). Both: fit on normal windows → score → threshold → health index.
+ * Mirrored in Python by backend/app/replay/phone.py.
  */
 import type { Features } from "./features";
 
-export const MODEL_VERSION = "zscore-web-v0";
+export const MODEL_VERSION = "ae-web-v1";
 
 export interface Baseline {
   names: string[];
@@ -15,6 +16,9 @@ export interface Baseline {
   std: number[];
   p50: number;
   threshold: number;
+  /** Autoencoder only: k × d orthonormal rows (the main patterns of normal) and their spread. */
+  components?: number[][];
+  codeSd?: number[];
 }
 
 // Magnitudes are compared on a log scale; signed features (which cross zero) stay linear.
@@ -46,11 +50,93 @@ export function fitBaseline(samples: Features[]): Baseline {
   return { ...partial, p50, threshold };
 }
 
-export function score(b: Baseline, f: Features): number {
+/** Per-feature deviation in standardised units: the z-score itself (v0) or the rebuild error (v1). */
+function errors(b: Baseline, f: Features): number[] {
   const v = toVector(f, b.names);
-  let s = 0;
-  for (let j = 0; j < v.length; j++) s += ((v[j] - b.mean[j]) / b.std[j]) ** 2;
-  return s / v.length;
+  const z = v.map((x, j) => (x - b.mean[j]) / b.std[j]);
+  if (!b.components || !b.codeSd) return z;
+  // squeeze to k numbers, clip them to ±3σ of the baseline, rebuild: "normal pattern but far too strong"
+  // can't be rebuilt either
+  const code = b.components.map((c, i) => {
+    const lim = 3 * b.codeSd![i];
+    return Math.min(lim, Math.max(-lim, c.reduce((a, cj, j) => a + cj * z[j], 0)));
+  });
+  return z.map((zj, j) => zj - b.components!.reduce((a, c, i) => a + c[j] * code[i], 0));
+}
+
+export function score(b: Baseline, f: Features): number {
+  return errors(b, f).reduce((a, e) => a + e * e, 0) / b.names.length;
+}
+
+/** Eigen-decomposition of a symmetric matrix (cyclic Jacobi), largest eigenvalue first. */
+function eigenSym(a: number[][]): { values: number[]; vectors: number[][] } {
+  const n = a.length;
+  const m = a.map((r) => [...r]);
+  const v: number[][] = m.map((_, i) => m.map((__, j) => (i === j ? 1 : 0)));
+  for (let sweep = 0; sweep < 100; sweep++) {
+    let off = 0;
+    for (let p = 0; p < n; p++) for (let q = p + 1; q < n; q++) off += m[p][q] ** 2;
+    if (off < 1e-20) break;
+    for (let p = 0; p < n; p++)
+      for (let q = p + 1; q < n; q++) {
+        if (Math.abs(m[p][q]) < 1e-30) continue;
+        const theta = (m[q][q] - m[p][p]) / (2 * m[p][q]);
+        const t = Math.sign(theta || 1) / (Math.abs(theta) + Math.sqrt(theta * theta + 1));
+        const c = 1 / Math.sqrt(t * t + 1);
+        const s = t * c;
+        for (let k = 0; k < n; k++) {
+          const mkp = m[k][p], mkq = m[k][q];
+          m[k][p] = c * mkp - s * mkq;
+          m[k][q] = s * mkp + c * mkq;
+        }
+        for (let k = 0; k < n; k++) {
+          const mpk = m[p][k], mqk = m[q][k];
+          m[p][k] = c * mpk - s * mqk;
+          m[q][k] = s * mpk + c * mqk;
+        }
+        for (let k = 0; k < n; k++) {
+          const vkp = v[k][p], vkq = v[k][q];
+          v[k][p] = c * vkp - s * vkq;
+          v[k][q] = s * vkp + c * vkq;
+        }
+      }
+  }
+  const order = m.map((_, i) => i).sort((i, j) => m[j][j] - m[i][i]);
+  return { values: order.map((i) => m[i][i]), vectors: order.map((i) => v.map((row) => row[i])) };
+}
+
+function fitAe(names: string[], vecs: number[][], variance = 0.9): Baseline {
+  const d = names.length;
+  const mean = names.map((_, j) => vecs.reduce((a, v) => a + v[j], 0) / vecs.length);
+  const std = names.map((_, j) =>
+    Math.max(Math.sqrt(vecs.reduce((a, v) => a + (v[j] - mean[j]) ** 2, 0) / (vecs.length - 1)), 0.05),
+  );
+  const z = vecs.map((v) => v.map((x, j) => (x - mean[j]) / std[j]));
+  const cov = names.map((_, i) => names.map((__, j) => z.reduce((a, r) => a + r[i] * r[j], 0)));
+  const { values, vectors } = eigenSym(cov);
+  const total = Math.max(values.reduce((a, x) => a + Math.max(x, 0), 0), 1e-12);
+  let k = 0;
+  for (let acc = 0; k < d && acc / total < variance; k++) acc += Math.max(values[k], 0);
+  // enough patterns for 90 % of normal variation, never more than a third of the features
+  k = Math.max(1, Math.min(k, Math.max(1, Math.floor(d / 3)), vecs.length - 1));
+  const components = vectors.slice(0, k);
+  const codeSd = components.map((c) => {
+    const codes = z.map((r) => c.reduce((a, cj, j) => a + cj * r[j], 0));
+    const m = codes.reduce((a, x) => a + x, 0) / codes.length;
+    return Math.max(Math.sqrt(codes.reduce((a, x) => a + (x - m) ** 2, 0) / (codes.length - 1)), 1e-6);
+  });
+  return { names, mean, std, p50: 0, threshold: 0, components, codeSd };
+}
+
+/** Autoencoder v1. Threshold from leave-one-out scores: in-sample rebuilds of 30 readings are too good. */
+export function fitAutoencoder(samples: Features[]): Baseline {
+  if (samples.length < 5) throw new Error("Need at least 5 baseline windows");
+  const names = Object.keys(samples[0]).sort();
+  const vecs = samples.map((s) => toVector(s, names));
+  const ae = fitAe(names, vecs);
+  const loo = samples.map((s, i) => score(fitAe(names, vecs.filter((_, j) => j !== i)), s));
+  const p50 = percentile(loo, 50);
+  return { ...ae, p50, threshold: Math.max(percentile(loo, 99.5) * 2, p50 * 6) };
 }
 
 /** 100 = like baseline, 0 = far beyond the threshold (k = 3, doc 04 §5). */
@@ -61,9 +147,9 @@ export function healthIndex(b: Baseline, s: number, k = 3): number {
 
 /** Top contributing features, for explaining an alert. */
 export function topContributors(b: Baseline, f: Features, n = 3): { name: string; z: number }[] {
-  const v = toVector(f, b.names);
+  const e = errors(b, f);
   return b.names
-    .map((name, j) => ({ name, z: (v[j] - b.mean[j]) / b.std[j] }))
+    .map((name, j) => ({ name, z: e[j] }))
     .sort((a, c) => Math.abs(c.z) - Math.abs(a.z))
     .slice(0, n);
 }

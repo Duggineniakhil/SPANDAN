@@ -217,3 +217,12 @@ def test_ims_to_c4_session(ims_root, tmp_path):
     assert len(w) == 3 and len(w[0].y) == 800 and np.std(w[0].x) > 0  # set 1 has x and y channels
     healthy = read_meta(ims_session(ims_root, tmp_path, test=2, bearing=2))
     assert {w["label"] for w in healthy["windows"]} == {"normal"}
+
+
+def test_anomaly_eval_alerts_on_a_growing_fault_not_before():
+    from spandan_ml.anomaly_eval import BASELINE_N, _sim, run
+    from app.replay.phone import fit_autoencoder
+    feats, sev = _sim("bearing_outer", 0, normal=40, developing=30)
+    _, raised = run(fit_autoencoder, False, feats)
+    first_fault = next(i for i, s in enumerate(sev) if s > 0)
+    assert raised and all(i >= first_fault for i in raised) and BASELINE_N < first_fault

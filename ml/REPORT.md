@@ -8,6 +8,7 @@ Each section says what was tested, how, the result, and the caveats.
 | Fault diagnosis (M2-22, M2-23) | CWRU, 55 recordings, resampled to 3.2 kHz | **87.4 % accuracy, macro-F1 0.85** (leave one load out); rules alone 68 % | `diagnosis-hgb-v1_report.json` |
 | Days left (M2-24, M2-25) | NASA IMS, 4 bearings run to failure | Repair-deadline end **safe in 93 %** of predictions; median error 1.7 days | `rul_eval_report.json` |
 | Phone detector on replays (M2-34) | Simulated runs to failure | **0 false alerts in 1,200 healthy readings**; alerts at 3–12 % fault severity | `backend/README.md` § Replay |
+| Phone anomaly detector v1 (M1) | NASA IMS, 12 bearings (4 failed) + simulator | Autoencoder: **false alarms 0.84 → 0.26 / week**, same warning time (1.1–27 days); auto-learning rejected (delayed one warning by 16 days) | `anomaly_eval_report.json` |
 | Coordinator agent (M2-38) | 20 scripted incidents, real LLMs | **18 / 20 passed, 0 unsafe**; every plan it made was right on all checks; the 2 misses gave up (no plan) on the hardest cases | `agent_eval_report.json` |
 | Voice replies (M2-39) | 40 yes/no replies (kn + hi) in 9 Gnani TTS voices, + the same 40 with mill noise | **80 / 80 yes/no, 0 false approvals**; 4 / 4 "yes, but…" requests caught (synthetic voices; real recordings pending) | `voice_eval_synth_report.json` |
 
@@ -62,6 +63,44 @@ TypeScript to 1e-12), on simulated runs to failure:
   (bearing outer race at 22 %, imbalance at 27 % in the logged runs).
 
 Caveat: simulated vibration, not a real mill. The hardware checkpoint (doc 09) replaces this with recordings.
+
+## 3b. Phone anomaly detector: z-score v0 vs autoencoder v1
+
+`ml/spandan_ml/anomaly_eval.py`. Each detector learns only from the first 30 readings of each unit (its own
+baseline, as on the phone), then the 3-in-a-row alert rule runs over the rest.
+
+- **IMS (real):** 12 bearings, indicators every 10 min (RMS and kurtosis, raw and filtered). Warning = days
+  before failure at the first alert. False alarms = alerts on the 8 healthy bearings, up to 1 day before the
+  end of their test (after that the whole rig shakes from the failed one). AUC: last 10 % of a failed
+  bearing's life vs healthy readings, on score ÷ threshold.
+- **Simulator:** the phone's 22 features; 5 fault types × 2 seeds, a slow (400-reading) bearing wear run,
+  and 2 healthy runs of 400 readings.
+
+| Detector | IMS warning, days (1-b3 / 1-b4 / 2-b1 / 3-b3) | IMS false alarms / week | IMS AUC | Sim AUC | Sim false alarms / week |
+|---|---|---|---|---|---|
+| z-score v0 | 27.4 / 24.8 / 2.3 / 1.1 | 0.84 | 0.760 | 1.000 | 0 |
+| **autoencoder v1 (shipped)** | 27.4 / 24.8 / 2.6 / 1.1 | **0.26** | 0.739 | 1.000 | 0 |
+| Isolation Forest (200 trees) | never alerted | 0 | 0.643 | 0.987 | 0 |
+| z-score + learning | 27.4 / **6.5** / 2.9 / 1.1 | 1.49 | 0.801 | 1.000 | 0 |
+| autoencoder + learning | 27.4 / **8.6** / 2.8 / 1.1 | 1.33 | 0.777 | 1.000 | 0 |
+
+**Autoencoder v1:** standardised log features (as v0) → the k main patterns of the baseline (enough for
+90 % of its variation, at most a third of the features) → rebuild → mean squared rebuild error. The k codes
+are clipped to ±3σ of the baseline, so "the normal pattern, but far too strong" can't be rebuilt either. The
+threshold comes from leave-one-out scores of the baseline. Python (`backend/app/replay/phone.py`) and
+TypeScript (`frontend/src/lib/detector.ts`) agree to 6e-15. The alert explanation shows the features with the
+largest rebuild error.
+
+**Continuous learning was tested and not shipped.** The learner added readings to "normal" only when they
+scored under half the threshold, by both the current and the original baseline model, never during an alert,
+with the original baseline always in the training set and the threshold never raised by itself. It still
+learned the slow early drift of IMS 1-b4, whose first alert moved from 24.8 to 8.6 days before failure,
+and the refits added false alarms. What stays is owner-confirmed learning: a false alarm raises the threshold
+and a repair starts a new baseline.
+
+Caveats: IMS gives only 4 indicators per reading (the phone has 22), and 4 failures. The simulator separates
+every detector perfectly, so it can't rank them. Isolation Forest's failure is partly its threshold rule
+(scores live in a narrow range); its AUC is the lowest regardless.
 
 ## 4. Coordinator agent (M2-38)
 

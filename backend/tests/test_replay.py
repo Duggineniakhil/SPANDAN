@@ -10,7 +10,7 @@ from sqlalchemy import select
 from app.agent.planner import run_planner
 from app.db import SessionLocal
 from app.models import AuditLog, Diagnosis
-from app.replay.phone import AlertRule, fit_baseline, phone_features, welch_amplitude
+from app.replay.phone import AlertRule, fit_autoencoder, fit_baseline, phone_features, welch_amplitude
 from app.replay.runner import Replayer, ReplayError
 from app.replay.sources import (ReplayWindow, c4_windows, read_meta, sim_run_to_failure, write_session)
 from app.sim.vibration import generate_window
@@ -44,10 +44,11 @@ def test_features_on_known_signals():
     assert freqs[np.argmax(amp)] == pytest.approx(100, abs=FS / 2048)
 
 
-def test_detector_separates_fault_from_normal():
+@pytest.mark.parametrize("fit", [fit_baseline, fit_autoencoder])
+def test_detector_separates_fault_from_normal(fit):
     feats = lambda fault, sev, seed: phone_features(*(lambda w: (w.x, w.y, w.z))(  # noqa: E731
         generate_window(fault, sev, rpm=2880, seconds=10, seed=seed)), FS, 2880)[0]
-    b = fit_baseline([feats("none", 0, s) for s in range(30)])
+    b = fit([feats("none", 0, s) for s in range(30)])
     healthy = [b.score(feats("none", 0, 100 + s)) for s in range(15)]
     # a single healthy reading may cross (≈0.2 % do); the 3-in-a-row rule keeps that from alerting
     assert sum(h > b.threshold for h in healthy) <= 1
@@ -59,7 +60,7 @@ def test_detector_separates_fault_from_normal():
     rule = AlertRule(3)
     assert [rule.update(s, 1.0) for s in (2, 2, 2, 0.5, 0.5, 0.5)] == [None, None, "raised", None, None, "cleared"]
     with pytest.raises(ValueError):
-        fit_baseline([feats("none", 0, 1)] * 4)
+        fit([feats("none", 0, 1)] * 4)
 
 
 # ---------- C4 sessions ----------
@@ -114,7 +115,7 @@ def test_full_replay_alert_plan_approve_job_card(client):
     assert card["diagnosis_correct"] is True and card["machine_state"] == "baseline"
     assert r.relearn_after_repair() is not None
     m = client.get(f"/api/v1/machines/{r.r.machine_id}").json()
-    assert m["state"] == "monitoring" and m["model_version"] == "zscore-replay-v0"
+    assert m["state"] == "monitoring" and m["model_version"] == "ae-replay-v1"
     s = r.r.summary()
     assert s["diagnosis"]["correct"] and s["job_card"]["actual_fault"] == "bearing_outer"
 

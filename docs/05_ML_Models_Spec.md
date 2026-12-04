@@ -33,6 +33,12 @@ Protocol:
 - **MIMII:** compute log-mel / spectral band features (same family of statistics as our vibration features, applied to audio); train on normal of IDs {00,02,04}, test on ID 06 normal+abnormal; rotate. Report AE vs IF.
 - **Bench:** train on normal sessions 1–4, test on normal sessions 5–6 + all fault sessions. Report AUC per fault type and false alarms/week (scale per-minute false positives × 10,080).
 
+**Shipped (v1):** a linear autoencoder learned on the phone from each machine's own 30-reading baseline,
+in TypeScript and Python, instead of a Keras/TFLite model trained on MIMII: it must fit each mill's own
+normal, and needs no TensorFlow. On NASA IMS it cut false alarms 0.84 → 0.26 / week vs z-score v0 with the
+same warning time; Isolation Forest never alerted; automatic continuous learning delayed one warning by
+16 days and was not shipped. Details: `ml/REPORT.md` §3b.
+
 ## 2. Model 2 — Fault diagnosis
 
 | Item | Spec |

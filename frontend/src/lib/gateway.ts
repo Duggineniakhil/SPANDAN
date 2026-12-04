@@ -5,7 +5,7 @@
  * Demo speed: one window every `intervalMs` stands for one minute on a real mill.
  */
 import { api, type BatchResult, type TelemetryRow } from "./api";
-import { AlertRule, MODEL_VERSION, ema, fitBaseline, healthIndex, score, topContributors, type Baseline } from "./detector";
+import { AlertRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
 import { FS, generateWindow, type FaultType } from "./signal";
 
@@ -225,7 +225,7 @@ export class Gateway {
       patch.baselineProgress = this.baselineSamples.length / BASELINE_WINDOWS;
       this.queueRow({ row_id: crypto.randomUUID(), ts: new Date(t).toISOString(), features, rpm_estimate: rpmEstimate });
       if (this.baselineSamples.length >= BASELINE_WINDOWS) {
-        const baseline = fitBaseline(this.baselineSamples);
+        const baseline = fitAutoencoder(this.baselineSamples);
         saveBaseline(this.machineId, baseline);
         patch.baseline = baseline;
         patch.phase = "monitoring";

@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from app.replay.phone import MODEL_VERSION, AlertRule, Baseline, fit_baseline, phone_features
+from app.replay.phone import MODEL_VERSION, AlertRule, Baseline, fit_autoencoder, phone_features
 from app.replay.sources import ReplayWindow
 
 API = "/api/v1"
@@ -165,7 +165,7 @@ class Replayer:
             self.queue.append({"row_id": str(uuid.uuid4()), "ts": self._ts().isoformat(), "features": f,
                                "rpm_estimate": rpm})
         self._flush()
-        self.baseline = fit_baseline(samples)
+        self.baseline = fit_autoencoder(samples)
         self._call("POST", f"/machines/{self.r.machine_id}/baseline/complete",
                    json={"anomaly_threshold": self.baseline.threshold, "model_version": MODEL_VERSION})
         self._upload_recent("baseline")
