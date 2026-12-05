@@ -1,27 +1,19 @@
 import { AnimatePresence, motion } from "framer-motion";
-import {
-  AlertTriangle, Bell, CheckCircle2, CloudUpload, Info, Pause, Play, RotateCcw, Wifi, WifiOff, Wrench, XCircle,
-} from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { AlertTriangle, Bell, CheckCircle2, CloudUpload, Info, SlidersHorizontal, XCircle } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { HealthRing, SpectrumChart, Waveform, healthColor, type Marker } from "../components/Charts";
+import DemoDrawer, { demoSummary } from "../components/DemoDrawer";
 import RepairPanel from "../components/RepairPanel";
 import { Tilt } from "../components/Tilt";
 import { api, session, type Machine, type Owner } from "../lib/api";
 import { BASELINE_WINDOWS, Gateway, type GatewayState, type LogEntry } from "../lib/gateway";
-import { BPFO_RATIO, FAULT_LABELS, type FaultType } from "../lib/signal";
+import { BPFO_RATIO, FAULT_LABELS } from "../lib/signal";
 import { can3D } from "../three/support";
 
 const MotorTwin = lazy(() => import("../three/MotorTwin"));
 const Waterfall = lazy(() => import("../three/Waterfall"));
-
-const FAULTS: { id: FaultType; emoji: string }[] = [
-  { id: "none", emoji: "OK" },
-  { id: "bearing_outer", emoji: "BRG" },
-  { id: "imbalance", emoji: "IMB" },
-  { id: "looseness", emoji: "LSE" },
-];
 
 const LOG_ICON: Record<LogEntry["kind"], typeof Info> = {
   info: Info, alert: AlertTriangle, ok: CheckCircle2, sync: CloudUpload, error: XCircle,
@@ -35,6 +27,8 @@ export default function Monitor() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [state, setState] = useState<GatewayState | null>(null);
   const gwRef = useRef<Gateway | null>(null);
+  const [demoOpen, setDemoOpen] = useState(false);
+  const closeDemo = useCallback(() => setDemoOpen(false), []);
 
   useEffect(() => {
     if (!ids) return;
@@ -116,17 +110,14 @@ export default function Monitor() {
           <p className="muted small">{machine.motor_rpm} RPM · bearing {machine.bearing_model} · 1 reading/second (stands for 1/minute)</p>
         </div>
         <div className="head-actions">
-          <button className="btn btn-ghost" onClick={() => (state.running ? gw.pause() : gw.start())}>
-            {state.running ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}
-          </button>
-          <button className={`btn ${state.online ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setOnline(!state.online)}>
-            {state.online ? <><Wifi size={16} /> Online</> : <><WifiOff size={16} /> Offline</>}
-          </button>
-          <button className="btn btn-ghost" onClick={() => void gw.startBaseline()} title="Re-learn normal vibration, e.g. after a repair">
-            <RotateCcw size={16} /> Re-learn
+          <button className="btn btn-ghost demo-open-btn" onClick={() => setDemoOpen(true)} aria-haspopup="dialog"
+            title="Pause, go offline, re-learn or inject a fault into the simulated sensor">
+            <SlidersHorizontal size={16} /> Demo controls
+            {demoSummary(state) && <span className="demo-state">{demoSummary(state)}</span>}
           </button>
         </div>
       </header>
+      <DemoDrawer open={demoOpen} gw={gw} state={state} onClose={closeDemo} />
 
       <AnimatePresence>
         {state.alertActive && (
@@ -142,7 +133,7 @@ export default function Monitor() {
       </AnimatePresence>
 
       <div className="monitor-grid">
-        <Tilt className="card health-card" max={6} lift={10}>
+        <Tilt className={`card health-card ${use3D ? "" : "solo"}`} max={6} lift={10}>
           <HealthRing health={learning ? null : state.health} label={learning ? "learning…" : "machine health"} />
           <div className="status-chip" style={{ borderColor: learning ? "#f2f2f2" : healthColor(state.health), color: learning ? "#f2f2f2" : healthColor(state.health) }}>
             <span className="dot" style={{ background: "currentColor" }} /> {status}
@@ -173,38 +164,6 @@ export default function Monitor() {
             </Suspense>
           </section>
         )}
-
-        <section className={`card controls-card ${use3D ? "wide" : ""}`}>
-          <h2><Wrench size={18} /> Test the machine</h2>
-          <p className="muted small">Inject a fault into the simulated motor and watch SPANDAN react.</p>
-          <div className="fault-grid">
-            {FAULTS.map((f) => (
-              <motion.button key={f.id} whileTap={{ scale: 0.95 }} whileHover={{ y: -2 }} disabled={learning}
-                className={`fault-btn ${state.fault === f.id ? "active" : ""}`} onClick={() => gw.injectFault(f.id, state.progressive)}>
-                <span className="fault-emoji">{f.emoji}</span>
-                {f.id === "none" ? "Healthy / repaired" : FAULT_LABELS[f.id]}
-              </motion.button>
-            ))}
-          </div>
-          <label className="toggle">
-            <input type="checkbox" checked={state.progressive} onChange={(e) => gw.injectFault(state.fault, e.target.checked)} />
-            Wear gets worse over time
-          </label>
-          {state.fault !== "none" && (
-            <div className="severity">
-              <span>Fault severity</span>
-              <div className="sev-track"><motion.div className="sev-fill" animate={{ width: `${state.severity * 100}%` }} /></div>
-              <span>{Math.round(state.severity * 100)}%</span>
-            </div>
-          )}
-          {learning && <p className="hint">Faults unlock once the baseline is learned.</p>}
-          <div className="sync-row">
-            <CloudUpload size={16} />
-            <span><b>{state.synced}</b> uploaded</span>
-            <span><b>{state.queued}</b> waiting{!state.online && " (offline)"}</span>
-            {state.duplicates > 0 && <span><b>{state.duplicates}</b> already stored</span>}
-          </div>
-        </section>
 
         {owner && (
           <RepairPanel machineId={machine.id} owner={owner}

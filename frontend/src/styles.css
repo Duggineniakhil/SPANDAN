@@ -499,3 +499,25 @@ p { line-height: 1.6; margin: 0; }
 .stage { position: relative; }
 .pin-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .pin-layer > * { position: absolute; left: 0; top: 0; will-change: transform; }
+
+/* ---------- demo controls drawer (simulated sensor; kept off the owner's view) ---------- */
+.demo-backdrop { position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(2px); }
+.demo-drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 81; width: min(420px, 100vw); overflow-y: auto;
+  background: var(--surface); border-left: 1px solid var(--line-2); display: flex; flex-direction: column;
+}
+.demo-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 24px; border-bottom: 1px solid var(--line); }
+.demo-head h2 { margin: 6px 0 0; font-size: 1.3rem; font-weight: 600; letter-spacing: -0.01em; }
+.icon-btn { padding: 8px; line-height: 0; }
+.demo-section { display: flex; flex-direction: column; gap: 14px; padding: 24px; border-bottom: 1px solid var(--line); }
+.demo-section h3 { margin: 0; font-family: var(--mono); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.demo-section p { margin: 0; }
+.demo-section .sync-row { margin-top: 0; }
+.demo-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.demo-faults { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.demo-faults .fault-btn { gap: 12px; }
+.demo-fault-text { display: flex; flex-direction: column; gap: 4px; }
+.demo-fault-text small { font-family: var(--mono); font-size: 0.66rem; letter-spacing: 0.04em; color: var(--muted); }
+.fault-btn.active .demo-fault-text small { color: #000; opacity: 0.7; }
+.demo-open-btn .demo-state { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.04em; color: var(--volt); }
+.monitor-grid .health-card.solo { grid-column: span 3; }

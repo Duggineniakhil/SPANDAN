@@ -1,0 +1,117 @@
+/**
+ * Demo controls for the simulated sensor (it stands in for the real motor): pause, go offline, re-learn and
+ * inject a fault. Kept in a side drawer so the monitor shows only what the owner would see.
+ */
+import { AnimatePresence, motion } from "framer-motion";
+import { CloudUpload, Pause, Play, RotateCcw, Wifi, WifiOff, X } from "lucide-react";
+import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import type { Gateway, GatewayState } from "../lib/gateway";
+import { FAULT_LABELS, type FaultType } from "../lib/signal";
+
+export const DEMO_FAULTS: { id: FaultType; tag: string; hint: string }[] = [
+  { id: "none", tag: "OK", hint: "Healthy, or just repaired" },
+  { id: "bearing_outer", tag: "BRG", hint: "Needs a new bearing" },
+  { id: "imbalance", tag: "IMB", hint: "Mechanic only" },
+  { id: "looseness", tag: "LSE", hint: "Mechanic only" },
+];
+
+/** Short state for the button that opens the drawer, so the presenter sees what is injected. */
+export function demoSummary(s: GatewayState): string {
+  const parts = [];
+  if (!s.running) parts.push("paused");
+  if (!s.online) parts.push("offline");
+  if (s.fault !== "none") parts.push(FAULT_LABELS[s.fault].toLowerCase());
+  return parts.join(" · ");
+}
+
+export default function DemoDrawer({ open, gw, state, onClose }: {
+  open: boolean; gw: Gateway; state: GatewayState; onClose: () => void;
+}) {
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const learning = state.phase === "baseline";
+
+  useEffect(() => {
+    if (!open) return;
+    closeRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  // Rendered into <body>: the page-turn transition gives each page a transform, which would trap a fixed panel under the nav.
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div className="demo-backdrop" onClick={onClose}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+          <motion.aside className="demo-drawer" role="dialog" aria-modal="true" aria-labelledby="demo-title"
+            initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
+            <header className="demo-head">
+              <div>
+                <span className="kicker">Simulated sensor</span>
+                <h2 id="demo-title">Demo controls</h2>
+              </div>
+              <button ref={closeRef} className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close demo controls">
+                <X size={18} />
+              </button>
+            </header>
+
+            <section className="demo-section">
+              <h3>Sensor</h3>
+              <div className="demo-row">
+                <button className="btn btn-ghost" onClick={() => (state.running ? gw.pause() : gw.start())}>
+                  {state.running ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}
+                </button>
+                <button className={`btn ${state.online ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setOnline(!state.online)}>
+                  {state.online ? <><Wifi size={16} /> Online</> : <><WifiOff size={16} /> Offline</>}
+                </button>
+                <button className="btn btn-ghost" onClick={() => void gw.startBaseline()} title="Re-learn normal vibration, e.g. after a repair">
+                  <RotateCcw size={16} /> Re-learn
+                </button>
+              </div>
+              <div className="sync-row">
+                <CloudUpload size={16} />
+                <span><b>{state.synced}</b> uploaded</span>
+                <span><b>{state.queued}</b> waiting{!state.online && " (offline)"}</span>
+                {state.duplicates > 0 && <span><b>{state.duplicates}</b> already stored</span>}
+              </div>
+            </section>
+
+            <section className="demo-section">
+              <h3>Inject a fault</h3>
+              <p className="muted small">Watch the monitor react: alert, diagnosis, then a repair plan for the owner.</p>
+              <div className="demo-faults">
+                {DEMO_FAULTS.map((f) => (
+                  <motion.button key={f.id} whileTap={{ scale: 0.97 }} disabled={learning}
+                    className={`fault-btn ${state.fault === f.id ? "active" : ""}`} onClick={() => gw.injectFault(f.id, state.progressive)}>
+                    <span className="fault-emoji">{f.tag}</span>
+                    <span className="demo-fault-text">
+                      {f.id === "none" ? "Healthy / repaired" : FAULT_LABELS[f.id]}
+                      <small>{f.hint}</small>
+                    </span>
+                  </motion.button>
+                ))}
+              </div>
+              <label className="toggle">
+                <input type="checkbox" checked={state.progressive} onChange={(e) => gw.injectFault(state.fault, e.target.checked)} />
+                Wear gets worse over time
+              </label>
+              {state.fault !== "none" && (
+                <div className="severity">
+                  <span>Fault severity</span>
+                  <div className="sev-track"><motion.div className="sev-fill" animate={{ width: `${state.severity * 100}%` }} /></div>
+                  <span>{Math.round(state.severity * 100)}%</span>
+                </div>
+              )}
+              {learning && <p className="hint">Faults unlock once the baseline is learned.</p>}
+            </section>
+          </motion.aside>
+        </>
+      )}
+    </AnimatePresence>,
+    document.body,
+  );
+}
