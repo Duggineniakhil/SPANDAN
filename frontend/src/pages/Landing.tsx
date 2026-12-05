@@ -188,7 +188,7 @@ function VideoHero() {
           </motion.p>
           <motion.div className="hero-cta" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.2 }}>
             <Link to="/setup" className="btn btn-volt">Start the demo <ArrowRight size={18} /></Link>
-            <Link to="/monitor" className="btn btn-line">Live monitor <ArrowUpRight size={18} /></Link>
+            <Link to="/machine" className="btn btn-line">Live machine <ArrowUpRight size={18} /></Link>
           </motion.div>
         </motion.div>
 

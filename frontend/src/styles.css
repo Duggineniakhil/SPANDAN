@@ -551,3 +551,30 @@ p { line-height: 1.6; margin: 0; }
   .owner-step, .owner-messages, .owner-promise { padding-left: 24px; padding-right: 24px; }
 }
 .owner-fine { justify-self: start; }
+
+/* ---------- messages page ---------- */
+.messages-page { display: grid; gap: 28px; max-width: 860px; }
+.messages-intro { margin: 0; }
+.messages-empty { display: flex; gap: 14px; align-items: center; color: var(--muted); }
+.messages-empty p { margin: 0; }
+.messages-date { margin: 0 0 12px; font-family: var(--mono); font-size: 0.72rem; font-weight: 500; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.messages-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.msg { background: var(--surface); padding: 18px 22px; display: grid; gap: 8px; border-left: 3px solid var(--line-2); }
+.msg-plan_ready, .msg-booking_confirmed, .msg-job_done { border-left-color: var(--volt); }
+.msg-could_not_plan, .msg-slot_lost, .msg-expired { border-left-color: var(--bad); }
+.msg-meta { display: flex; gap: 14px; align-items: baseline; }
+.msg-kind { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--volt); }
+.msg-time { font-family: var(--mono); font-size: 0.72rem; color: var(--dim); }
+.msg p { margin: 0; font-size: 1.02rem; line-height: 1.55; }
+.msg-act { justify-self: start; display: inline-flex; gap: 4px; align-items: center; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--volt); text-decoration: none; }
+.msg-act:hover { text-decoration: underline; }
+.alert-banner a { color: var(--volt); }
+
+/* five pages in the nav: on phones keep the logo mark only and let the links scroll sideways */
+@media (max-width: 560px) {
+  .nav { gap: 12px; }
+  .brand-text { display: none; }
+  .nav-links { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  .nav-links::-webkit-scrollbar { display: none; }
+  .nav-links a { flex-shrink: 0; white-space: nowrap; padding: 8px 9px; letter-spacing: 0.04em; }
+}

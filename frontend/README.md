@@ -22,9 +22,14 @@ The dev server proxies `/api` to the backend and adds the bearer token, so the t
 |------|-------------|
 | `/` | Landing page: background video, animated headline, illustrated how-it-works, example story, safety rules |
 | `/setup` | Registers owner + machine in the backend, then starts baseline learning |
-| `/monitor` | Live monitor: health ring, anomaly score vs threshold, waveform, spectrum, envelope spectrum (BPFO), fault injection, offline mode, upload status, event log, and the cloud panel: diagnosis + days left, the agent's repair plan with Approve/Reject, owner's messages |
+| `/machine` | The machine. **Owner** view (`?view=owner`): one plain answer (running normally / learning / repair needed / booked), the plan to approve or reject, false alarm, messages. **Technical** view: health ring, digital twin, and the cloud panel (diagnosis + days left, the agent's plan with Approve/Reject, job card) |
+| `/signals` | What the sensor measures: anomaly score vs threshold, waveform, spectrum, envelope spectrum (BPFO), 3D waterfall, the phone's event log |
+| `/messages` | Everything the owner was sent, in their language, grouped by day; plan messages link to the plan |
+| `/fleet` | Judge dashboard: every machine, headline numbers, health chart, diagnosis, alert timeline, audit log |
 
-| `/dashboard` | Judge dashboard: every machine, headline numbers, health chart, diagnosis, alert timeline, audit log |
+The simulated sensor runs in `MachineProvider` (`src/lib/machine.tsx`), above the routes, so it keeps reading and
+uploading while you move between pages. **Demo controls** (on Machine, Signals and Messages) open a side drawer:
+pause, offline, re-learn, inject a fault. Old addresses `/monitor` and `/dashboard` redirect.
 
 ## 3D (`src/three/`)
 
@@ -33,8 +38,8 @@ Built with three.js + React Three Fiber; every model is made from simple shapes 
 | Where | What |
 |-------|------|
 | Landing, "inside the bearing" | A 6205 bearing pulls apart as it scrolls in; hover a part (in 3D or the list) to see the frequency it fails at (BPFO 172 Hz, BPFI 260 Hz, 2×BSF 226 Hz, FTF 19 Hz) |
-| `/monitor` | Digital twin driven by the live readings: imbalance wobbles at 1×, looseness rattles, bearing wear buzzes and the casing goes x-ray to show the damage; plus a 3D spectrum waterfall of the last 48 readings |
-| `/dashboard` | "Mill floor": each machine as a small motor on a plinth, glowing in its health colour, alerts pulse red; click one to select it |
+| `/machine`, `/signals` | Digital twin (Machine, technical view) driven by the live readings: imbalance wobbles at 1×, looseness rattles, bearing wear buzzes and the casing goes x-ray to show the damage; plus a 3D spectrum waterfall of the last 48 readings (Signals) |
+| `/fleet` | "Mill floor": each machine as a small motor on a plinth, glowing in its health colour, alerts pulse red; click one to select it |
 | Everywhere (CSS 3D) | Cards tilt toward the mouse with a glare, sections rise in from depth, the health ring is extruded, pages swing in on navigation |
 
 three.js loads lazily (its own ~260 kB gzip chunk) and only on devices that get 3D: not with "reduce motion",

@@ -4,10 +4,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { SensorArt } from "../art/Illustrations";
 import { api, LANGUAGES, session, type Language } from "../lib/api";
+import { useMachine } from "../lib/machine";
 
 
 export default function Setup() {
   const nav = useNavigate();
+  const { connect } = useMachine();
   const [backendUp, setBackendUp] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -32,7 +34,8 @@ export default function Setup() {
       });
       const device = await api.addDevice(o.id, "Web app");
       session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone, token: device.token });
-      nav("/monitor?start=baseline");
+      connect({ baseline: true }); // the shared sensor switches to the new machine and learns its baseline
+      nav("/machine");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -55,7 +58,7 @@ export default function Setup() {
           {backendUp === null ? "Checking server…" : backendUp ? "Server connected" : "Server not reachable — start the backend"}
         </div>
         {existing && (
-          <button className="btn btn-ghost small" onClick={() => nav("/monitor")}>
+          <button className="btn btn-ghost small" onClick={() => nav("/machine")}>
             <CheckCircle2 size={16} /> Continue with the machine already set up
           </button>
         )}

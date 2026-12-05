@@ -1,11 +1,13 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { Activity } from "lucide-react";
 import { useEffect, useState } from "react";
-import { NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
 import Landing from "./pages/Landing";
-import Monitor from "./pages/Monitor";
+import MachinePage from "./pages/MachinePage";
+import Messages from "./pages/Messages";
 import Setup from "./pages/Setup";
+import Signals from "./pages/Signals";
 
 export default function App() {
   const location = useLocation();
@@ -24,12 +26,14 @@ export default function App() {
     <>
       <nav className={`nav ${onLanding && overHero ? "nav-clear" : ""}`}>
         <NavLink to="/" className="brand">
-          <Activity size={22} /> SPANDAN
+          <Activity size={22} /> <span className="brand-text">SPANDAN</span>
         </NavLink>
         <div className="nav-links">
           <NavLink to="/setup">Setup</NavLink>
-          <NavLink to="/monitor">Live monitor</NavLink>
-          <NavLink to="/dashboard">Dashboard</NavLink>
+          <NavLink to="/machine">Machine</NavLink>
+          <NavLink to="/signals">Signals</NavLink>
+          <NavLink to="/messages">Messages</NavLink>
+          <NavLink to="/fleet">Fleet</NavLink>
         </div>
       </nav>
       {/* pages swing in from depth and tip away on the way out */}
@@ -43,8 +47,13 @@ export default function App() {
             <Routes location={location}>
               <Route path="/" element={<Landing />} />
               <Route path="/setup" element={<Setup />} />
-              <Route path="/monitor" element={<Monitor />} />
-              <Route path="/dashboard" element={<Dashboard />} />
+              <Route path="/machine" element={<MachinePage />} />
+              <Route path="/signals" element={<Signals />} />
+              <Route path="/messages" element={<Messages />} />
+              <Route path="/fleet" element={<Dashboard />} />
+              {/* old addresses keep working (and keep ?view=owner) */}
+              <Route path="/monitor" element={<Navigate to={{ pathname: "/machine", search: location.search }} replace />} />
+              <Route path="/dashboard" element={<Navigate to="/fleet" replace />} />
               <Route path="*" element={<Landing />} />
             </Routes>
           </motion.div>
