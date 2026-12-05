@@ -303,8 +303,11 @@ export const api = {
   stats: () => request<Stats>("/api/v1/stats", { admin: true }),
   telemetry: (machineId: string, hours = 24) =>
     request<{ points: TelemetryPoint[]; downsampled: boolean; total_rows: number }>(
-      `/api/v1/machines/${machineId}/telemetry?from=${encodeURIComponent(new Date(Date.now() - hours * 3_600_000).toISOString())}&max_points=400`),
-  events: (machineId: string) => request<AnomalyEvent[]>(`/api/v1/events?machine_id=${machineId}`),
+      `/api/v1/machines/${machineId}/telemetry?from=${encodeURIComponent(new Date(Date.now() - hours * 3_600_000).toISOString())}&max_points=400`,
+      { admin: true }),
+  events: (machineId: string) => request<AnomalyEvent[]>(`/api/v1/events?machine_id=${machineId}`, { admin: true }),
+  // the same event as getEvent, read as admin: the dashboard shows every owner's machines, not just this device's
+  fleetEvent: (id: string) => request<EventDetail>(`/api/v1/events/${id}`, { admin: true }),
   audit: (machineId: string, limit = 400) => request<AuditEntry[]>(`/api/v1/audit?machine_id=${machineId}&limit=${limit}`, { admin: true }),
   // Feedback: the mechanic's job card, the owner's false alarm
   jobCard: (jobId: string, body: { actual_fault: ActualFault; parts_replaced: string[]; notes: string; from_phone: string }) =>

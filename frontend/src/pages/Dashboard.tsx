@@ -205,7 +205,7 @@ function MachineView({ machineId, tick, info }: { machineId: string; tick: numbe
   useEffect(() => {
     if (!current) return setDetail(null);
     let stale = false;
-    void api.getEvent(current).then((d) => !stale && setDetail(d)).catch(() => undefined);
+    void api.fleetEvent(current).then((d) => !stale && setDetail(d)).catch(() => undefined);
     return () => { stale = true; };
   }, [current, tick]);
 
