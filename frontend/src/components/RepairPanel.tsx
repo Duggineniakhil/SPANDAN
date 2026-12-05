@@ -13,7 +13,7 @@ import { api, type EventDetail, type Health, type Job, type Message, type Owner,
 
 const POLL_MS = 3000;
 
-const FAULT_NAMES: Record<string, string> = {
+export const FAULT_NAMES: Record<string, string> = {
   bearing_outer: "Bearing outer-race wear",
   bearing_inner: "Bearing inner-race wear",
   bearing_ball: "Bearing ball damage",
@@ -23,16 +23,16 @@ const FAULT_NAMES: Record<string, string> = {
   unknown: "Unclear cause",
 };
 
-const MESSAGE_LABEL: Record<string, string> = {
+export const MESSAGE_LABEL: Record<string, string> = {
   plan_ready: "Repair plan", reminder: "Reminder", booking_confirmed: "Booked", rejected: "Plan cancelled",
   expired: "Plan expired", slot_lost: "Slot lost", could_not_plan: "Couldn't plan", inspection: "Inspection",
   job_done: "Repair done", false_alarm: "False alarm",
 };
 
-const when = (iso: string) =>
+export const when = (iso: string) =>
   new Date(iso).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 /** Days → "2–5 days", or hours when it is short (the web demo runs ~60× faster than a mill). */
-function span(low: number, high?: number): string {
+export function span(low: number, high?: number): string {
   const top = high ?? low;
   if (top < 2) {
     const h = (d: number) => Math.max(0, Math.round(d * 24 * 10) / 10);
@@ -44,7 +44,7 @@ function span(low: number, high?: number): string {
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const maskPhone = (p: string) => p.replace(/\d(?=\d{4})/g, "•");
 
-function useCloud(machineId: string, ownerId: string) {
+export function useCloud(machineId: string, ownerId: string) {
   const [health, setHealth] = useState<Health | null>(null);
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -75,7 +75,7 @@ function useCloud(machineId: string, ownerId: string) {
   return { health, event, messages, error, refresh };
 }
 
-const OPEN = ["open", "diagnosed", "planned"];
+export const OPEN = ["open", "diagnosed", "planned"];
 
 export default function RepairPanel({ machineId, owner, onRepaired, onFalseAlarm }: {
   machineId: string; owner: Owner; onRepaired: () => void; onFalseAlarm: (threshold: number, raisePct: number) => void;
@@ -241,7 +241,7 @@ function Diagnosis({ event }: { event: EventDetail }) {
   );
 }
 
-function PlanCard({ plan, owner, busy, onDecide, onVoice, failBy }: {
+export function PlanCard({ plan, owner, busy, onDecide, onVoice, failBy }: {
   plan: Plan; owner: Owner; busy: string | null; onDecide: (d: "approve" | "reject") => void; onVoice: () => void;
   failBy: number | null;
 }) {
@@ -314,7 +314,7 @@ function JobDone({ job }: { job: Job }) {
   );
 }
 
-function Inbox({ messages }: { messages: Message[] }) {
+export function Inbox({ messages }: { messages: Message[] }) {
   return (
     <div className="inbox-col">
       <span className="kicker">Owner's messages</span>

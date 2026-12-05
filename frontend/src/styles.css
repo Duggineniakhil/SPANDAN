@@ -521,3 +521,33 @@ p { line-height: 1.6; margin: 0; }
 .fault-btn.active .demo-fault-text small { color: #000; opacity: 0.7; }
 .demo-open-btn .demo-state { font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.04em; color: var(--volt); }
 .monitor-grid .health-card.solo { grid-column: span 3; }
+
+/* ---------- owner view: plain words, one answer at a time ---------- */
+.view-switch { display: inline-flex; border: 1px solid var(--line-2); }
+.view-switch button { background: transparent; color: var(--muted); border: 0; padding: 9px 16px; font: 500 0.72rem var(--mono); letter-spacing: 0.1em; text-transform: uppercase; cursor: pointer; }
+.view-switch button.active { background: var(--volt); color: #000; }
+.view-switch button:not(.active):hover { color: var(--text); }
+.owner-view { display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); max-width: 980px; }
+.owner-view > * { background: var(--surface); margin: 0; }
+.owner-status { display: flex; align-items: center; gap: 36px; padding: 32px; border-left: 3px solid var(--line-2); }
+.owner-status.tone-ok, .owner-status.tone-done { border-left-color: var(--volt); }
+.owner-status.tone-warn { border-left-color: var(--text); }
+.owner-status.tone-bad { border-left-color: var(--bad); }
+.owner-status-text { display: grid; gap: 10px; }
+.owner-status-text .kicker { display: inline-flex; align-items: center; gap: 6px; }
+.owner-status-text h2 { margin: 0; font-size: clamp(1.6rem, 3vw, 2.4rem); line-height: 1.1; letter-spacing: -0.035em; font-weight: 600; }
+.owner-status.tone-bad h2 { color: var(--bad); }
+.owner-status-text p { margin: 0; font-size: 1.05rem; color: var(--muted); max-width: 52ch; line-height: 1.5; }
+.owner-offline { display: inline-flex; gap: 8px; align-items: center; color: var(--volt) !important; font-size: 0.9rem !important; }
+.owner-step { padding: 28px 32px; display: grid; gap: 16px; }
+.owner-step-title { margin: 0; font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em; }
+.owner-note { display: flex; gap: 14px; align-items: center; color: var(--text); }
+.owner-note p { margin: 0; font-size: 1.05rem; line-height: 1.5; }
+.owner-messages { padding: 24px 32px; }
+.owner-messages .inbox-col .kicker { display: block; margin-bottom: 12px; }
+.owner-promise { display: flex; gap: 8px; align-items: center; padding: 16px 32px; }
+@media (max-width: 720px) {
+  .owner-status { flex-direction: column; align-items: flex-start; gap: 20px; padding: 24px; }
+  .owner-step, .owner-messages, .owner-promise { padding-left: 24px; padding-right: 24px; }
+}
+.owner-fine { justify-self: start; }

@@ -5,6 +5,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { HealthRing, SpectrumChart, Waveform, healthColor, type Marker } from "../components/Charts";
 import DemoDrawer, { demoSummary } from "../components/DemoDrawer";
+import OwnerView from "../components/OwnerView";
 import RepairPanel from "../components/RepairPanel";
 import { Tilt } from "../components/Tilt";
 import { api, session, type Machine, type Owner } from "../lib/api";
@@ -29,6 +30,9 @@ export default function Monitor() {
   const gwRef = useRef<Gateway | null>(null);
   const [demoOpen, setDemoOpen] = useState(false);
   const closeDemo = useCallback(() => setDemoOpen(false), []);
+  // Owner view: plain words for the mill owner; technical view: charts for us and the judges. ?view=owner links to it.
+  const ownerView = params.get("view") === "owner";
+  const setView = (v: "owner" | "tech") => setParams(v === "owner" ? { view: "owner" } : {}, { replace: true });
 
   useEffect(() => {
     if (!ids) return;
@@ -110,6 +114,10 @@ export default function Monitor() {
           <p className="muted small">{machine.motor_rpm} RPM · bearing {machine.bearing_model} · 1 reading/second (stands for 1/minute)</p>
         </div>
         <div className="head-actions">
+          <div className="view-switch" role="tablist" aria-label="View">
+            <button role="tab" aria-selected={ownerView} className={ownerView ? "active" : ""} onClick={() => setView("owner")}>Owner</button>
+            <button role="tab" aria-selected={!ownerView} className={ownerView ? "" : "active"} onClick={() => setView("tech")}>Technical</button>
+          </div>
           <button className="btn btn-ghost demo-open-btn" onClick={() => setDemoOpen(true)} aria-haspopup="dialog"
             title="Pause, go offline, re-learn or inject a fault into the simulated sensor">
             <SlidersHorizontal size={16} /> Demo controls
@@ -119,6 +127,8 @@ export default function Monitor() {
       </header>
       <DemoDrawer open={demoOpen} gw={gw} state={state} onClose={closeDemo} />
 
+      {ownerView && owner ? <OwnerView machine={machine} owner={owner} state={state}
+        onFalseAlarm={(t, pct) => gwRef.current?.applyThreshold(t, pct)} /> : <>
       <AnimatePresence>
         {state.alertActive && (
           <motion.div className="alert-banner" initial={{ opacity: 0, y: -20, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -20 }}>
@@ -239,6 +249,7 @@ export default function Monitor() {
           </ul>
         </section>
       </div>
+      </>}
     </div>
   );
 }
