@@ -578,3 +578,11 @@ p { line-height: 1.6; margin: 0; }
   .nav-links::-webkit-scrollbar { display: none; }
   .nav-links a { flex-shrink: 0; white-space: nowrap; padding: 8px 9px; letter-spacing: 0.04em; }
 }
+
+/* ---------- installed app ---------- */
+.nav-install { display: inline-flex; gap: 6px; align-items: center; margin-left: 6px; padding: 8px 12px; cursor: pointer; background: transparent; color: var(--volt); border: 1px solid var(--volt); font: 500 0.72rem var(--mono); letter-spacing: 0.08em; text-transform: uppercase; }
+.nav-install:hover { background: var(--volt-soft); }
+/* phones with a notch: keep the nav clear of the status bar when opened from the home screen */
+.nav { padding-top: max(18px, env(safe-area-inset-top)); padding-left: max(clamp(18px, 4vw, 48px), env(safe-area-inset-left)); padding-right: max(clamp(18px, 4vw, 48px), env(safe-area-inset-right)); }
+@media (display-mode: standalone) { .page { padding-bottom: max(60px, calc(env(safe-area-inset-bottom) + 24px)); } }
+@media (max-width: 560px) { .nav-install { flex-shrink: 0; padding: 8px 9px; } }

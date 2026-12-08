@@ -31,6 +31,18 @@ The simulated sensor runs in `MachineProvider` (`src/lib/machine.tsx`), above th
 uploading while you move between pages. **Demo controls** (on Machine, Signals and Messages) open a side drawer:
 pause, offline, re-learn, inject a fault. Old addresses `/monitor` and `/dashboard` redirect.
 
+## Install it like an app
+
+The web app is installable (manifest, icons, service worker in `public/`; `src/pwa.ts`). In Chrome or Edge an
+**Install app** button appears in the nav; on a phone, use "Add to Home screen". It opens full-screen on the
+owner's view (`/machine?view=owner`), with shortcuts to Messages and Signals.
+
+- The service worker runs only in the built app (`npm run build && npm run preview`, port 4173), not in `npm run dev`.
+  It keeps the app shell (page, scripts, fonts, icons) so the app opens on a weak connection; it never caches
+  `/api` or `/health` (readings, plans and approvals are always live) or the hero video.
+- Browsers install only from a secure address: `localhost` on this laptop works; a phone needs **https** (a hosted
+  copy or a tunnel), not `http://<laptop-ip>:5173`.
+
 ## 3D (`src/three/`)
 
 Built with three.js + React Three Fiber; every model is made from simple shapes in code (no downloaded models or HDRs).

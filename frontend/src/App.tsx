@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Activity } from "lucide-react";
+import { Activity, Download } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
@@ -8,11 +8,13 @@ import MachinePage from "./pages/MachinePage";
 import Messages from "./pages/Messages";
 import Setup from "./pages/Setup";
 import Signals from "./pages/Signals";
+import { useInstall } from "./pwa";
 
 export default function App() {
   const location = useLocation();
   const onLanding = location.pathname === "/";
   const reduce = useReducedMotion();
+  const { canInstall, install } = useInstall();
   const [overHero, setOverHero] = useState(true);
 
   useEffect(() => {
@@ -34,6 +36,11 @@ export default function App() {
           <NavLink to="/signals">Signals</NavLink>
           <NavLink to="/messages">Messages</NavLink>
           <NavLink to="/fleet">Fleet</NavLink>
+          {canInstall && (
+            <button className="nav-install" onClick={() => void install()} title="Install SPANDAN on this device">
+              <Download size={14} /> Install app
+            </button>
+          )}
         </div>
       </nav>
       {/* pages swing in from depth and tip away on the way out */}
