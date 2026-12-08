@@ -588,3 +588,29 @@ p { line-height: 1.6; margin: 0; }
 @media (max-width: 560px) { .nav-install { flex-shrink: 0; padding: 8px 9px; } }
 .silent-banner { border-color: var(--line-2); border-left-color: var(--text); background: rgba(242, 242, 242, 0.05); color: var(--text); }
 .silent-banner svg { color: var(--text); flex-shrink: 0; }
+
+/* ---------- mechanic screen ---------- */
+.mech-picker { display: flex; gap: 1px; background: var(--line); border: 1px solid var(--line); flex-wrap: wrap; }
+.mech-picker button { display: grid; gap: 3px; text-align: left; padding: 10px 14px; min-width: 130px; cursor: pointer; border: 0; background: var(--surface); color: var(--muted); font: inherit; }
+.mech-picker button b { color: var(--text); font-weight: 600; font-size: 0.92rem; }
+.mech-picker button span { font-family: var(--mono); font-size: 0.64rem; letter-spacing: 0.06em; text-transform: uppercase; }
+.mech-picker button em { font-style: normal; font-family: var(--mono); font-size: 0.66rem; color: var(--volt); }
+.mech-picker button.active { background: var(--volt); color: #000; }
+.mech-picker button.active b, .mech-picker button.active em { color: #000; }
+.mech-section { margin-top: 28px; max-width: 900px; }
+.mech-jobs { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.mech-job { background: var(--surface); padding: 22px 24px; display: grid; gap: 16px; border-left: 3px solid var(--line-2); }
+.mech-job.accepted { border-left-color: var(--volt); }
+.mech-job.done { opacity: 0.75; }
+.mech-job-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
+.mech-job-head h3 { margin: 6px 0 4px; font-size: 1.3rem; letter-spacing: -0.02em; }
+.mech-job-head p { margin: 0; }
+.mech-pay { display: grid; justify-items: end; font-size: 1.5rem; font-weight: 600; letter-spacing: -0.02em; }
+.mech-pay svg { display: none; }
+.mech-pay span { font-family: var(--mono); font-size: 0.64rem; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.mech-facts { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.mech-facts li { display: flex; gap: 10px; align-items: flex-start; line-height: 1.45; }
+.mech-facts svg { flex-shrink: 0; margin-top: 3px; color: var(--volt); }
+.mech-accept { justify-self: start; }
+.mech-accepted { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--volt); font-size: 0.92rem; }
+@media (max-width: 560px) { .mech-job-head { flex-direction: column; } .mech-pay { justify-items: start; } }

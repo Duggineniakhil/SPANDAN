@@ -25,6 +25,7 @@ The dev server proxies `/api` to the backend and adds the bearer token, so the t
 | `/machine` | The machine. **Owner** view (`?view=owner`): one plain answer (running normally / learning / repair needed / booked), the plan to approve or reject, false alarm, messages. **Technical** view: health ring, digital twin, and the cloud panel (diagnosis + days left, the agent's plan with Approve/Reject, job card) |
 | `/signals` | What the sensor measures: anomaly score vs threshold, waveform, spectrum, envelope spectrum (BPFO), 3D waterfall, the phone's event log |
 | `/messages` | Everything the owner was sent, in their language, grouped by day; plan messages link to the plan |
+| `/mechanic` | Mechanic screen (sandbox mechanics, no sign-up yet): pick a mechanic, see the jobs booked after the owner's yes (machine, fault, time, part to collect, pay), **Accept**, then file the job card. The owner sees the confirmation |
 | `/fleet` | Judge dashboard: every machine, headline numbers, health chart, diagnosis, alert timeline, audit log |
 
 The simulated sensor runs in `MachineProvider` (`src/lib/machine.tsx`), above the routes, so it keeps reading and

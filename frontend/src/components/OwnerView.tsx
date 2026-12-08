@@ -32,7 +32,9 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
     const name = fault && fault !== "unknown" ? FAULT_NAMES[fault]?.toLowerCase() ?? fault : null;
     const d = event.diagnosis;
     if (job?.status === "scheduled" || plan?.state === "executed") {
-      return { tone: "done", title: "Repair booked", detail: `${job?.mechanic ?? "The mechanic"} comes on ${when(job?.start ?? mechanic(plan)?.start ?? "")}. You pay at pickup; nothing else to do.` };
+      const who = job?.mechanic ?? "The mechanic";
+      const confirmed = job?.accepted_at ? `${who} has confirmed and comes` : `${who} comes`;
+      return { tone: "done", title: "Repair booked", detail: `${confirmed} on ${when(job?.start ?? mechanic(plan)?.start ?? "")}. You pay at pickup; nothing else to do.` };
     }
     if (!d) return { tone: "warn", title: "Unusual vibration", detail: "Checking what it is. You'll get a message in your language." };
     if (!name) {

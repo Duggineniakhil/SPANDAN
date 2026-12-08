@@ -61,3 +61,13 @@ describe("owner status when the sensor goes silent", () => {
     expect(ownerStatus(phone({ sensorSilent: true, alertActive: true }), event()).tone).toBe("bad");
   });
 });
+
+describe("owner status once the mechanic confirms", () => {
+  it("says the mechanic has confirmed", () => {
+    const s = ownerStatus(phone(), event({
+      status: "planned",
+      jobs: [{ id: "j", plan_id: "p", status: "scheduled", mechanic: "Suresh", start: "2026-12-05T08:30:00Z", end: "2026-12-05T10:30:00Z", job_card: null, accepted_at: "2026-12-04T10:00:00Z" }],
+    }));
+    expect(s.detail).toContain("Suresh has confirmed");
+  });
+});
