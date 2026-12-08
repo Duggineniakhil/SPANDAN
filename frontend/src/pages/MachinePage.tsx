@@ -34,7 +34,7 @@ export default function MachinePage() {
         }
         const use3D = can3D();
         const learning = state.phase === "baseline";
-        const status = learning ? "Learning normal vibration" : state.alertActive ? "Fault warning" : state.phase === "monitoring" ? "Running normally" : "Idle";
+        const status = state.sensorSilent ? "Sensor silent" : learning ? "Learning normal vibration" : state.alertActive ? "Fault warning" : state.phase === "monitoring" ? "Running normally" : "Idle";
         return (
           <div className="monitor-grid">
             <Tilt className={`card health-card ${use3D ? "" : "solo"}`} max={6} lift={10}>

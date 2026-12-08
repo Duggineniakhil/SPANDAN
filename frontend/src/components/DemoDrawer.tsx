@@ -3,7 +3,7 @@
  * inject a fault. Kept in a side drawer so the monitor shows only what the owner would see.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { CloudUpload, Pause, Play, RotateCcw, Wifi, WifiOff, X } from "lucide-react";
+import { CloudUpload, Pause, Play, Plug, RotateCcw, Unplug, Wifi, WifiOff, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { Gateway, GatewayState } from "../lib/gateway";
@@ -21,6 +21,7 @@ export function demoSummary(s: GatewayState): string {
   const parts = [];
   if (!s.running) parts.push("paused");
   if (!s.online) parts.push("offline");
+  if (!s.sensorConnected) parts.push(s.sensorSilent ? "sensor silent" : "sensor unplugged");
   if (s.fault !== "none") parts.push(FAULT_LABELS[s.fault].toLowerCase());
   return parts.join(" · ");
 }
@@ -67,6 +68,10 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                 </button>
                 <button className={`btn ${state.online ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setOnline(!state.online)}>
                   {state.online ? <><Wifi size={16} /> Online</> : <><WifiOff size={16} /> Offline</>}
+                </button>
+                <button className={`btn ${state.sensorConnected ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setSensorConnected(!state.sensorConnected)}
+                  title="Unplug: the phone keeps running but gets no readings; after 5 minutes it warns the owner">
+                  {state.sensorConnected ? <><Unplug size={16} /> Unplug sensor</> : <><Plug size={16} /> Plug in sensor</>}
                 </button>
                 <button className="btn btn-ghost" onClick={() => void gw.startBaseline()} title="Re-learn normal vibration, e.g. after a repair">
                   <RotateCcw size={16} /> Re-learn

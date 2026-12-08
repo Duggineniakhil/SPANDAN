@@ -50,7 +50,7 @@ Until the other side is ready, each member mocks the other: M1 uses a mock serve
 - [ ] **M1-15** TFLite inference on phone → anomaly score
 - [ ] **M1-16** Baseline mode: fit per-machine scaler + threshold (99.5th percentile) on device
 - [ ] **M1-17** Health index (0–100) + EMA smoothing; alert rule (3 consecutive windows over threshold, hysteresis)
-- [ ] **M1-18** Input-silent alert (no window for 5 min)
+- [x] **M1-18** Input-silent alert (no window for 5 min) (web app, 8 Dec 2026: `SilenceWatch` in `frontend/src/lib/gateway.ts`; "Unplug sensor" demo control; banner, owner view and phone log; offline → simulated SMS)
 - [ ] **M1-19** Offline SMS on alert (owner language), only when no network for > 2 min
 - [ ] **M1-20** POST `/events/anomaly` on confirmed anomaly
 

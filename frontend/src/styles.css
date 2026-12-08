@@ -586,3 +586,5 @@ p { line-height: 1.6; margin: 0; }
 .nav { padding-top: max(18px, env(safe-area-inset-top)); padding-left: max(clamp(18px, 4vw, 48px), env(safe-area-inset-left)); padding-right: max(clamp(18px, 4vw, 48px), env(safe-area-inset-right)); }
 @media (display-mode: standalone) { .page { padding-bottom: max(60px, calc(env(safe-area-inset-bottom) + 24px)); } }
 @media (max-width: 560px) { .nav-install { flex-shrink: 0; padding: 8px 9px; } }
+.silent-banner { border-color: var(--line-2); border-left-color: var(--text); background: rgba(242, 242, 242, 0.05); color: var(--text); }
+.silent-banner svg { color: var(--text); flex-shrink: 0; }

@@ -14,6 +14,31 @@ const RESEND_EVERY = 5; // readings between fresh alert windows while an alert s
 const SYNC_EVERY = 10;
 const DEVICE_ID = "web-gateway-01";
 const MAX_HISTORY = 120;
+/** No reading for this many reading intervals = the sensor went silent (M1-18: 5 minutes on a mill). */
+export const SILENT_AFTER_READINGS = 5;
+
+/** Notices when the sensor stops sending (loose clip, cable, flat battery) and when it comes back.
+ *  Only time spent waiting counts: a paused phone is not a silent sensor, so call restart() on resume. */
+export class SilenceWatch {
+  private last: number;
+  silent = false;
+  constructor(private limitMs: number, now: number) { this.last = now; }
+  restart(now: number) { this.last = now; }
+  /** A reading arrived. Returns "back" if the sensor had been silent. */
+  seen(now: number): "back" | null {
+    this.last = now;
+    if (!this.silent) return null;
+    this.silent = false;
+    return "back";
+  }
+  /** No reading this tick. Returns "silent" the first time the gap reaches the limit. */
+  check(now: number): "silent" | null {
+    if (this.silent || now - this.last < this.limitMs) return null;
+    this.silent = true;
+    return "silent";
+  }
+  since(): number { return this.last; }
+}
 
 export type Phase = "idle" | "baseline" | "monitoring";
 
@@ -35,6 +60,9 @@ export interface GatewayState {
   phase: Phase;
   running: boolean;
   online: boolean;
+  sensorConnected: boolean;      // demo control: the clip-on sensor is plugged in and sending
+  sensorSilent: boolean;         // no reading for SILENT_AFTER_READINGS intervals (M1-18)
+  silentSince: number | null;    // time of the last reading before the silence
   fault: FaultType;
   severity: number;
   progressive: boolean;
@@ -70,13 +98,15 @@ export class Gateway {
   private sinceResend = 0;
   private pendingReport: { startedAt: string; peak: number; windows: number[][] } | null = null;
   private recent: Float64Array[] = []; // last raw windows (radial axis): sent with an alert for diagnosis
+  private silence: SilenceWatch;
 
   state: GatewayState;
 
   constructor(private machineId: string, private rpm: number, private intervalMs = 1000) {
     const saved = loadBaseline(machineId);
+    this.silence = new SilenceWatch(SILENT_AFTER_READINGS * intervalMs, Date.now());
     this.state = {
-      phase: "idle", running: false, online: true, fault: "none", severity: 0, progressive: true,
+      phase: "idle", running: false, online: true, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
       windowCount: 0, baselineProgress: 0, baseline: saved, lastWave: null, spectrum: null,
       envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, contributors: [],
       history: [], queued: 0, synced: 0, duplicates: 0, log: [],
@@ -145,6 +175,7 @@ export class Gateway {
 
   start() {
     if (this.timer) return;
+    this.silence.restart(Date.now()); // time spent paused is not sensor silence
     this.timer = setInterval(() => void this.tick(), this.intervalMs);
     this.set({ running: true });
   }
@@ -162,6 +193,7 @@ export class Gateway {
 
   setSpeed(ms: number) {
     this.intervalMs = ms;
+    this.silence = new SilenceWatch(SILENT_AFTER_READINGS * ms, Date.now());
     if (this.timer) {
       this.pause();
       this.start();
@@ -171,6 +203,12 @@ export class Gateway {
   injectFault(fault: FaultType, progressive: boolean) {
     this.set({ fault, progressive, severity: fault === "none" ? 0 : progressive ? 0.05 : 0.7 });
     this.log("info", fault === "none" ? "Machine repaired — running healthy." : `Fault injected on the motor: ${fault.replace("_", " ")}.`);
+  }
+
+  /** Demo control: unplug the clip-on sensor (the phone keeps running but gets no readings) or plug it back. */
+  setSensorConnected(connected: boolean) {
+    this.set({ sensorConnected: connected });
+    this.log("info", connected ? "Sensor plugged back in." : "Sensor unplugged: the phone gets no readings.");
   }
 
   setOnline(online: boolean) {
@@ -208,6 +246,18 @@ export class Gateway {
 
   private async tick() {
     const s = this.state;
+    if (!s.sensorConnected) {
+      if (this.silence.check(Date.now()) === "silent") {
+        this.set({ sensorSilent: true, silentSince: this.silence.since() });
+        this.log("alert", `No readings from the sensor for ${SILENT_AFTER_READINGS} minutes. Check the sensor clip, cable and battery.`);
+        if (!s.online) this.log("alert", "No network: SMS sent to the owner about the silent sensor (simulated).");
+      }
+      return;
+    }
+    if (this.silence.seen(Date.now()) === "back") {
+      this.set({ sensorSilent: false, silentSince: null });
+      this.log("ok", "Sensor is sending readings again.");
+    }
     let severity = s.severity;
     if (s.fault !== "none" && s.progressive) severity = Math.min(1, severity + 0.015);
 

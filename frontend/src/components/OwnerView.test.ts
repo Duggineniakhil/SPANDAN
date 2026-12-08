@@ -49,3 +49,15 @@ describe("owner status (plain words for the owner screen)", () => {
     expect(ownerStatus(phone(), event({ status: "false_alarm" })).tone).toBe("ok");
   });
 });
+
+describe("owner status when the sensor goes silent", () => {
+  it("never says running normally without readings", () => {
+    const s = ownerStatus(phone({ sensorSilent: true }), null);
+    expect(s.tone).toBe("warn");
+    expect(s.title).toBe("The sensor has stopped sending");
+  });
+
+  it("still puts an open repair first", () => {
+    expect(ownerStatus(phone({ sensorSilent: true, alertActive: true }), event()).tone).toBe("bad");
+  });
+});

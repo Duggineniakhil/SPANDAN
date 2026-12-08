@@ -3,7 +3,7 @@
  * the charts and model details stay in the technical view. Same cloud data and decision rules as RepairPanel.
  */
 import { motion } from "framer-motion";
-import { BellOff, Bot, CalendarCheck, CircleAlert, Hourglass, PhoneCall, ShieldCheck, WifiOff, Wrench } from "lucide-react";
+import { BellOff, Bot, CalendarCheck, CircleAlert, Hourglass, PhoneCall, ShieldCheck, Unplug, WifiOff, Wrench } from "lucide-react";
 import { useState } from "react";
 import { HealthRing } from "./Charts";
 import { FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
@@ -12,10 +12,14 @@ import { BASELINE_WINDOWS, type GatewayState } from "../lib/gateway";
 
 type Tone = "ok" | "learning" | "warn" | "bad" | "done";
 
-interface Status { tone: Tone; title: string; detail: string }
+interface Status { tone: Tone; title: string; detail: string; label?: string }
 
 /** What the owner needs to hear first, from the phone's state and the cloud's open alert. */
 export function ownerStatus(state: GatewayState, event: EventDetail | null): Status {
+  // No readings: we can't say the machine is fine. An open repair still comes first (below).
+  const silent: Status = { tone: "warn", label: "No readings", title: "The sensor has stopped sending",
+    detail: "No readings for 5 minutes, so we can't check your machine. Check that the sensor is clipped on and its cable or battery is fine." };
+  if (state.sensorSilent && !(event && OPEN.includes(event.status))) return silent;
   if (state.phase === "baseline") {
     const n = Math.round(state.baselineProgress * BASELINE_WINDOWS);
     return { tone: "learning", title: "Getting to know your machine",
@@ -122,9 +126,12 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm }: {
         initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
         <HealthRing health={learning ? null : state.health} size={180} label={learning ? "learning…" : "health"} />
         <div className="owner-status-text">
-          <span className="kicker"><Icon size={14} /> {LABEL[status.tone]}</span>
+          <span className="kicker"><Icon size={14} /> {status.label ?? LABEL[status.tone]}</span>
           <h2>{status.title}</h2>
           <p>{status.detail}</p>
+          {state.sensorSilent && status.title !== "The sensor has stopped sending" && (
+            <p className="owner-offline"><Unplug size={15} /> The sensor has stopped sending readings. Check its clip, cable and battery.</p>
+          )}
           {!state.online && (
             <p className="owner-offline"><WifiOff size={15} /> No internet on the phone. Readings are saved and will be sent when it is back.</p>
           )}

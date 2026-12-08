@@ -3,7 +3,7 @@
  * the "not set up / can't load / loading" states. Pages render inside it once the sensor is ready.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, SlidersHorizontal } from "lucide-react";
+import { Bell, SlidersHorizontal, Unplug } from "lucide-react";
 import { useCallback, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import DemoDrawer, { demoSummary } from "./DemoDrawer";
@@ -63,6 +63,19 @@ export default function MachineFrame({ kicker, actions, banner = true, children 
       </header>
       <DemoDrawer open={demoOpen} gw={gw} state={state} onClose={closeDemo} />
 
+      {banner && (
+        <AnimatePresence>
+          {state.sensorSilent && (
+            <motion.div className="alert-banner silent-banner" initial={{ opacity: 0, y: -20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}>
+              <Unplug size={22} />
+              <div>
+                <strong>The sensor has stopped sending readings</strong> (last one at {new Date(state.silentSince ?? Date.now()).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}).{" "}
+                <span className="muted">Health and alerts are paused until it is back. Check the sensor clip, cable and battery.</span>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      )}
       {banner && (
         <AnimatePresence>
           {state.alertActive && (
