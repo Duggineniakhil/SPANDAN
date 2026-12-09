@@ -81,6 +81,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                 <CloudUpload size={16} />
                 <span><b>{state.synced}</b> uploaded</span>
                 <span><b>{state.queued}</b> waiting{!state.online && " (offline)"}</span>
+                <span title="Every reading is saved on this device before upload and kept for 30 days"><b>{state.stored}</b> on this device</span>
                 {state.duplicates > 0 && <span><b>{state.duplicates}</b> already stored</span>}
               </div>
             </section>

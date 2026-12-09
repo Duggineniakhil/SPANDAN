@@ -8,6 +8,7 @@ import { api, type BatchResult, type TelemetryRow } from "./api";
 import { AlertRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
 import { FS, generateWindow, type FaultType } from "./signal";
+import { RETENTION_DAYS, deviceStore, type ReadingStore } from "./store";
 
 export const BASELINE_WINDOWS = 30;
 const RESEND_EVERY = 5; // readings between fresh alert windows while an alert stays active
@@ -79,6 +80,7 @@ export interface GatewayState {
   contributors: { name: string; z: number }[];
   history: Point[];
   queued: number;
+  stored: number;                // readings kept on this device (last RETENTION_DAYS days)
   synced: number;
   duplicates: number;
   log: LogEntry[];
@@ -99,18 +101,42 @@ export class Gateway {
   private pendingReport: { startedAt: string; peak: number; windows: number[][] } | null = null;
   private recent: Float64Array[] = []; // last raw windows (radial axis): sent with an alert for diagnosis
   private silence: SilenceWatch;
+  private writes: Promise<void> = Promise.resolve(); // store writes, in order
+  /** Resolves once readings left unsent by an earlier session are back in the queue. */
+  readonly ready: Promise<void>;
 
   state: GatewayState;
 
-  constructor(private machineId: string, private rpm: number, private intervalMs = 1000) {
+  constructor(private machineId: string, private rpm: number, private intervalMs = 1000,
+              private store: ReadingStore = deviceStore()) {
     const saved = loadBaseline(machineId);
     this.silence = new SilenceWatch(SILENT_AFTER_READINGS * intervalMs, Date.now());
     this.state = {
       phase: "idle", running: false, online: true, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
       windowCount: 0, baselineProgress: 0, baseline: saved, lastWave: null, spectrum: null,
       envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, contributors: [],
-      history: [], queued: 0, synced: 0, duplicates: 0, log: [],
+      history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [],
     };
+    this.ready = this.restore();
+  }
+
+  /** Readings saved on this device but never uploaded (tab closed, reload, phone died while offline)
+   *  go back in the queue and are sent when online. Rows past the retention window are dropped. */
+  private async restore() {
+    try {
+      await this.store.prune();
+      const saved = await this.store.unsent(this.machineId);
+      const inQueue = new Set(this.queue.map((r) => r.row_id));
+      const back = saved.filter((r) => !inQueue.has(r.row_id));
+      this.queue = [...back, ...this.queue];
+      this.set({ queued: this.queue.length, stored: await this.store.count(this.machineId) });
+      if (back.length) {
+        this.log("info", `${back.length} readings saved on this device were not uploaded yet; sending them now.`);
+        void this.sync();
+      }
+    } catch (e) {
+      this.log("error", `Device storage unavailable: ${(e as Error).message}`);
+    }
   }
 
   /** Continue monitoring with the baseline saved on this device, if any. */
@@ -186,6 +212,9 @@ export class Gateway {
     this.set({ running: false });
   }
 
+  /** Resolves when every reading so far is saved on the device. */
+  flush(): Promise<void> { return this.writes; }
+
   dispose() {
     this.pause();
     this.listeners.clear();
@@ -213,7 +242,7 @@ export class Gateway {
 
   setOnline(online: boolean) {
     this.set({ online });
-    this.log("info", online ? "Network back — syncing queued readings." : "Network off — readings are stored on the device.");
+    this.log("info", online ? "Network back — syncing queued readings." : `Network off — readings are stored on the device (kept ${RETENTION_DAYS} days).`);
     if (online) void this.sync().then(() => this.reportAlert());
   }
 
@@ -330,7 +359,8 @@ export class Gateway {
 
   private queueRow(row: TelemetryRow) {
     this.queue.push(row);
-    this.set({ queued: this.queue.length });
+    this.set({ queued: this.queue.length, stored: this.state.stored + 1 });
+    this.writes = this.writes.then(() => this.store.add(this.machineId, row)).catch(() => undefined);
   }
 
   async sync(): Promise<BatchResult | null> {
@@ -339,7 +369,10 @@ export class Gateway {
     const batch = this.queue.slice(0, 500);
     try {
       const res = await api.uploadBatch(this.machineId, DEVICE_ID, batch);
-      this.queue = this.queue.slice(batch.length);
+      const sent = new Set(batch.map((r) => r.row_id));
+      this.queue = this.queue.filter((r) => !sent.has(r.row_id)); // by id: restored rows may have been added meanwhile
+      await this.writes; // the rows are on the device before they are marked sent
+      await this.store.markSent(batch.map((r) => r.row_id)).catch(() => undefined);
       this.set({
         queued: this.queue.length,
         synced: this.state.synced + res.accepted,
