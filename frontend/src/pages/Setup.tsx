@@ -46,7 +46,7 @@ export default function Setup() {
   return (
     <div className="page setup">
       <motion.div className="setup-intro" initial={{ opacity: 0, x: -30 }} animate={{ opacity: 1, x: 0 }}>
-        <span className="kicker">Café operator setup</span>
+        <span className="kicker">Mill owner setup</span>
         <h1>Pair a machine</h1>
         <p className="muted">
           Register the owner and the motor. SPANDAN then learns this machine's normal vibration before it starts

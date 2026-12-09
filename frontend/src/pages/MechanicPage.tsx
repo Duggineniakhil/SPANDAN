@@ -74,7 +74,7 @@ export default function MechanicPage() {
         <div className="mech-picker" role="tablist" aria-label="Mechanic">
           {mechanics.map((m) => (
             <button key={m.id} role="tab" aria-selected={m.id === pick} className={m.id === pick ? "active" : ""}
-              onClick={() => { setPick(m.id); setJobs(null); }}>
+              onClick={() => { if (m.id !== pick) { setPick(m.id); setJobs(null); } }}>
               <b>{m.name}</b>
               <span>{m.skills.slice(0, 3).join(" · ")}</span>
               {m.open_jobs > 0 && <em>{m.open_jobs} open</em>}
