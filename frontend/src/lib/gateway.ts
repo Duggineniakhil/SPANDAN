@@ -7,7 +7,8 @@
 import { api, type BatchResult, type TelemetryRow } from "./api";
 import { AlertRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
-import { FS, generateWindow, type FaultType } from "./signal";
+import { BleSensor } from "./ble";
+import { FS, generateWindow, type FaultType, type Window } from "./signal";
 import { RETENTION_DAYS, deviceStore, type ReadingStore } from "./store";
 
 export const BASELINE_WINDOWS = 30;
@@ -42,6 +43,10 @@ export class SilenceWatch {
 }
 
 export type Phase = "idle" | "baseline" | "monitoring";
+/** Where readings come from: the built-in simulator, or the real ESP32 node over Bluetooth (doc 03). */
+export type Source = "simulated" | "bluetooth";
+/** The real sensor sends one 10 s window a minute: silent after 5 minutes without one (doc 03 §4). */
+export const BLE_SILENT_AFTER_MS = 5 * 60_000;
 
 export interface Point {
   t: number;
@@ -62,6 +67,10 @@ export interface GatewayState {
   running: boolean;
   online: boolean;
   sensorConnected: boolean;      // demo control: the clip-on sensor is plugged in and sending
+  source: Source;
+  sensorName: string | null;     // the paired Bluetooth node, e.g. SPANDAN-1A2B
+  bleLinked: boolean;            // Bluetooth link up right now (it reconnects by itself)
+  droppedWindows: number;        // windows with a missing chunk or bad checksum, discarded
   sensorSilent: boolean;         // no reading for SILENT_AFTER_READINGS intervals (M1-18)
   silentSince: number | null;    // time of the last reading before the silence
   fault: FaultType;
@@ -101,6 +110,7 @@ export class Gateway {
   private pendingReport: { startedAt: string; peak: number; windows: number[][] } | null = null;
   private recent: Float64Array[] = []; // last raw windows (radial axis): sent with an alert for diagnosis
   private silence: SilenceWatch;
+  private ble: BleSensor | null = null;
   private writes: Promise<void> = Promise.resolve(); // store writes, in order
   /** Resolves once readings left unsent by an earlier session are back in the queue. */
   readonly ready: Promise<void>;
@@ -112,7 +122,7 @@ export class Gateway {
     const saved = loadBaseline(machineId);
     this.silence = new SilenceWatch(SILENT_AFTER_READINGS * intervalMs, Date.now());
     this.state = {
-      phase: "idle", running: false, online: true, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
+      phase: "idle", running: false, online: true, sensorConnected: true, source: "simulated", sensorName: null, bleLinked: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
       windowCount: 0, baselineProgress: 0, baseline: saved, lastWave: null, spectrum: null,
       envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, contributors: [],
       history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [],
@@ -215,14 +225,48 @@ export class Gateway {
   /** Resolves when every reading so far is saved on the device. */
   flush(): Promise<void> { return this.writes; }
 
+  /** Pair the real sensor (opens the browser's Bluetooth picker; call from a tap). Its vibration differs from
+   *  the simulator's, so the machine's normal is learned again from real readings. */
+  async connectBluetooth() {
+    const ble = await BleSensor.pair(this.rpm, {
+      onWindow: (w) => void this.ingest(w),
+      onDropped: (id, reason) => {
+        this.set({ droppedWindows: this.state.droppedWindows + 1 });
+        this.log("error", `Sensor window ${id} discarded (${reason}).`);
+      },
+      onConnection: (up) => {
+        if (up === this.state.bleLinked) return;
+        this.set({ bleLinked: up });
+        this.log(up ? "ok" : "error", up ? "Sensor connected over Bluetooth." : "Bluetooth link lost; reconnecting…");
+      },
+    });
+    this.ble?.disconnect();
+    this.ble = ble;
+    this.silence = new SilenceWatch(BLE_SILENT_AFTER_MS, Date.now());
+    this.set({ source: "bluetooth", sensorName: ble.name, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
+    this.log("info", `Paired ${ble.name}. Learning this machine's normal vibration from the real sensor.`);
+    await this.startBaseline();
+  }
+
+  /** Back to the simulated sensor (demo without hardware). */
+  async useSimulator() {
+    this.ble?.disconnect();
+    this.ble = null;
+    this.silence = new SilenceWatch(SILENT_AFTER_READINGS * this.intervalMs, Date.now());
+    this.set({ source: "simulated", sensorName: null, bleLinked: false, sensorSilent: false, silentSince: null });
+    this.log("info", "Using the simulated sensor.");
+    await this.startBaseline();
+  }
+
   dispose() {
+    this.ble?.disconnect();
     this.pause();
     this.listeners.clear();
   }
 
   setSpeed(ms: number) {
     this.intervalMs = ms;
-    this.silence = new SilenceWatch(SILENT_AFTER_READINGS * ms, Date.now());
+    if (this.state.source === "simulated") this.silence = new SilenceWatch(SILENT_AFTER_READINGS * ms, Date.now());
     if (this.timer) {
       this.pause();
       this.start();
@@ -275,28 +319,32 @@ export class Gateway {
 
   private async tick() {
     const s = this.state;
-    if (!s.sensorConnected) {
+    if (s.source === "bluetooth" || !s.sensorConnected) { // real sensor: readings arrive by themselves
       if (this.silence.check(Date.now()) === "silent") {
         this.set({ sensorSilent: true, silentSince: this.silence.since() });
-        this.log("alert", `No readings from the sensor for ${SILENT_AFTER_READINGS} minutes. Check the sensor clip, cable and battery.`);
+        this.log("alert", `No readings from the sensor for ${s.source === "bluetooth" ? BLE_SILENT_AFTER_MS / 60_000 : SILENT_AFTER_READINGS} minutes. Check the sensor clip, cable and power.`);
         if (!s.online) this.log("alert", "No network: SMS sent to the owner about the silent sensor (simulated).");
       }
       return;
     }
+    let severity = s.severity;
+    if (s.fault !== "none" && s.progressive) severity = Math.min(1, severity + 0.015);
+    await this.ingest(generateWindow(s.fault, severity, this.rpm), { severity });
+  }
+
+  /** One sensor window (simulated or from the real node) → features → score → alert → queue. */
+  async ingest(w: Window, extra: Partial<GatewayState> = {}) {
     if (this.silence.seen(Date.now()) === "back") {
       this.set({ sensorSilent: false, silentSince: null });
       this.log("ok", "Sensor is sending readings again.");
     }
-    let severity = s.severity;
-    if (s.fault !== "none" && s.progressive) severity = Math.min(1, severity + 0.015);
-
-    const w = generateWindow(s.fault, severity, this.rpm);
+    const s = this.state;
     this.recent = [...this.recent, w.y].slice(-3);
     const { features, spectrum, envSpectrum, rpmEstimate } = extractFeatures(w);
     const windowCount = s.windowCount + 1;
     const t = Date.now();
     const patch: Partial<GatewayState> = {
-      windowCount, severity, lastWave: w.y.subarray(0, 640), spectrum, envSpectrum, rpm: rpmEstimate,
+      ...extra, windowCount, lastWave: w.y.subarray(0, 640), spectrum, envSpectrum, rpm: rpmEstimate,
     };
 
     if (s.phase === "baseline") {

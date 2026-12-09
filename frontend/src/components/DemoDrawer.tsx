@@ -3,8 +3,9 @@
  * inject a fault. Kept in a side drawer so the monitor shows only what the owner would see.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { CloudUpload, Pause, Play, Plug, RotateCcw, Unplug, Wifi, WifiOff, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Bluetooth, BluetoothOff, CloudUpload, Cpu, Pause, Play, Plug, RotateCcw, Unplug, Wifi, WifiOff, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { bluetoothSupported } from "../lib/ble";
 import { createPortal } from "react-dom";
 import type { Gateway, GatewayState } from "../lib/gateway";
 import { FAULT_LABELS, type FaultType } from "../lib/signal";
@@ -21,7 +22,9 @@ export function demoSummary(s: GatewayState): string {
   const parts = [];
   if (!s.running) parts.push("paused");
   if (!s.online) parts.push("offline");
+  if (s.source === "bluetooth") parts.push(s.bleLinked ? `${s.sensorName} connected` : "sensor reconnecting");
   if (!s.sensorConnected) parts.push(s.sensorSilent ? "sensor silent" : "sensor unplugged");
+  else if (s.sensorSilent) parts.push("sensor silent");
   if (s.fault !== "none") parts.push(FAULT_LABELS[s.fault].toLowerCase());
   return parts.join(" · ");
 }
@@ -31,6 +34,21 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const learning = state.phase === "baseline";
+  const real = state.source === "bluetooth";
+  const [pairing, setPairing] = useState(false);
+  const [pairError, setPairError] = useState<string | null>(null);
+
+  async function pair() {
+    setPairing(true); setPairError(null);
+    try {
+      await gw.connectBluetooth();
+    } catch (e) {
+      const err = e as Error;
+      if (err.name !== "NotFoundError") setPairError(err.message); // NotFoundError = picker closed without choosing
+    } finally {
+      setPairing(false);
+    }
+  }
 
   useEffect(() => {
     if (!open) return;
@@ -52,13 +70,41 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
             <header className="demo-head">
               <div>
-                <span className="kicker">Simulated sensor</span>
+                <span className="kicker">{real ? "Real sensor · Bluetooth" : "Simulated sensor"}</span>
                 <h2 id="demo-title">Demo controls</h2>
               </div>
               <button ref={closeRef} className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close demo controls">
                 <X size={18} />
               </button>
             </header>
+
+            <section className="demo-section">
+              <h3>Sensor input</h3>
+              {real ? (
+                <>
+                  <p className="small">
+                    {state.bleLinked ? <><Bluetooth size={14} className="volt" /> <b>{state.sensorName}</b> connected over Bluetooth</>
+                      : <><BluetoothOff size={14} /> <b>{state.sensorName}</b> out of reach; reconnecting…</>}
+                    {state.droppedWindows > 0 && <span className="muted"> · {state.droppedWindows} incomplete windows discarded</span>}
+                  </p>
+                  <div className="demo-row">
+                    <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> Use simulator</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="muted small">Simulated sensor. Pair the clip-on ESP32 sensor to read the real motor.</p>
+                  <div className="demo-row">
+                    <button className="btn btn-ghost" disabled={pairing || !bluetoothSupported()} onClick={() => void pair()}
+                      title={bluetoothSupported() ? "Opens the Bluetooth picker: choose SPANDAN-…" : "Needs Chrome on Android or a laptop, over https or localhost"}>
+                      <Bluetooth size={16} /> {pairing ? "Pairing…" : "Pair Bluetooth sensor"}
+                    </button>
+                  </div>
+                  {!bluetoothSupported() && <p className="muted small">This browser has no Bluetooth (use Chrome on Android or a laptop).</p>}
+                </>
+              )}
+              {pairError && <p className="error small">{pairError}</p>}
+            </section>
 
             <section className="demo-section">
               <h3>Sensor</h3>
@@ -69,7 +115,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                 <button className={`btn ${state.online ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setOnline(!state.online)}>
                   {state.online ? <><Wifi size={16} /> Online</> : <><WifiOff size={16} /> Offline</>}
                 </button>
-                <button className={`btn ${state.sensorConnected ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setSensorConnected(!state.sensorConnected)}
+                <button className={`btn ${state.sensorConnected ? "btn-ghost" : "btn-warn"}`} disabled={real} onClick={() => gw.setSensorConnected(!state.sensorConnected)}
                   title="Unplug: the phone keeps running but gets no readings; after 5 minutes it warns the owner">
                   {state.sensorConnected ? <><Unplug size={16} /> Unplug sensor</> : <><Plug size={16} /> Plug in sensor</>}
                 </button>
@@ -88,10 +134,10 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
 
             <section className="demo-section">
               <h3>Inject a fault</h3>
-              <p className="muted small">Watch the monitor react: alert, diagnosis, then a repair plan for the owner.</p>
+              <p className="muted small">{real ? "Off while the real sensor is paired: faults come from the motor itself." : "Watch the monitor react: alert, diagnosis, then a repair plan for the owner."}</p>
               <div className="demo-faults">
                 {DEMO_FAULTS.map((f) => (
-                  <motion.button key={f.id} whileTap={{ scale: 0.97 }} disabled={learning}
+                  <motion.button key={f.id} whileTap={{ scale: 0.97 }} disabled={learning || real}
                     className={`fault-btn ${state.fault === f.id ? "active" : ""}`} onClick={() => gw.injectFault(f.id, state.progressive)}>
                     <span className="fault-emoji">{f.tag}</span>
                     <span className="demo-fault-text">
