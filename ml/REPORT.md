@@ -9,7 +9,7 @@ Each section says what was tested, how, the result, and the caveats.
 | Days left (M2-24, M2-25) | NASA IMS, 4 bearings run to failure | Repair-deadline end **safe in 93 %** of predictions; median error 1.7 days | `rul_eval_report.json` |
 | Phone detector on replays (M2-34) | Simulated runs to failure | **0 false alerts in 1,200 healthy readings**; alerts at 3–12 % fault severity | `backend/README.md` § Replay |
 | Phone anomaly detector v1 (M1) | NASA IMS, 12 bearings (4 failed) + simulator | Autoencoder: **false alarms 0.84 → 0.26 / week**, same warning time (1.1–27 days); auto-learning rejected (delayed one warning by 16 days) | `anomaly_eval_report.json` |
-| Coordinator agent (M2-38) | 20 scripted incidents, real LLMs | **18 / 20 passed, 0 unsafe**; every plan it made was right on all checks; the 2 misses gave up (no plan) on the hardest cases | `agent_eval_report.json` |
+| Coordinator agent (M2-38) | 20 scripted incidents, Lyzr agent (Groq/Gemini fallback) | **20 / 20 passed, 0 unsafe**; every plan right on all checks, and no plan made where none was possible (final run, 1 Dec 2026) | `agent_eval_report.json` |
 | Voice replies (M2-39) | 40 yes/no replies (kn + hi) in 9 Gnani TTS voices, + the same 40 with mill noise | **80 / 80 yes/no, 0 false approvals**; 4 / 4 "yes, but…" requests caught (synthetic voices; real recordings pending) | `voice_eval_synth_report.json` |
 
 ## 1. Fault diagnosis

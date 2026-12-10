@@ -24,7 +24,7 @@
 | Diagnosis | Accuracy, macro-F1, confusion matrix | CWRU (split by load), bench | **87.4 %, macro-F1 0.85** (leave one load out); rules alone 68 %. Bench: _TBD_ |
 | RUL | MAE (days), interval coverage | NASA IMS (leave-one-bearing-out) | **MAE 1.67 d**, coverage 46 %; deadline (low end) before failure in **93 %** |
 | Bench end-to-end | Lead time before failure threshold | Bench progressive wear | _TBD_ |
-| Agent | Pass rate, unauthorised actions | 20 scripted incidents | **18/20, 0 unauthorised**; safety tests 31/31 attacks → 0 actions |
+| Agent | Pass rate, unauthorised actions | 20 scripted incidents | **20/20, 0 unauthorised** (Lyzr, 1 Dec 2026); safety tests 31/31 attacks → 0 actions |
 | Voice | Yes/no accuracy, false approvals | 40 kn/hi replies (+40 noisy) | **80/80, 0 false approvals** on Gnani TTS voices; real recordings _TBD_ |
 
 ## 3. Demo script (5–7 minutes)
