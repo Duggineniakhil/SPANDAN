@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { HealthRing, healthColor } from "../components/Charts";
+import { useChartColors } from "../lib/theme";
 import MachineFrame from "../components/MachineFrame";
 import OwnerView from "../components/OwnerView";
 import RepairPanel from "../components/RepairPanel";
@@ -14,6 +15,7 @@ import { can3D } from "../three/support";
 const MotorTwin = lazy(() => import("../three/MotorTwin"));
 
 export default function MachinePage() {
+  const cc = useChartColors();
   const [params, setParams] = useSearchParams();
   // Owner view: plain words for the mill owner; technical view: for us and the judges. ?view=owner links to it.
   const ownerView = params.get("view") === "owner";
@@ -39,7 +41,7 @@ export default function MachinePage() {
           <div className="monitor-grid">
             <Tilt className={`card health-card ${use3D ? "" : "solo"}`} max={6} lift={10}>
               <HealthRing health={learning ? null : state.health} label={learning ? "learning…" : "machine health"} />
-              <div className="status-chip" style={{ borderColor: learning ? "#f2f2f2" : healthColor(state.health), color: learning ? "#f2f2f2" : healthColor(state.health) }}>
+              <div className="status-chip" style={{ borderColor: learning ? cc.mid : healthColor(state.health, cc), color: learning ? cc.mid : healthColor(state.health, cc) }}>
                 <span className="dot" style={{ background: "currentColor" }} /> {status}
               </div>
               {learning && (

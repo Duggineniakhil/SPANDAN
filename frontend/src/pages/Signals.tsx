@@ -4,6 +4,7 @@ import { AlertTriangle, CheckCircle2, CloudUpload, Info, XCircle } from "lucide-
 import { lazy, Suspense, useMemo } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { SpectrumChart, Waveform, type Marker } from "../components/Charts";
+import { useChartColors } from "../lib/theme";
 import MachineFrame from "../components/MachineFrame";
 import type { GatewayState, LogEntry } from "../lib/gateway";
 import { BPFO_RATIO } from "../lib/signal";
@@ -24,14 +25,15 @@ export default function Signals() {
 }
 
 function SignalsBody({ state }: { state: GatewayState }) {
+  const c = useChartColors();
   const markers = useMemo<Marker[]>(() => {
     const f1 = state.rpm / 60;
-    return [{ f: f1, label: "1×", color: "#f2f2f2" }, { f: 2 * f1, label: "2×", color: "#f2f2f2" }];
-  }, [state.rpm]);
+    return [{ f: f1, label: "1×", color: c.mid }, { f: 2 * f1, label: "2×", color: c.mid }];
+  }, [state.rpm, c]);
   const envMarkers = useMemo<Marker[]>(() => {
     const f1 = state.rpm / 60;
-    return [{ f: BPFO_RATIO * f1, label: "BPFO", color: "#ff4d3d" }, { f: 2 * BPFO_RATIO * f1, label: "2×BPFO", color: "#ff4d3d" }];
-  }, [state.rpm]);
+    return [{ f: BPFO_RATIO * f1, label: "BPFO", color: c.bad }, { f: 2 * BPFO_RATIO * f1, label: "2×BPFO", color: c.bad }];
+  }, [state.rpm, c]);
   const use3D = can3D();
   const learning = state.phase === "baseline";
   const chartData = state.history.map((p, i) => ({ i, score: Number(p.score?.toFixed(2)), threshold: p.threshold }));
@@ -48,16 +50,16 @@ function SignalsBody({ state }: { state: GatewayState }) {
               <AreaChart data={chartData} margin={{ top: 10, right: 10, bottom: 0, left: -10 }}>
                 <defs>
                   <linearGradient id="scoreFill" x1="0" x2="0" y1="0" y2="1">
-                    <stop offset="0" stopColor="#ccff00" stopOpacity={0.45} />
-                    <stop offset="1" stopColor="#ccff00" stopOpacity={0} />
+                    <stop offset="0" stopColor={c.accentFill} stopOpacity={0.45} />
+                    <stop offset="1" stopColor={c.accentFill} stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid stroke="#1a1a1a" vertical={false} />
+                <CartesianGrid stroke={c.grid} vertical={false} />
                 <XAxis dataKey="i" hide />
-                <YAxis scale="log" domain={[0.1, "auto"]} allowDataOverflow tick={{ fill: "#666", fontSize: 10, fontFamily: "JetBrains Mono, monospace" }} />
-                <Tooltip contentStyle={{ background: "#0a0a0a", border: "1px solid #2a2a2a", borderRadius: 2, fontFamily: "JetBrains Mono, monospace", fontSize: 12 }} labelFormatter={() => ""} />
-                {state.baseline && <ReferenceLine y={state.baseline.threshold} stroke="#ff4d3d" strokeDasharray="6 4" />}
-                <Area type="monotone" dataKey="score" stroke="#ccff00" fill="url(#scoreFill)" strokeWidth={2} isAnimationActive={false} />
+                <YAxis scale="log" domain={[0.1, "auto"]} allowDataOverflow tick={{ fill: c.axis, fontSize: 10, fontFamily: "JetBrains Mono, monospace" }} />
+                <Tooltip contentStyle={{ background: c.tooltipBg, border: `1px solid ${c.tooltipBorder}`, color: c.line, borderRadius: 2, fontFamily: "JetBrains Mono, monospace", fontSize: 12 }} labelFormatter={() => ""} />
+                {state.baseline && <ReferenceLine y={state.baseline.threshold} stroke={c.bad} strokeDasharray="6 4" />}
+                <Area type="monotone" dataKey="score" stroke={c.accent} fill="url(#scoreFill)" strokeWidth={2} isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
           )}
@@ -76,7 +78,7 @@ function SignalsBody({ state }: { state: GatewayState }) {
 
       <section className="card chart-card">
         <div className="card-head"><h2>Envelope spectrum</h2><span className="muted small">bearing impacts</span></div>
-        <div className="chart-box short"><SpectrumChart spectrum={state.envSpectrum} maxHz={500} markers={envMarkers} color="#e8e8e8" /></div>
+        <div className="chart-box short"><SpectrumChart spectrum={state.envSpectrum} maxHz={500} markers={envMarkers} color={c.line} /></div>
       </section>
 
       {use3D && (

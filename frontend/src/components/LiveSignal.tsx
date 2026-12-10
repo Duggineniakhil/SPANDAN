@@ -4,12 +4,14 @@ import { fitBaseline, healthIndex, score, type Baseline } from "../lib/detector"
 import { extractFeatures, type Spectrum } from "../lib/features";
 import { BPFO_RATIO, generateWindow, makeRng } from "../lib/signal";
 import { SpectrumChart, Waveform } from "./Charts";
+import { useChartColors } from "../lib/theme";
 
 const RPM = 2880;
 const CYCLE = 36; // readings per demo cycle: healthy → worn → repaired
 
 /** Landing-page demo: the real detection pipeline running on a simulated bearing that wears out. */
 export function LiveSignal() {
+  const cc = useChartColors();
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { margin: "-100px" });
   const baseline = useRef<Baseline | null>(null);
@@ -57,13 +59,13 @@ export function LiveSignal() {
       <div className="live-panels">
         <div className="live-panel">
           <span className="panel-label mono">VIBRATION · RADIAL · 150 ms</span>
-          <div className="panel-chart"><Waveform data={view?.wave ?? null} color="#e8e8e8" /></div>
+          <div className="panel-chart"><Waveform data={view?.wave ?? null} /></div>
         </div>
         <div className="live-panel">
           <span className="panel-label mono">ENVELOPE SPECTRUM · 0–500 Hz</span>
           <div className="panel-chart">
-            <SpectrumChart spectrum={view?.env ?? null} maxHz={500} color="#ccff00"
-              markers={[{ f: bpfo, label: "BPFO", color: "#ffffff" }, { f: 2 * bpfo, label: "2×", color: "#ffffff" }]} />
+            <SpectrumChart spectrum={view?.env ?? null} maxHz={500}
+              markers={[{ f: bpfo, label: "BPFO", color: cc.mid }, { f: 2 * bpfo, label: "2×", color: cc.mid }]} />
           </div>
         </div>
       </div>

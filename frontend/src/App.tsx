@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Activity, Download } from "lucide-react";
+import { Activity, Download, Moon, Sun } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
@@ -9,6 +9,7 @@ import MechanicPage from "./pages/MechanicPage";
 import Messages from "./pages/Messages";
 import Setup from "./pages/Setup";
 import Signals from "./pages/Signals";
+import { setTheme, useTheme } from "./lib/theme";
 import { useInstall } from "./pwa";
 
 export default function App() {
@@ -17,6 +18,7 @@ export default function App() {
   const reduce = useReducedMotion();
   const { canInstall, install } = useInstall();
   const [overHero, setOverHero] = useState(true);
+  const theme = useTheme();
 
   useEffect(() => {
     const onScroll = () => setOverHero(window.scrollY < window.innerHeight * 0.85);
@@ -38,6 +40,10 @@ export default function App() {
           <NavLink to="/messages">Messages</NavLink>
           <NavLink to="/fleet">Fleet</NavLink>
           <NavLink to="/mechanic">Mechanic</NavLink>
+          <button className="nav-theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}
+            aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"} title={theme === "light" ? "Dark mode" : "Light mode"}>
+            {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
+          </button>
           {canInstall && (
             <button className="nav-install" onClick={() => void install()} title="Install SPANDAN on this device">
               <Download size={14} /> Install app

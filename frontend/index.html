@@ -7,6 +7,15 @@
     <!-- installable app: manifest, icons and phone colours (src/pwa.ts registers the service worker) -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#050505" />
+    <script>
+      // Theme before first paint (same rule as src/lib/theme.ts): saved pick, else the device setting.
+      try {
+        var t = localStorage.getItem("spandan.theme");
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+        document.documentElement.dataset.theme = t;
+        if (t === "light") document.querySelector('meta[name="theme-color"]').setAttribute("content", "#f4f4ef");
+      } catch (e) {}
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="apple-mobile-web-app-capable" content="yes" />

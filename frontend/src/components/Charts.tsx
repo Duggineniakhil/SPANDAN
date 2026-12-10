@@ -1,10 +1,12 @@
 import { motion } from "framer-motion";
 import { useEffect, useRef } from "react";
 import type { Spectrum } from "../lib/features";
+import { CHART, useChartColors, type ChartColors } from "../lib/theme";
 
-export function healthColor(h: number | null): string {
-  if (h === null) return "#555555";
-  return h >= 70 ? "#ccff00" : h >= 40 ? "#f2f2f2" : "#ff4d3d";
+/** Health → colour for the active theme (pass useChartColors()). */
+export function healthColor(h: number | null, c: ChartColors = CHART.dark): string {
+  if (h === null) return c.none;
+  return h >= 70 ? c.accent : h >= 40 ? c.mid : c.bad;
 }
 
 /** A hex colour darkened toward black (k = 0 black, 1 unchanged). */
@@ -18,7 +20,8 @@ export function HealthRing({ health, size = 220, label }: { health: number | nul
   const r = 42;
   const c = 2 * Math.PI * r;
   const h = health ?? 0;
-  const color = healthColor(health);
+  const cc = useChartColors();
+  const color = healthColor(health, cc);
   // Extruded in CSS 3D: the arc is stacked LAYERS deep (back layers darker), the stack tilts back and sways.
   const LAYERS = 7;
   return (
@@ -29,7 +32,7 @@ export function HealthRing({ health, size = 220, label }: { health: number | nul
           return (
             <svg key={i} viewBox="0 0 100 100" width={size} height={size} className="ring3d-layer"
               style={{ transform: `translateZ(${(i - LAYERS + 1) * 2.2}px)`, opacity: front ? 1 : 0.18 + (0.5 * i) / LAYERS }}>
-              <circle cx="50" cy="50" r={r} fill="none" stroke={front ? "#1a1a1a" : "#0d0d0d"} strokeWidth="6" />
+              <circle cx="50" cy="50" r={r} fill="none" stroke={front ? cc.ringTrack : cc.ringTrack2} strokeWidth="6" />
               <motion.circle
                 cx="50" cy="50" r={r} fill="none" stroke={color} strokeLinecap="butt"
                 strokeDasharray={c} transform="rotate(-90 50 50)" strokeWidth={6}
@@ -70,9 +73,11 @@ function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) =
   return ref;
 }
 
-export function Waveform({ data, color = "#e8e8e8" }: { data: Float64Array | null; color?: string }) {
+export function Waveform({ data, color }: { data: Float64Array | null; color?: string }) {
+  const c = useChartColors();
+  const stroke = color ?? c.line;
   const ref = useCanvas((ctx, w, h) => {
-    ctx.strokeStyle = "#222";
+    ctx.strokeStyle = c.grid;
     ctx.beginPath();
     ctx.moveTo(0, h / 2);
     ctx.lineTo(w, h / 2);
@@ -80,7 +85,7 @@ export function Waveform({ data, color = "#e8e8e8" }: { data: Float64Array | nul
     if (!data) return;
     let max = 0.2;
     for (const v of data) max = Math.max(max, Math.abs(v));
-    ctx.strokeStyle = color;
+    ctx.strokeStyle = stroke;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     for (let i = 0; i < data.length; i++) {
@@ -90,7 +95,7 @@ export function Waveform({ data, color = "#e8e8e8" }: { data: Float64Array | nul
       else ctx.lineTo(x, y);
     }
     ctx.stroke();
-  }, [data]);
+  }, [data, stroke, c]);
   return <canvas ref={ref} className="chart-canvas" aria-label="Vibration waveform" />;
 }
 
@@ -100,10 +105,12 @@ export interface Marker {
   color: string;
 }
 
-export function SpectrumChart({ spectrum, maxHz = 1600, markers = [], color = "#ccff00" }: { spectrum: Spectrum | null; maxHz?: number; markers?: Marker[]; color?: string }) {
+export function SpectrumChart({ spectrum, maxHz = 1600, markers = [], color: colorProp }: { spectrum: Spectrum | null; maxHz?: number; markers?: Marker[]; color?: string }) {
+  const c = useChartColors();
+  const color = colorProp ?? c.accent;
   const ref = useCanvas((ctx, w, h) => {
     const pad = 16;
-    ctx.fillStyle = "#666";
+    ctx.fillStyle = c.axis;
     ctx.font = "10px JetBrains Mono, monospace";
     for (let f = 0; f <= maxHz; f += maxHz <= 600 ? 100 : 400) {
       const x = (f / maxHz) * w;
@@ -151,7 +158,7 @@ export function SpectrumChart({ spectrum, maxHz = 1600, markers = [], color = "#
       ctx.font = "10px JetBrains Mono, monospace";
       ctx.fillText(m.label, Math.min(x + 3, w - 40), 10 + (i % 2) * 12);
     });
-  }, [spectrum, maxHz, markers]);
+  }, [spectrum, maxHz, markers, color, c]);
   return <canvas ref={ref} className="chart-canvas" aria-label="Vibration spectrum" />;
 }
 

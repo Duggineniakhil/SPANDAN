@@ -8,6 +8,7 @@ import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useSta
 import { useSearchParams } from "react-router-dom";
 import { CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { healthColor } from "../components/Charts";
+import { useChartColors } from "../lib/theme";
 import { Tilt } from "../components/Tilt";
 import { can3D } from "../three/support";
 import {
@@ -156,6 +157,7 @@ function Kpis({ s }: { s: Stats }) {
 }
 
 function Fleet({ fleet, selected, onSelect }: { fleet: FleetMachine[]; selected: string | null; onSelect: (id: string) => void }) {
+  const c = useChartColors();
   return (
     <section className="card fleet">
       <div className="card-head"><h2>Machines</h2><span className="muted small">{fleet.length}</span></div>
@@ -163,7 +165,7 @@ function Fleet({ fleet, selected, onSelect }: { fleet: FleetMachine[]; selected:
         {fleet.map((m) => (
           <li key={m.machine_id}>
             <button className={`fleet-row ${m.machine_id === selected ? "active" : ""}`} onClick={() => onSelect(m.machine_id)}>
-              <span className="fleet-health" style={{ color: healthColor(m.health_index) }}>
+              <span className="fleet-health" style={{ color: healthColor(m.health_index, c) }}>
                 {m.health_index != null ? Math.round(m.health_index) : "—"}
               </span>
               <span className="fleet-name">
@@ -183,6 +185,7 @@ function Fleet({ fleet, selected, onSelect }: { fleet: FleetMachine[]; selected:
 }
 
 function MachineView({ machineId, tick, info }: { machineId: string; tick: number; info?: FleetMachine }) {
+  const c = useChartColors();
   const [points, setPoints] = useState<TelemetryPoint[]>([]);
   const [events, setEvents] = useState<AnomalyEvent[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -241,18 +244,18 @@ function MachineView({ machineId, tick, info }: { machineId: string; tick: numbe
           {chart.length === 0 ? <div className="empty">No readings in the last 24 h.</div> : (
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={chart} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
-                <CartesianGrid stroke="#1c1c1c" vertical={false} />
+                <CartesianGrid stroke={c.grid} vertical={false} />
                 <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} scale="time"
                   tickFormatter={(v) => new Date(v).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}
-                  tick={{ fill: "#666", fontSize: 10, fontFamily: "JetBrains Mono, monospace" }} />
-                <YAxis yAxisId="h" domain={[0, 100]} tick={{ fill: "#666", fontSize: 10 }} />
-                <YAxis yAxisId="s" orientation="right" scale="log" domain={[0.1, "auto"]} allowDataOverflow tick={{ fill: "#666", fontSize: 10 }} />
-                <Tooltip contentStyle={{ background: "#000", border: "1px solid #2a2a2a" }}
+                  tick={{ fill: c.axis, fontSize: 10, fontFamily: "JetBrains Mono, monospace" }} />
+                <YAxis yAxisId="h" domain={[0, 100]} tick={{ fill: c.axis, fontSize: 10 }} />
+                <YAxis yAxisId="s" orientation="right" scale="log" domain={[0.1, "auto"]} allowDataOverflow tick={{ fill: c.axis, fontSize: 10 }} />
+                <Tooltip contentStyle={{ background: c.tooltipBg, border: `1px solid ${c.tooltipBorder}`, color: c.line }}
                   labelFormatter={(v) => new Date(Number(v)).toLocaleString("en-IN", { hour12: false })}
                   formatter={(v, n) => [typeof v === "number" ? v.toFixed(n === "health" ? 0 : 2) : "—", String(n)]} />
-                <Line yAxisId="h" dataKey="health" stroke="#ccff00" dot={false} strokeWidth={1.5} isAnimationActive={false} connectNulls />
-                <Line yAxisId="s" dataKey="score" stroke="#e8e8e8" dot={false} strokeWidth={1} isAnimationActive={false} connectNulls />
-                {info?.anomaly_threshold && <ReferenceLine yAxisId="s" y={info.anomaly_threshold} stroke="#ff4d3d" strokeDasharray="6 4" />}
+                <Line yAxisId="h" dataKey="health" stroke={c.accent} dot={false} strokeWidth={1.5} isAnimationActive={false} connectNulls />
+                <Line yAxisId="s" dataKey="score" stroke={c.line} dot={false} strokeWidth={1} isAnimationActive={false} connectNulls />
+                {info?.anomaly_threshold && <ReferenceLine yAxisId="s" y={info.anomaly_threshold} stroke={c.bad} strokeDasharray="6 4" />}
               </ComposedChart>
             </ResponsiveContainer>
           )}
