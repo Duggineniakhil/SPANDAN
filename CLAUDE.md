@@ -12,6 +12,7 @@ one LLM agent drafts a repair plan → owner approves by voice (Kannada/Hindi). 
 - `backend/` FastAPI + SQLAlchemy 2 + Alembic + Postgres. `app/{api,analytics,agent,approval,voice,sim}`.
 - `frontend/` React 19 + Vite + TS; stands in for the phone gateway.
 - `ml/` training/eval code; models trained on Kaggle; artifacts in `ml/results`.
+- `firmware/` ESP32 + ADXL345 sensor node (PlatformIO); `include/frame.h` is the BLE framing shared with a host test.
 - `docs/` specs 01–11 (PRD, architecture, API, agent workflow, roadmap).
 - Owner languages: `backend/app/locales/<code>.json` (en + 10 Indian), one file per language: messages,
   fault names, voice phrases, yes/no words. `en.json` is the reference; `tests/test_locales.py` checks the rest.

@@ -145,4 +145,5 @@ Until the other side is ready, each member mocks the other: M1 uses a mock serve
 - M2 has more work, so move **M2-24/M2-25 (RUL)** or **M2-35 (dashboard)** to M1 once M1's anomaly model is done.
 
 ## Deferred (hardware, add later)
-ESP32 firmware, BLE sensor link on the phone (a new `WindowSource`), and recordings from a real motor. Because the replay input already uses the C4 format and the `WindowSource` interface, none of the tasks above change when the hardware is added.
+ESP32 firmware, BLE sensor link on the phone (a new `WindowSource`), and recordings from a real motor.
+**Status (Dec 2026):** the firmware (`firmware/`) and the phone's BLE link (`frontend/src/lib/ble.ts`) are written and agree on the format (host test + fixture); both still need testing on the real board. Recordings still need the hardware. Because the replay input already uses the C4 format and the `WindowSource` interface, none of the tasks above change when the hardware is added.
