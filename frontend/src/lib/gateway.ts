@@ -8,6 +8,7 @@ import { api, type BatchResult, type TelemetryRow } from "./api";
 import { AlertRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
 import { BleSensor } from "./ble";
+import { MicSensor } from "./mic";
 import { FS, generateWindow, type FaultType, type Window } from "./signal";
 import { RETENTION_DAYS, deviceStore, type ReadingStore } from "./store";
 
@@ -44,9 +45,11 @@ export class SilenceWatch {
 
 export type Phase = "idle" | "baseline" | "monitoring";
 /** Where readings come from: the built-in simulator, or the real ESP32 node over Bluetooth (doc 03). */
-export type Source = "simulated" | "bluetooth";
+export type Source = "simulated" | "bluetooth" | "microphone";
 /** The real sensor sends one 10 s window a minute: silent after 5 minutes without one (doc 03 §4). */
 export const BLE_SILENT_AFTER_MS = 5 * 60_000;
+/** The microphone sends a window every 2 s; 10 s without one means it stopped (permission, another app). */
+export const MIC_SILENT_AFTER_MS = 10_000;
 
 export interface Point {
   t: number;
@@ -111,6 +114,7 @@ export class Gateway {
   private recent: Float64Array[] = []; // last raw windows (radial axis): sent with an alert for diagnosis
   private silence: SilenceWatch;
   private ble: BleSensor | null = null;
+  private mic: MicSensor | null = null;
   /** The device's real network (browser online/offline events) and the demo switch that can force offline. */
   private netUp = typeof navigator === "undefined" || navigator.onLine !== false;
   private forcedOffline = false;
@@ -248,7 +252,7 @@ export class Gateway {
         this.log(up ? "ok" : "error", up ? "Sensor connected over Bluetooth." : "Bluetooth link lost; reconnecting…");
       },
     });
-    this.ble?.disconnect();
+    this.stopInputs();
     this.ble = ble;
     this.silence = new SilenceWatch(BLE_SILENT_AFTER_MS, Date.now());
     this.set({ source: "bluetooth", sensorName: ble.name, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
@@ -256,10 +260,33 @@ export class Gateway {
     await this.startBaseline();
   }
 
-  /** Back to the simulated sensor (demo without hardware). */
-  async useSimulator() {
+  /** Listen with this phone's microphone, lying on or next to the motor (asks permission; call from a tap).
+   *  Only features leave the phone: raw windows are never uploaded in this mode, so the cloud can raise and
+   *  plan on alerts but may not name the fault without the vibration sensor's raw data. */
+  async connectMicrophone() {
+    const mic = await MicSensor.open(this.rpm, {
+      onWindow: (w) => void this.ingest(w),
+      onEnded: () => this.log("error", "The microphone stopped (permission or another app took it)."),
+    });
+    this.stopInputs();
+    this.mic = mic;
+    this.recent = [];
+    this.silence = new SilenceWatch(MIC_SILENT_AFTER_MS, Date.now());
+    this.set({ source: "microphone", sensorName: "Phone microphone", sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
+    this.log("info", "Listening with the phone's microphone. Learning this machine's normal sound; no audio leaves the phone.");
+    await this.startBaseline();
+  }
+
+  private stopInputs() {
     this.ble?.disconnect();
     this.ble = null;
+    this.mic?.stop();
+    this.mic = null;
+  }
+
+  /** Back to the simulated sensor (demo without hardware). */
+  async useSimulator() {
+    this.stopInputs();
     this.silence = new SilenceWatch(SILENT_AFTER_READINGS * this.intervalMs, Date.now());
     this.set({ source: "simulated", sensorName: null, bleLinked: false, sensorSilent: false, silentSince: null });
     this.log("info", "Using the simulated sensor.");
@@ -271,7 +298,7 @@ export class Gateway {
       window.removeEventListener("online", this.onNetwork);
       window.removeEventListener("offline", this.onNetwork);
     }
-    this.ble?.disconnect();
+    this.stopInputs();
     this.pause();
     this.listeners.clear();
   }
@@ -340,10 +367,11 @@ export class Gateway {
 
   private async tick() {
     const s = this.state;
-    if (s.source === "bluetooth" || !s.sensorConnected) { // real sensor: readings arrive by themselves
+    if (s.source !== "simulated" || !s.sensorConnected) { // real sensor or microphone: readings arrive by themselves
       if (this.silence.check(Date.now()) === "silent") {
         this.set({ sensorSilent: true, silentSince: this.silence.since() });
-        this.log("alert", `No readings from the sensor for ${s.source === "bluetooth" ? BLE_SILENT_AFTER_MS / 60_000 : SILENT_AFTER_READINGS} minutes. Check the sensor clip, cable and power.`);
+        this.log("alert", s.source === "microphone" ? "No sound windows from the microphone. Check the microphone permission."
+          : `No readings from the sensor for ${s.source === "bluetooth" ? BLE_SILENT_AFTER_MS / 60_000 : SILENT_AFTER_READINGS} minutes. Check the sensor clip, cable and power.`);
         if (!s.online) this.log("alert", "No network: SMS sent to the owner about the silent sensor (simulated).");
       }
       return;
@@ -360,7 +388,8 @@ export class Gateway {
       this.log("ok", "Sensor is sending readings again.");
     }
     const s = this.state;
-    this.recent = [...this.recent, w.y].slice(-3);
+    const audio = s.source === "microphone"; // sound never leaves the phone: no raw windows kept for upload
+    if (!audio) this.recent = [...this.recent, w.y].slice(-3);
     const { features, spectrum, envSpectrum, rpmEstimate } = extractFeatures(w);
     const windowCount = s.windowCount + 1;
     const t = Date.now();
@@ -381,8 +410,8 @@ export class Gateway {
         this.log("ok", `Baseline learned. Alert threshold ${baseline.threshold.toFixed(2)}.`);
         try {
           await api.completeBaseline(this.machineId, baseline.threshold, MODEL_VERSION);
-          // A few raw healthy windows: the cloud's reference for imbalance and diagnosis.
-          await api.uploadWindows(this.machineId, "baseline", FS, this.rpm, this.recent.map(toList));
+          // A few raw healthy windows: the cloud's reference for imbalance and diagnosis (never audio).
+          if (!audio) await api.uploadWindows(this.machineId, "baseline", FS, this.rpm, this.recent.map(toList));
         } catch (e) {
           this.log("error", `Baseline not saved on server: ${(e as Error).message}`);
         }
@@ -408,11 +437,11 @@ export class Gateway {
         this.log("alert", `Unusual vibration for 3 readings in a row (score ${sc.toFixed(1)}). Biggest changes: ${why}.`);
         if (!s.online) this.log("alert", "No network: SMS alert sent to the owner (simulated).");
         this.sinceResend = 0;
-        this.pendingReport = { startedAt: new Date(t).toISOString(), peak: sc, windows: this.recent.map(toList) };
+        this.pendingReport = { startedAt: new Date(t).toISOString(), peak: sc, windows: audio ? [] : this.recent.map(toList) };
         void this.reportAlert();
       } else if (change === "cleared") {
         this.log("ok", "Vibration back to normal.");
-      } else if (this.alertRule.active && s.online && ++this.sinceResend >= RESEND_EVERY) {
+      } else if (!audio && this.alertRule.active && s.online && ++this.sinceResend >= RESEND_EVERY) {
         // Alert still active: fresh raw windows, so the cloud can name a fault that was unclear at first.
         this.sinceResend = 0;
         void this.sync()

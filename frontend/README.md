@@ -32,6 +32,17 @@ The simulated sensor runs in `MachineProvider` (`src/lib/machine.tsx`), above th
 uploading while you move between pages. **Demo controls** (on Machine, Signals and Messages) open a side drawer:
 pause, offline, re-learn, inject a fault. Old addresses `/monitor` and `/dashboard` redirect.
 
+### Sensor inputs (Demo controls → Sensor input)
+
+| Input | Code | Notes |
+|-------|------|-------|
+| Simulated sensor | `src/lib/signal.ts` | Default; fault injection works only here |
+| ESP32 over Bluetooth | `src/lib/ble.ts` | Chrome on Android or a laptop, https or localhost; firmware in `firmware/` |
+| Phone microphone | `src/lib/mic.ts` | Lay the phone on the motor. Raw audio (no echo cancelling, noise suppression or gain control) is resampled to 3,200 Hz windows every 2 s; **only features leave the phone**, so the cloud can raise and plan on an alert but has no raw data to name the fault |
+
+Switching input re-learns the machine's normal from the new input. Readings are kept on the device for 30 days
+(`src/lib/store.ts`) and the online state follows the phone's real network.
+
 ## Install it like an app
 
 The web app is installable (manifest, icons, service worker in `public/`; `src/pwa.ts`). In Chrome or Edge an
