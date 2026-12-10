@@ -111,6 +111,10 @@ export class Gateway {
   private recent: Float64Array[] = []; // last raw windows (radial axis): sent with an alert for diagnosis
   private silence: SilenceWatch;
   private ble: BleSensor | null = null;
+  /** The device's real network (browser online/offline events) and the demo switch that can force offline. */
+  private netUp = typeof navigator === "undefined" || navigator.onLine !== false;
+  private forcedOffline = false;
+  private onNetwork = () => { this.netUp = navigator.onLine; this.applyOnline(); };
   private writes: Promise<void> = Promise.resolve(); // store writes, in order
   /** Resolves once readings left unsent by an earlier session are back in the queue. */
   readonly ready: Promise<void>;
@@ -122,12 +126,16 @@ export class Gateway {
     const saved = loadBaseline(machineId);
     this.silence = new SilenceWatch(SILENT_AFTER_READINGS * intervalMs, Date.now());
     this.state = {
-      phase: "idle", running: false, online: true, sensorConnected: true, source: "simulated", sensorName: null, bleLinked: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
+      phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "simulated", sensorName: null, bleLinked: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
       windowCount: 0, baselineProgress: 0, baseline: saved, lastWave: null, spectrum: null,
       envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, contributors: [],
       history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [],
     };
     this.ready = this.restore();
+    if (typeof window !== "undefined") {
+      window.addEventListener("online", this.onNetwork);
+      window.addEventListener("offline", this.onNetwork);
+    }
   }
 
   /** Readings saved on this device but never uploaded (tab closed, reload, phone died while offline)
@@ -259,6 +267,10 @@ export class Gateway {
   }
 
   dispose() {
+    if (typeof window !== "undefined") {
+      window.removeEventListener("online", this.onNetwork);
+      window.removeEventListener("offline", this.onNetwork);
+    }
     this.ble?.disconnect();
     this.pause();
     this.listeners.clear();
@@ -284,7 +296,16 @@ export class Gateway {
     this.log("info", connected ? "Sensor plugged back in." : "Sensor unplugged: the phone gets no readings.");
   }
 
+  /** Demo switch: force offline, or stop forcing it (then the real network decides). */
   setOnline(online: boolean) {
+    this.forcedOffline = !online;
+    if (online && !this.netUp) this.log("info", "This device has no network right now; readings stay stored until it does.");
+    this.applyOnline();
+  }
+
+  private applyOnline() {
+    const online = this.netUp && !this.forcedOffline;
+    if (online === this.state.online) return;
     this.set({ online });
     this.log("info", online ? "Network back — syncing queued readings." : `Network off — readings are stored on the device (kept ${RETENTION_DAYS} days).`);
     if (online) void this.sync().then(() => this.reportAlert());
