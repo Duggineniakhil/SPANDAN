@@ -27,7 +27,7 @@ def _cwru_rows(rec: cwru.Recording, window_s: float, hop_s: float, max_windows: 
 
 
 SUFFIX = {VERSION: "", V2: "_v2", LONG: "_w5", V3: "_v3", V3_RF: "_v3rf", ENS3: "_ens3", V4P: "_v4p", ENS4P: "_ens4p"}
-CANDIDATES = (V3_RF, ENS3, V4P, ENS4P)  # compared with SERVED; v2 and 5 s windows were settled (REPORT §1)
+CANDIDATES = (V3, V3_RF)  # compared with SERVED; v2, 5 s windows and physics-only were settled (REPORT §1)
 SPLITS = ("leave_one_load_out", "grouped_5fold_by_recording", "leave_one_fault_size_out", "rules_only")  # v1 plots keep their old names
 
 

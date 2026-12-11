@@ -39,6 +39,7 @@
   "leave_one_load_out": {
     "n": 595,
     "missed_fault_rate": 0.0,
+    "false_alarm_rate": 0.0,
     "accuracy": 0.8739,
     "macro_f1": 0.8462,
     "confusion": {
@@ -80,6 +81,7 @@
     "per_alert": {
       "n": 127,
       "missed_fault_rate": 0.0,
+      "false_alarm_rate": 0.0,
       "accuracy": 0.9055,
       "macro_f1": 0.8921,
       "confusion": {
@@ -122,6 +124,7 @@
   "grouped_5fold_by_recording": {
     "n": 595,
     "missed_fault_rate": 0.0065,
+    "false_alarm_rate": 0.0,
     "accuracy": 0.8487,
     "macro_f1": 0.8209,
     "confusion": {
@@ -163,6 +166,7 @@
     "per_alert": {
       "n": 127,
       "missed_fault_rate": 0.0,
+      "false_alarm_rate": 0.0,
       "accuracy": 0.874,
       "macro_f1": 0.8547,
       "confusion": {
@@ -205,6 +209,7 @@
   "leave_one_fault_size_out": {
     "n": 595,
     "missed_fault_rate": 0.0196,
+    "false_alarm_rate": 0.0,
     "accuracy": 0.716,
     "macro_f1": 0.6901,
     "confusion": {
@@ -246,6 +251,7 @@
     "per_alert": {
       "n": 127,
       "missed_fault_rate": 0.0098,
+      "false_alarm_rate": 0.0,
       "accuracy": 0.7008,
       "macro_f1": 0.6938,
       "confusion": {
@@ -288,6 +294,7 @@
   "rules_only": {
     "n": 595,
     "missed_fault_rate": 0.3813,
+    "false_alarm_rate": 0.0,
     "accuracy": 0.6807,
     "macro_f1": 0.5864,
     "confusion": {
@@ -334,5 +341,5 @@
     "bearing_outer": 27,
     "bearing_ball": 12
   },
-  "runtime_s": 46.7
+  "runtime_s": 46.6
 }

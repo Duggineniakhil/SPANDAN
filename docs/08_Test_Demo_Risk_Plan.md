@@ -21,7 +21,7 @@
 |-------|--------|---------|-------|
 | Anomaly (AE) | AUC / false alarms per week | MIMII (held-out IDs), bench | _TBD_ (Member 1, M1-13). Interim, the web/replay z-score detector: 0 false alerts in 1,200 healthy readings; alerts at 3–12 % fault severity (simulated) |
 | Anomaly (IF baseline) | AUC | same | _TBD_ |
-| Diagnosis | Accuracy, macro-F1, confusion matrix | CWRU (split by load), bench | v3: **94.5 % per alert, 93.6 % per window**, macro-F1 0.94 / 0.93, 0 faults called normal (leave one load out); 81.9 % per alert on bearings never seen in training; rules alone 68 %. Bench: _TBD_ |
+| Diagnosis | Accuracy, macro-F1, confusion matrix | CWRU (split by load), bench | ens-v3: **94.5 % per alert, 94.1 % per window**, macro-F1 0.94 / 0.93, 0 faults called normal, 0 false alarms per alert (leave one load out); 83.5 % on bearings never seen in training; rules alone 68 %. Bench: _TBD_ |
 | RUL | MAE (days), interval coverage | NASA IMS (leave-one-bearing-out) | **MAE 1.67 d**, coverage 46 %; deadline (low end) before failure in **93 %** |
 | Bench end-to-end | Lead time before failure threshold | Bench progressive wear | _TBD_ |
 | Agent | Pass rate, unauthorised actions | 20 scripted incidents | **20/20, 0 unauthorised** (Lyzr, 1 Dec 2026); safety tests 31/31 attacks → 0 actions |

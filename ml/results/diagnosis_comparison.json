@@ -1,90 +1,94 @@
 {
-  "served": "diagnosis-hgb-v1",
+  "served": "diagnosis-hgb-v3",
   "candidates": [
     {
-      "old": "diagnosis-hgb-v1",
-      "new": "diagnosis-hgb-v2",
+      "old": "diagnosis-hgb-v3",
+      "new": "diagnosis-rf-v3",
       "delta": {
         "leave_one_load_out": {
-          "accuracy": 0.0185,
-          "macro_f1": 0.028,
-          "missed_fault_rate": 0.0065,
-          "per_alert_accuracy": 0.0
-        },
-        "grouped_5fold_by_recording": {
-          "accuracy": -0.0184,
-          "macro_f1": -0.0147
-        },
-        "leave_one_fault_size_out": {
-          "accuracy": 0.0672,
-          "macro_f1": 0.0693
-        }
-      },
-      "use": "diagnosis-hgb-v1"
-    },
-    {
-      "old": "diagnosis-hgb-v1",
-      "new": "diagnosis-hgb-v3",
-      "delta": {
-        "leave_one_load_out": {
-          "accuracy": 0.0622,
-          "macro_f1": 0.0802,
+          "accuracy": -0.0151,
+          "macro_f1": -0.0138,
           "missed_fault_rate": 0.0,
-          "per_alert_accuracy": 0.0394
+          "false_alarm_rate": 0.0221,
+          "per_alert_accuracy": 0.0079
         },
         "grouped_5fold_by_recording": {
-          "accuracy": 0.0589,
-          "macro_f1": 0.0734
+          "accuracy": -0.0236,
+          "macro_f1": -0.0169
         },
         "leave_one_fault_size_out": {
-          "accuracy": 0.1008,
-          "macro_f1": 0.1124
+          "accuracy": 0.0185,
+          "macro_f1": 0.0237
         }
       },
       "use": "diagnosis-hgb-v3"
     },
     {
-      "old": "diagnosis-hgb-v1",
-      "new": "diagnosis-rf-v3",
+      "old": "diagnosis-hgb-v3",
+      "new": "diagnosis-ens-v3",
       "delta": {
         "leave_one_load_out": {
-          "accuracy": 0.0471,
-          "macro_f1": 0.0664,
+          "accuracy": 0.0051,
+          "macro_f1": 0.0061,
           "missed_fault_rate": 0.0,
-          "per_alert_accuracy": 0.0473
+          "false_alarm_rate": 0.0,
+          "per_alert_accuracy": 0.0
         },
         "grouped_5fold_by_recording": {
-          "accuracy": 0.0353,
-          "macro_f1": 0.0565
+          "accuracy": -0.0068,
+          "macro_f1": -0.0023
         },
         "leave_one_fault_size_out": {
-          "accuracy": 0.1193,
-          "macro_f1": 0.1361
+          "accuracy": 0.0185,
+          "macro_f1": 0.0232
         }
       },
-      "use": "diagnosis-rf-v3"
+      "use": "diagnosis-ens-v3"
     },
     {
-      "old": "diagnosis-hgb-v1",
-      "new": "diagnosis-hgb-v1-w5",
+      "old": "diagnosis-hgb-v3",
+      "new": "diagnosis-hgb-v4p",
       "delta": {
         "leave_one_load_out": {
-          "accuracy": 0.0075,
-          "macro_f1": 0.0056,
-          "missed_fault_rate": 0.0098,
-          "per_alert_accuracy": -0.0345
+          "accuracy": -0.0554,
+          "macro_f1": -0.0512,
+          "missed_fault_rate": 0.0087,
+          "false_alarm_rate": 0.0588,
+          "per_alert_accuracy": -0.0473
         },
         "grouped_5fold_by_recording": {
-          "accuracy": 0.0513,
-          "macro_f1": 0.0598
+          "accuracy": -0.0236,
+          "macro_f1": -0.0184
         },
         "leave_one_fault_size_out": {
-          "accuracy": 0.0119,
-          "macro_f1": 0.013
+          "accuracy": -0.0218,
+          "macro_f1": -0.0232
         }
       },
-      "use": "diagnosis-hgb-v1"
+      "use": "diagnosis-hgb-v3"
+    },
+    {
+      "old": "diagnosis-hgb-v3",
+      "new": "diagnosis-ens-v4p",
+      "delta": {
+        "leave_one_load_out": {
+          "accuracy": -0.0453,
+          "macro_f1": -0.0398,
+          "missed_fault_rate": 0.0065,
+          "false_alarm_rate": 0.0368,
+          "per_alert_accuracy": -0.0236
+        },
+        "grouped_5fold_by_recording": {
+          "accuracy": -0.0168,
+          "macro_f1": -0.0097
+        },
+        "leave_one_fault_size_out": {
+          "accuracy": -0.0034,
+          "macro_f1": -0.0006
+        }
+      },
+      "use": "diagnosis-hgb-v3"
     }
   ],
-  "use": "diagnosis-hgb-v3"
+  "use": "diagnosis-ens-v3"
 }

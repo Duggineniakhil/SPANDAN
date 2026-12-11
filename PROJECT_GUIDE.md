@@ -274,7 +274,7 @@ accepted_at) · `feedback_labels` (job cards, false alarms) · `messages` (owner
 `DATABASE_URL`, `TEST_DATABASE_URL`, `API_TOKEN`, `DEV_MODE`, `SANDBOX_ENABLED`, `AGENT_PROVIDERS`,
 `LYZR_API_KEY`, `LYZR_AGENT_ID`, `LYZR_BASE_URL`, `GROQ_API_KEY`, `GROQ_MODEL`, `GEMINI_API_KEY`, `GEMINI_MODEL`,
 `AGENT_AUTO_PLAN`, `AGENT_MAX_TOOL_CALLS`, `AGENT_TIMEOUT_S`, `LLM_REQUEST_TIMEOUT_S`, `APPROVAL_SWEEP_INTERVAL_S`,
-`DIAGNOSIS_MODEL_PATH` (default `../ml/results/diagnosis-hgb-v3.joblib`), `RUL_CONFIG_PATH`, `DEFAULT_REPAIR_DAYS`,
+`DIAGNOSIS_MODEL_PATH` (default `../ml/results/diagnosis-ens-v3.joblib`), `RUL_CONFIG_PATH`, `DEFAULT_REPAIR_DAYS`,
 `READING_INTERVAL_MIN`, `RAW_WINDOWS_KEEP`, `GNANI_API_KEY`, `GNANI_TTS_URL`, `GNANI_STT_URL`, `GNANI_TTS_MODEL`,
 `GNANI_STT_MODEL`, `GNANI_VOICE_KN|HI|EN`, `VOICE_TIMEOUT_S`, `VOICE_DIR`, `VOICE_MAX_REPLY_BYTES`, `VOICE_MAX_REPLY_S`,
 `VOICE_REASK_MAX`, `FFMPEG_PATH`, `SERVER_ALERT_CONSECUTIVE`, `MAX_FUTURE_SKEW_MINUTES`, `MAX_ROW_AGE_DAYS`,
@@ -288,7 +288,8 @@ No Anthropic key is used anywhere.
 | Model | Version | Data / split | Result |
 |-------|---------|--------------|--------|
 | Fault diagnosis | `diagnosis-hgb-v1` (served until 11 Dec 2026) | CWRU drive end, 55 recordings, resampled to 3.2 kHz; leave-one-load-out | **90.6 % per alert / 87.4 % per window**, macro-F1 0.89 / 0.85, 0 faults called normal; 5-fold by recording 87.4 % / 84.9 %; rules alone 68 %; `unknown` below 0.5 confidence (9.6 %) |
-| Fault diagnosis | **`diagnosis-hgb-v3` (served)** | same windows and splits, + 3rd view: fault size held out (new bearings) | **94.5 % per alert / 93.6 % per window**, macro-F1 0.94 / 0.93, 0 faults called normal; new bearings 81.9 % per alert (v1: 70.1 %) |
+| Fault diagnosis | **`diagnosis-ens-v3` (served since 12 Dec 2026)** | v3's features, boosted trees + random forest averaged | **94.5 % per alert / 94.1 % per window**, 0 missed, 0 false alarms per alert; new bearings 83.5 % |
+| Fault diagnosis | `diagnosis-hgb-v3` (served 11–12 Dec) | same windows and splits, + 3rd view: fault size held out (new bearings) | **94.5 % per alert / 93.6 % per window**, macro-F1 0.94 / 0.93, 0 faults called normal; new bearings 81.9 % per alert (v1: 70.1 %) |
 | Fault diagnosis | `diagnosis-hgb-v2` (not adopted) | same windows and splits | Leave-one-load-out 89.2 %, F1 0.874, but 5-fold 83.0 % and 3 inner faults called normal → v1 kept (REPORT §1) |
 | Days left | `rul-loglinear-v1` | NASA IMS, 4 failed bearings, leave-one-bearing-out | Repair-deadline end safe in 93 %; median error 1.7 days |
 | Phone detector | `ae-web-v1` | IMS 12 bearings + simulator | False alarms 0.84 → 0.26 per week, same warning time |
@@ -315,9 +316,9 @@ and by **missed-fault rate** (a real fault called normal). A third candidate, `d
 (spectral kurtosis), per Smith & Randall's CWRU benchmark. A third view, **leave one fault size out**, tests on bearings
 never seen in training (load splits share physical bearings; Hendriks et al. 2022). `diagnosis.pick` decides.
 **v3 won on all three views and is served** (`DIAGNOSIS_MODEL_PATH` default); `diagnosis-rf-v3` also passed but raised
-false alarms on healthy windows. Next run's candidates (`pipelines.CANDIDATES`), compared with `diagnosis.SERVED` = v3:
-`diagnosis-ens-v3` (boosted trees + forest averaged), `diagnosis-hgb-v4p` / `diagnosis-ens-v4p` (physics only: no
-`is_generic_feature` statistics). The rule now also blocks any rise in false alarms (healthy called faulty).
+false alarms on healthy windows. Round 3: `diagnosis-ens-v3` (boosted trees + forest averaged) passed and is served
+(`diagnosis.SERVED`); physics-only `diagnosis-hgb-v4p` / `diagnosis-ens-v4p` (no `is_generic_feature` statistics) were
+worse. The rule also blocks any rise in false alarms (healthy called faulty).
 
 `scikit-learn==1.9.1` is pinned in both `backend/` and `ml/` so pickles load. Splits are always by recording or
 bearing, never random windows.
@@ -360,7 +361,7 @@ The worker weights the classifier below the physics rules (it was trained on a d
 - ESP32 firmware (host-tested framing); demo video (local only).
 
 **Open:**
-- Diagnosis: v3 serves at 94.5 % per alert / 93.6 % per window (main split), 81.9 % per alert on new bearings. Ball vs outer remains the main error; own-sensor recordings are the next real gain.
+- Diagnosis: ens-v3 serves at 94.5 % per alert / 94.1 % per window (main split), 83.5 % on new bearings. Ball vs outer remains the main error; own-sensor recordings are the next real gain.
 - Sensor hardware build and firmware flash. The firmware has never been compiled on PlatformIO here, only the
   framing host test has run.
 - Android app (Member 1), following docs/11.

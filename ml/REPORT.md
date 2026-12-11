@@ -5,7 +5,7 @@ Each section says what was tested, how, the result, and the caveats.
 
 | Part | Data | Headline | Report |
 |------|------|----------|--------|
-| Fault diagnosis (M2-22, M2-23) | CWRU, 55 recordings, resampled to 3.2 kHz | `diagnosis-hgb-v3`: **94.5 % per alert, 93.6 % per window**, macro-F1 0.94 / 0.93, 0 faults missed (leave one load out); **81.9 % per alert on bearings never seen in training**; rules alone 68 % | `diagnosis-hgb-v3_report.json` |
+| Fault diagnosis (M2-22, M2-23) | CWRU, 55 recordings, resampled to 3.2 kHz | `diagnosis-ens-v3`: **94.5 % per alert, 94.1 % per window**, macro-F1 0.94 / 0.93, 0 faults missed, 0 false alarms per alert (leave one load out); **83.5 % on bearings never seen in training**; rules alone 68 % | `diagnosis-ens-v3_report.json` |
 | Days left (M2-24, M2-25) | NASA IMS, 4 bearings run to failure | Repair-deadline end **safe in 93 %** of predictions; median error 1.7 days | `rul_eval_report.json` |
 | Phone detector on replays (M2-34) | Simulated runs to failure | **0 false alerts in 1,200 healthy readings**; alerts at 3–12 % fault severity | `backend/README.md` § Replay |
 | Phone anomaly detector v1 (M1) | NASA IMS, 12 bearings (4 failed) + simulator | Autoencoder: **false alarms 0.84 → 0.26 / week**, same warning time (1.1–27 days); auto-learning rejected (delayed one warning by 16 days) | `anomaly_eval_report.json` |
@@ -14,8 +14,9 @@ Each section says what was tested, how, the result, and the caveats.
 
 ## 1. Fault diagnosis
 
-**Served model: `diagnosis-hgb-v3`** (since 11 Dec 2026, replacing v1). Calibrated HistGradientBoosting on 55
-scale-free window features: v1's 25 (band energy shares, shape statistics, envelope peaks at BPFO/BPFI/2×BSF, shaft
+**Served model: `diagnosis-ens-v3`** (since 12 Dec 2026): two models on the same 55 features, each calibrated, their
+probabilities averaged: v3's HistGradientBoosting and a random forest. **v3** (11 Dec, replacing v1) is the boosted
+model alone. The 55 scale-free window features: v1's 25 (band energy shares, shape statistics, envelope peaks at BPFO/BPFI/2×BSF, shaft
 harmonics, the 6 physics rule scores) plus 30 from the **squared envelope spectrum** in two views: after **cepstrum
 pre-whitening** (full band) and in the **most impulsive band** (spectral kurtosis over 6 candidate bands). Each view
 gives evidence at 1–3× each fault rate, the inner-race (± shaft) and ball (± cage) sidebands, and ball/inner/outer
@@ -33,17 +34,30 @@ Three test views, none mixing windows of one recording across train and test:
 Each view is scored **per window** and **per alert**: the live worker averages the classifier over an alert's raw
 windows, so up to 3 non-overlapping windows of one test recording are averaged. 127 alerts: read ±3 points.
 
-| Test view | v1 per window | **v3 per window** | v1 per alert | **v3 per alert** | v3 macro-F1 (window / alert) |
-|-----------|---------------|-------------------|--------------|------------------|------------------------------|
-| Leave one load out | 0.874 | **0.936** | 0.906 | **0.945** | 0.926 / 0.937 |
-| 5 folds by recording | 0.849 | **0.908** | 0.874 | **0.921** | 0.894 / 0.914 |
-| Leave one fault size out (new bearings) | 0.716 | **0.817** | 0.701 | **0.819** | 0.802 / 0.817 |
-| Physics rules alone | 0.681 | – | – | – | 0.586 (window) |
+Accuracy, per window / **per alert**:
+
+| Test view | v1 | v3 | **ens-v3 (served)** | ens-v3 macro-F1 (window / alert) |
+|-----------|----|----|---------------------|----------------------------------|
+| Leave one load out | 0.874 / 0.906 | 0.936 / 0.945 | **0.941 / 0.945** | 0.932 / 0.937 |
+| 5 folds by recording | 0.849 / 0.874 | 0.908 / 0.921 | **0.901 / 0.929** | 0.892 / 0.924 |
+| Leave one fault size out (new bearings) | 0.716 / 0.701 | 0.817 / 0.819 | **0.835 / 0.835** | 0.826 / 0.837 |
+| Physics rules alone | 0.681 / – | – | – | 0.586 (window) |
+
+ens-v3 per alert: **no real fault called normal and no healthy machine called faulty in any view** (v3 missed 1 % of
+fault alerts on new bearings). Per window on new bearings it called 1 of 136 healthy windows faulty. The gain over v3 is
+small on the load and 5-fold views (within the ±3-point noise of 127 alerts) and largest where it matters most, on
+bearings never seen in training (+1.6 points per alert).
 
 v3, leave one load out, per window: ball **82/108** right (v1: 65), inner 99/108 (80), outer 240/243, normal 136/136;
 `unknown` 4.2 % (v1: 9.6 %). Real faults called normal: **0** per alert in every view (per window ≤ 1.5 %). Healthy
 windows called faulty: 0. Ball vs outer is still the main error (24 ball windows called outer; on new bearings, 41
 outer windows called ball).
+
+**Round 3 (12 Dec 2026):** compared with the served v3 under the same rule plus a new guard (false alarms, healthy
+called faulty, may not rise). `diagnosis-ens-v3` passed. `diagnosis-rf-v3` failed (false alarms 2.2 % of healthy
+windows). **Physics-only** versions (generic statistics dropped: band shares, crest, kurtosis, skew, spectral shape)
+were worse: `diagnosis-hgb-v4p` lost 5.5 points on the load view, `diagnosis-ens-v4p` 4.5, and both raised false alarms;
+on CWRU the generic statistics help rather than hurt, unlike one published re-evaluation suggested.
 
 How v3 was chosen: five versions were trained on the same windows and splits (`diagnosis_comparison.json`). The rule,
 fixed before the run: beat the served model on leave-one-load-out accuracy, with macro-F1 and per-alert accuracy not
@@ -52,7 +66,7 @@ leave-one-load-out accuracy wins. v3 and `diagnosis-rf-v3` (the same features in
 was a little better on new bearings (0.835 per window) but called 3–7 healthy windows faulty, v3 none. In the live
 worker v3 is combined with the physics rules exactly as v1 was; on simulated alerts both give identical decisions.
 
-Confusion matrices: `confusion_<view>_v3.png` (v3), `confusion_<view>.png` (v1), `confusion_rules_only.png`.
+Confusion matrices: `confusion_<view>_ens3.png` (ens-v3), `_v3.png` (v3), `confusion_<view>.png` (v1), `confusion_rules_only.png`.
 
 **Caveats.** Windows from one recording never appear in both train and test. CWRU's normal data was recorded at a
 different rate than its fault data, so absolute levels (RMS, peak) are left out of the model to stop it learning the

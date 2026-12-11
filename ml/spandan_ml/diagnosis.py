@@ -44,7 +44,7 @@ V3_RF = "diagnosis-rf-v3"      # same features, random forest (held up best unde
 ENS3 = "diagnosis-ens-v3"      # v3's features, boosted trees + random forest, probabilities averaged
 V4P = "diagnosis-hgb-v4p"      # physics only: v3 minus generic statistics (is_generic_feature)
 ENS4P = "diagnosis-ens-v4p"    # physics only, ensemble
-SERVED = V3                    # what the backend loads; candidates are compared with it
+SERVED = ENS3                  # what the backend loads (since 12 Dec 2026); candidates are compared with it
 # extra: feature groups added to v1's 25 ("v2" = added_in_v2, "ses" = is_ses_feature); physics: drop generic stats
 VERSIONS = {VERSION: {"extra": (), "balanced": False, "model": "hgb"},
             V2: {"extra": ("v2",), "balanced": True, "model": "hgb"},

@@ -123,9 +123,8 @@ def test_cwru_pipeline_end_to_end(cwru_root, tmp_path):
     assert saved["classes"] == ["bearing_ball", "bearing_inner", "bearing_outer", "normal"]
     v3 = json.loads((tmp_path / "diagnosis-hgb-v3_report.json").read_text())
     assert len(v3["features"]) > len(saved["features"])
-    assert report["comparison"]["served"] == "diagnosis-hgb-v3"
-    assert [c["new"] for c in report["comparison"]["candidates"]] == [
-        "diagnosis-rf-v3", "diagnosis-ens-v3", "diagnosis-hgb-v4p", "diagnosis-ens-v4p"]
+    assert report["comparison"]["served"] == "diagnosis-ens-v3"
+    assert [c["new"] for c in report["comparison"]["candidates"]] == ["diagnosis-hgb-v3", "diagnosis-rf-v3"]
     assert "skipped" not in report["comparison"] and not (tmp_path / "diagnosis-hgb-v2_report.json").exists()
     lolo = report["leave_one_load_out"]
     assert lolo["per_alert"]["windows_per_alert"] == 3 and lolo["per_alert"]["n"] < lolo["n"]
@@ -152,6 +151,7 @@ def test_cwru_pipeline_end_to_end(cwru_root, tmp_path):
 
 def test_long_window_candidate_is_trained_and_compared(cwru_root, tmp_path):
     report = run_cwru(str(cwru_root), str(tmp_path), max_windows=4, long_window_s=2.5, settled=True, n_jobs=1)
+    assert report["comparison"]["served"] == "diagnosis-ens-v3"
     assert [c["new"] for c in report["comparison"]["candidates"]][0] == "diagnosis-hgb-v2"
     assert report["comparison"]["candidates"][-1]["new"] == "diagnosis-hgb-v1-w5"
     art = joblib.load(tmp_path / "diagnosis-hgb-v1-w5.joblib")
