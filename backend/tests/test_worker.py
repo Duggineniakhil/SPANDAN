@@ -76,7 +76,7 @@ def test_trained_classifier_is_used_when_present(client, machine):
     setup_monitoring(client, machine)
     upload(client, machine, "alert", [win("bearing_outer", seed=s) for s in (1, 2)])
     d = report(client, machine)["diagnosis"]
-    assert "diagnosis-hgb-v1" in d["model_versions"]["diagnosis"]
+    assert "diagnosis-hgb-v3" in d["model_versions"]["diagnosis"]
 
 
 def test_no_known_pattern_gives_unknown(client, machine):

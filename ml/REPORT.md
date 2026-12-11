@@ -5,7 +5,7 @@ Each section says what was tested, how, the result, and the caveats.
 
 | Part | Data | Headline | Report |
 |------|------|----------|--------|
-| Fault diagnosis (M2-22, M2-23) | CWRU, 55 recordings, resampled to 3.2 kHz | **90.6 % per alert** (3 windows averaged, as the system decides), **87.4 % per window**, macro-F1 0.89 / 0.85, 0 faults missed (leave one load out); rules alone 68 % | `diagnosis-hgb-v1_report.json` |
+| Fault diagnosis (M2-22, M2-23) | CWRU, 55 recordings, resampled to 3.2 kHz | `diagnosis-hgb-v3`: **94.5 % per alert, 93.6 % per window**, macro-F1 0.94 / 0.93, 0 faults missed (leave one load out); **81.9 % per alert on bearings never seen in training**; rules alone 68 % | `diagnosis-hgb-v3_report.json` |
 | Days left (M2-24, M2-25) | NASA IMS, 4 bearings run to failure | Repair-deadline end **safe in 93 %** of predictions; median error 1.7 days | `rul_eval_report.json` |
 | Phone detector on replays (M2-34) | Simulated runs to failure | **0 false alerts in 1,200 healthy readings**; alerts at 3–12 % fault severity | `backend/README.md` § Replay |
 | Phone anomaly detector v1 (M1) | NASA IMS, 12 bearings (4 failed) + simulator | Autoencoder: **false alarms 0.84 → 0.26 / week**, same warning time (1.1–27 days); auto-learning rejected (delayed one warning by 16 days) | `anomaly_eval_report.json` |
@@ -14,35 +14,58 @@ Each section says what was tested, how, the result, and the caveats.
 
 ## 1. Fault diagnosis
 
-**Model:** calibrated HistGradientBoosting on scale-free window features plus the physics rule scores
-(envelope peaks at BPFO/BPFI/BSF, 1×/2× shaft, harmonics). Trained on Kaggle (`ml/notebooks/01_cwru_diagnosis.ipynb`).
-Below 0.5 confidence the answer is `unknown`.
+**Served model: `diagnosis-hgb-v3`** (since 11 Dec 2026, replacing v1). Calibrated HistGradientBoosting on 55
+scale-free window features: v1's 25 (band energy shares, shape statistics, envelope peaks at BPFO/BPFI/2×BSF, shaft
+harmonics, the 6 physics rule scores) plus 30 from the **squared envelope spectrum** in two views: after **cepstrum
+pre-whitening** (full band) and in the **most impulsive band** (spectral kurtosis over 6 candidate bands). Each view
+gives evidence at 1–3× each fault rate, the inner-race (± shaft) and ball (± cage) sidebands, and ball/inner/outer
+contrasts. These are the two methods that diagnosed the most CWRU records in Smith & Randall's benchmark
+(MSSP 64–65, 2015). Trained on Kaggle (`ml/notebooks/01_cwru_diagnosis.ipynb`); below 0.5 confidence → `unknown`.
 
-| Split | Windows | Accuracy | Macro-F1 | `unknown` | Accuracy when confident |
-|-------|---------|----------|----------|-----------|-------------------------|
-| Leave one load out (train on 3 motor loads, test on the 4th) | 595 | **0.874** | **0.846** | 9.6 % | 0.928 |
-| 5 folds grouped by recording | 595 | 0.849 | 0.821 | 9.2 % | 0.882 |
-| Physics rules alone | 595 | 0.681 | 0.586 | – | – |
+Three test views, none mixing windows of one recording across train and test:
+* **Leave one load out** (train on 3 motor loads, test on the 4th): the main number, kept for continuity.
+* **5 folds grouped by recording.**
+* **Leave one fault size out** (train on two of 0.007/0.014/0.021", test on the third): **the test bearings were never
+  seen in training**. The load splits keep the same physical bearings on both sides, which CWRU studies show inflates
+  scores (Hendriks et al., MSSP 169, 2022; published "99 %" models fall to ~60 % under such splits). CWRU has a single
+  healthy bearing, so its recordings are spread over these folds by load: the normal class is not "new" here.
 
-**Per alert.** The live worker never decides on one window: it averages the classifier over an alert's raw windows.
-So the same predictions are also scored per alert: up to 3 non-overlapping windows of one test recording, averaged.
-Same models, same splits; only the unit of decision changes.
+Each view is scored **per window** and **per alert**: the live worker averages the classifier over an alert's raw
+windows, so up to 3 non-overlapping windows of one test recording are averaged. 127 alerts: read ±3 points.
 
-| Split | Alerts | Accuracy | Macro-F1 | Real faults called normal |
-|-------|--------|----------|----------|---------------------------|
-| Leave one load out | 127 | **0.906** | **0.892** | **0** |
-| 5 folds grouped by recording | 127 | 0.874 | 0.855 | 0 |
+| Test view | v1 per window | **v3 per window** | v1 per alert | **v3 per alert** | v3 macro-F1 (window / alert) |
+|-----------|---------------|-------------------|--------------|------------------|------------------------------|
+| Leave one load out | 0.874 | **0.936** | 0.906 | **0.945** | 0.926 / 0.937 |
+| 5 folds by recording | 0.849 | **0.908** | 0.874 | **0.921** | 0.894 / 0.914 |
+| Leave one fault size out (new bearings) | 0.716 | **0.817** | 0.701 | **0.819** | 0.802 / 0.817 |
+| Physics rules alone | 0.681 | – | – | – | 0.586 (window) |
 
-Per alert, leave one load out: ball 18/24 right (5 called outer), inner 18/24, outer 54/54, normal 25/25. Per window,
-real faults called normal: 0 % (leave one load out), 0.7 % (5-fold). 127 alerts is a small sample: read ±3 points.
+v3, leave one load out, per window: ball **82/108** right (v1: 65), inner 99/108 (80), outer 240/243, normal 136/136;
+`unknown` 4.2 % (v1: 9.6 %). Real faults called normal: **0** per alert in every view (per window ≤ 1.5 %). Healthy
+windows called faulty: 0. Ball vs outer is still the main error (24 ball windows called outer; on new bearings, 41
+outer windows called ball).
 
-Confusion matrices: `confusion_leave_one_load_out.png`, `confusion_grouped_5fold_by_recording.png`, `confusion_rules_only.png`.
+How v3 was chosen: five versions were trained on the same windows and splits (`diagnosis_comparison.json`). The rule,
+fixed before the run: beat the served model on leave-one-load-out accuracy, with macro-F1 and per-alert accuracy not
+lower, missed faults not higher, and at most 1 point lost on the other two views; among passing versions, the best
+leave-one-load-out accuracy wins. v3 and `diagnosis-rf-v3` (the same features in a random forest) passed; the forest
+was a little better on new bearings (0.835 per window) but called 3–7 healthy windows faulty, v3 none. In the live
+worker v3 is combined with the physics rules exactly as v1 was; on simulated alerts both give identical decisions.
+
+Confusion matrices: `confusion_<view>_v3.png` (v3), `confusion_<view>.png` (v1), `confusion_rules_only.png`.
 
 **Caveats.** Windows from one recording never appear in both train and test. CWRU's normal data was recorded at a
 different rate than its fault data, so absolute levels (RMS, peak) are left out of the model to stop it learning the
 recording instead of the fault. Resampling to our 3.2 kHz sensor removes the high-frequency resonance that classic
 envelope analysis uses, which costs accuracy; ball faults are the weakest class. CWRU faults are seeded (drilled),
 not grown by wear.
+
+**References.** W. A. Smith, R. B. Randall, "Rolling element bearing diagnostics using the Case Western Reserve
+University data: A benchmark study," MSSP 64–65 (2015) 100–131. D. Hendriks, P. Dumond, D. A. Knox, "Towards better
+benchmarking using the CWRU bearing fault dataset," MSSP 169 (2022) 108732. R. B. Randall, "The application of spectral
+kurtosis to bearing diagnostics," Acoustics 2004.
+
+**Earlier steps (v1 era).**
 
 **Tried and not adopted: `diagnosis-hgb-v2` (Kaggle run, 11 Dec 2026).** To fix the ball class, v2 added 14 bearing
 features (1×BSF, cage rate, 2nd harmonics of BPFO/BPFI, 4×BSF, two more envelope bands, envelope kurtosis,

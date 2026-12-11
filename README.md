@@ -74,7 +74,7 @@ flowchart LR
 
 | Model | Data | Result |
 |-------|------|--------|
-| Fault classifier | CWRU drive end, resampled to our 3.2 kHz, 55 recordings | Leave one load out: **90.6 % per alert** (an alert's 3 windows averaged, as the system decides; 0 real faults called normal), **87.4 % per single window**; rules alone 68 %. Ball faults are the weak class; ball-specific features and 5 s windows were tried and not adopted ([REPORT §1](ml/REPORT.md)) |
+| Fault classifier | CWRU drive end, resampled to our 3.2 kHz, 55 recordings | `diagnosis-hgb-v3` with cepstrum-pre-whitened squared-envelope evidence (after Smith & Randall's CWRU benchmark): leave one load out **94.5 % per alert** (an alert's 3 windows averaged, as the system decides), **93.6 % per window**, macro-F1 0.93, 0 real faults called normal; on **bearings never seen in training 81.9 %** (published CWRU models drop to ~60 % on such splits); rules alone 68 %. Ball vs outer race is the main remaining error ([REPORT §1](ml/REPORT.md)) |
 | RUL | NASA IMS, 4 bearings run to failure, leave-one-bearing-out | Range ~2.9 days wide; its **low end (the repair deadline) held in 93 %** of predictions; median error 1.7 days |
 | Phone detector | NASA IMS, 12 bearings (4 failed) + simulator | Autoencoder: **false alarms 0.84 → 0.26 per week**, same warning time (1.1–27 days) |
 | Coordinator agent | 20 scripted incidents, real LLMs (Lyzr, Groq/Gemini fallback) | **20 / 20 passed, 0 unsafe** |
