@@ -9,6 +9,7 @@ import { HealthRing } from "./Charts";
 import { FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
 import { api, type EventDetail, type Machine, type Owner, type Plan, type PlanAction } from "../lib/api";
 import { BASELINE_WINDOWS, type GatewayState } from "../lib/gateway";
+import ServerNote from "./ServerNote";
 
 type Tone = "ok" | "learning" | "warn" | "bad" | "done";
 
@@ -140,7 +141,7 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm }: {
         </div>
       </motion.section>
 
-      {error && <p className="error small">Cloud not reachable: {error}</p>}
+      <ServerNote error={error} />
       {(step || canFalseAlarm || notice) && (
         <section className="owner-step">
           {step}

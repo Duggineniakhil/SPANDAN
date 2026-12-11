@@ -4,7 +4,7 @@
  */
 import { AnimatePresence, motion } from "framer-motion";
 import { Bell, SlidersHorizontal, Unplug } from "lucide-react";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import DemoDrawer, { demoSummary } from "./DemoDrawer";
 import { session, type Machine, type Owner } from "../lib/api";
@@ -19,7 +19,7 @@ export default function MachineFrame({ kicker, actions, banner = true, children 
   banner?: boolean;           // the live "unusual vibration" banner (hidden on the owner's plain-words view)
   children: (r: Ready) => ReactNode;
 }) {
-  const { ids, machine, owner, gw, state, error } = useMachine();
+  const { ids, machine, owner, gw, state, error, connect } = useMachine();
   const [demoOpen, setDemoOpen] = useState(false);
   const closeDemo = useCallback(() => setDemoOpen(false), []);
 
@@ -33,16 +33,19 @@ export default function MachineFrame({ kicker, actions, banner = true, children 
     );
   }
   if (error) {
+    // Server down: retry, never push the owner into clearing their machine. Machine gone (404): set up again.
+    const gone = error.status === 404;
     return (
       <div className="page center-page">
-        <h1>Couldn't load the machine</h1>
-        <p className="error">{error}</p>
-        <p className="muted">Is the backend running? If the database was reset, set the machine up again.</p>
-        <button className="btn btn-ghost" onClick={() => { session.clear(); location.href = "/setup"; }}>Set up again</button>
+        <h1>{gone ? "This machine isn't on the server any more" : "Couldn't load the machine"}</h1>
+        <p className="muted">{gone ? "The server was probably reset. Pair the machine again to continue." : error.message}</p>
+        {gone
+          ? <button className="btn btn-primary" onClick={() => { session.clear(); location.href = "/setup"; }}>Set up again</button>
+          : <RetryButton onRetry={() => connect()} />}
       </div>
     );
   }
-  if (!state || !machine || !gw) return <div className="page center-page"><div className="loader" /></div>;
+  if (!state || !machine || !gw) return <Connecting />;
 
   return (
     <div className="page monitor">
@@ -92,5 +95,31 @@ export default function MachineFrame({ kicker, actions, banner = true, children 
       )}
       {children({ machine, owner, gw, state })}
     </div>
+  );
+}
+
+/** Spinner, then a word on what it's waiting for if the server is slow. */
+function Connecting() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 2500); return () => clearTimeout(t); }, []);
+  return (
+    <div className="page center-page" role="status" aria-live="polite">
+      <div className="loader" />
+      {slow && <p className="muted small">Connecting to the SPANDAN server…</p>}
+    </div>
+  );
+}
+
+/** "Try again" that also retries by itself every 15 s, with a countdown. */
+function RetryButton({ onRetry }: { onRetry: () => void }) {
+  const [left, setLeft] = useState(15);
+  useEffect(() => {
+    const t = setInterval(() => setLeft((s) => (s <= 1 ? (onRetry(), 15) : s - 1)), 1000);
+    return () => clearInterval(t);
+  }, [onRetry]);
+  return (
+    <button className="btn btn-primary" onClick={onRetry}>
+      Try again <span className="mono retry-count">· auto in {left}s</span>
+    </button>
   );
 }

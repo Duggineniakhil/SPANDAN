@@ -270,6 +270,27 @@ export class ApiError extends Error {
   }
 }
 
+export const SERVER_DOWN = "Can't reach the SPANDAN server right now. This page keeps trying.";
+
+/** What the user reads for a failed call: the server's own reason for 4xx (validation, permissions), one plain
+ * sentence for network failures (status 0) and server faults (5xx) instead of "Internal Server Error". */
+export function errorText(status: number, detail?: unknown): string {
+  if (status === 0 || status >= 500) return SERVER_DOWN;
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail) && typeof detail[0]?.msg === "string") return detail[0].msg; // FastAPI validation list
+  return `Request failed (${status}).`;
+}
+
+export const REQUEST_TIMEOUT_MS = 20_000;
+
+async function send(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), ...init });
+  } catch {
+    throw new ApiError(0, errorText(0)); // offline, server stopped, DNS, or no answer in 20 s
+  }
+}
+
 // This browser's device token (doc 07). Without one, the dev proxy adds the admin token (setup only).
 const auth = (): Record<string, string> => {
   const token = session.get()?.token;
@@ -278,19 +299,13 @@ const auth = (): Record<string, string> => {
 
 // admin: judge dashboard routes span every owner, so they skip the device token and use the admin one.
 async function request<T>(path: string, init?: RequestInit & { admin?: boolean }): Promise<T> {
-  const res = await fetch(path, {
+  const res = await send(path, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.admin ? {} : auth()), ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
-    let msg = res.statusText;
-    try {
-      const body = await res.json();
-      msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
-    } catch {
-      /* keep statusText */
-    }
-    throw new ApiError(res.status, msg);
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, errorText(res.status, body?.detail));
   }
   return res.json() as Promise<T>;
 }
@@ -353,9 +368,9 @@ export const api = {
     const form = new FormData();
     form.append("audio", audio, audio.type.includes("ogg") ? "reply.ogg" : "reply.webm");
     form.append("from_phone", from_phone);
-    const res = await fetch(`/api/v1/plans/${planId}/voice-reply`, { method: "POST", body: form, headers: auth() });
+    const res = await send(`/api/v1/plans/${planId}/voice-reply`, { method: "POST", body: form, headers: auth() });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : res.statusText);
+    if (!res.ok) throw new ApiError(res.status, errorText(res.status, body?.detail));
     return body as VoiceReply;
   },
 };

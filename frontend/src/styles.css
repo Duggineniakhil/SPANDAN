@@ -105,8 +105,20 @@ p { line-height: 1.6; margin: 0; }
 .nav-clear { background: transparent; backdrop-filter: none; border-bottom-color: transparent; mix-blend-mode: normal; }
 .brand { display: flex; gap: 10px; align-items: center; font-weight: 700; font-size: 1.05rem; letter-spacing: 0.02em; }
 .brand svg { color: var(--volt-ink); }
-.nav-links { display: flex; gap: 4px; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; }
-.nav-links a { padding: 8px 14px; color: var(--muted); border: 1px solid transparent; transition: color 0.2s, border-color 0.2s; }
+/* links scroll sideways when they don't fit (any width); theme/install stay visible in .nav-actions */
+.nav { gap: 16px; }
+.nav-links {
+  display: flex; gap: 4px; min-width: 0; margin-left: auto; overflow-x: auto; scrollbar-width: none;
+  font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.nav-links::-webkit-scrollbar { display: none; }
+.nav-links a { flex-shrink: 0; white-space: nowrap; padding: 8px 14px; color: var(--muted); border: 1px solid transparent; transition: color 0.2s, border-color 0.2s; }
+.nav-actions { display: flex; align-items: center; flex-shrink: 0; }
+.brand { flex-shrink: 0; }
+@media (max-width: 860px) {
+  .nav-links { mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); }
+  .nav-links a { padding: 8px 10px; letter-spacing: 0.05em; }
+}
 .nav-links a:hover { color: var(--text); border-color: var(--line-2); }
 .nav-links a.active { color: var(--on-volt); background: var(--volt); }
 
@@ -298,8 +310,8 @@ p { line-height: 1.6; margin: 0; }
   background: #ff4d3d14; border: 1px solid #ff4d3d80; border-left: 4px solid var(--bad); color: var(--bad-ink-2);
 }
 .ring-bell { color: var(--bad); animation: ring 1.2s infinite; flex-shrink: 0; }
-.monitor-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); }
-.monitor-grid > .card { border: 0; }
+.monitor-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); }
+.monitor-grid > .card { border: 0; min-width: 0; }
 .monitor-grid .wide { grid-column: span 3; }
 .health-card { display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .health-ring { position: relative; }
@@ -393,7 +405,7 @@ p { line-height: 1.6; margin: 0; }
   .story-item { padding: 0 0 0 34px; }
   .rules { grid-template-columns: 1fr; }
   .rule + .rule { border-left: 0; border-top: 1px solid var(--line); }
-  .monitor-grid { grid-template-columns: 1fr; }
+  .monitor-grid { grid-template-columns: minmax(0, 1fr); }
   .monitor-grid .wide, .controls-card, .log-card { grid-column: span 1; }
   .fault-grid { grid-template-columns: 1fr 1fr; }
   .hud-label.tr { display: none; }
@@ -661,9 +673,7 @@ p { line-height: 1.6; margin: 0; }
 @media (max-width: 560px) {
   .nav { gap: 12px; }
   .brand-text { display: none; }
-  .nav-links { min-width: 0; overflow-x: auto; scrollbar-width: none; }
-  .nav-links::-webkit-scrollbar { display: none; }
-  .nav-links a { flex-shrink: 0; white-space: nowrap; padding: 8px 9px; letter-spacing: 0.04em; }
+  .nav-links a { padding: 8px 9px; letter-spacing: 0.04em; }
 }
 
 /* ---------- installed app ---------- */
@@ -703,3 +713,13 @@ p { line-height: 1.6; margin: 0; }
 .mech-accept { justify-self: start; }
 .mech-accepted { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--volt-ink); font-size: 0.92rem; }
 @media (max-width: 560px) { .mech-job-head { flex-direction: column; } .mech-pay { justify-items: start; } }
+
+/* grid items may shrink below their content (charts, canvases, long ids), so pages never scroll sideways */
+:is(.setup, .split, .repair-grid, .dash-grid, .dash-two, .live-panels, .stats, .steps, .rules, .mini-stats, .demo-faults) > * { min-width: 0; }
+
+/* keyboard focus: one clear ring everywhere (mouse clicks don't show it) */
+:is(a, button, [role="button"], input, select, textarea, summary):focus-visible { outline: 2px solid var(--volt-ink); outline-offset: 2px; }
+.btn-volt:focus-visible, .nav-links a.active:focus-visible { outline-color: var(--text); }
+.retry-count { opacity: 0.65; }
+.offline-note { display: flex; gap: 10px; align-items: center; margin: 0; padding: 10px 12px; font-size: 0.9rem; color: var(--text-2); border: 1px solid var(--line-2); border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 7%, transparent); }
+.offline-note svg { color: var(--warn); flex-shrink: 0; }

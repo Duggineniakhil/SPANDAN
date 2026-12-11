@@ -9,6 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import JobCardForm, { ACTUAL_FAULTS } from "../components/JobCardForm";
 import { FAULT_NAMES, when } from "../components/RepairPanel";
 import { api, type MechanicInfo, type MechanicJob } from "../lib/api";
+import ServerNote from "../components/ServerNote";
 
 const POLL_MS = 4000;
 const PICK_KEY = "spandan.mechanic";
@@ -83,8 +84,8 @@ export default function MechanicPage() {
         </div>
       </header>
 
-      {error && <p className="error small">Server: {error}</p>}
-      {jobs === null ? <div className="loader" /> : (
+      <ServerNote error={error} />
+      {jobs === null ? (!error && <div className="loader" />) : (
         <>
           <section className="mech-section">
             <h2 className="messages-date">Open jobs</h2>

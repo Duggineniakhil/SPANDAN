@@ -3,7 +3,7 @@ import { CheckCircle2, Loader2, Server, ServerOff } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { SensorArt } from "../art/Illustrations";
-import { api, LANGUAGES, session, type Language } from "../lib/api";
+import { ApiError, api, LANGUAGES, session, type Language } from "../lib/api";
 import { useMachine } from "../lib/machine";
 
 
@@ -11,6 +11,7 @@ export default function Setup() {
   const nav = useNavigate();
   const { connect } = useMachine();
   const [backendUp, setBackendUp] = useState<boolean | null>(null);
+  const [dbDown, setDbDown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const existing = session.get();
@@ -18,9 +19,16 @@ export default function Setup() {
   const [owner, setOwner] = useState({ name: "", phone: "", language: "kn" as Language, spending_limit_inr: 2000 });
   const [machine, setMachine] = useState({ name: "Main grinder motor", motor_rpm: 2880, bearing_model: "6205-2RS" });
 
+  // Re-check every 5 s until the server (and its database) answers, so the pill turns green by itself.
   useEffect(() => {
-    api.health().then(() => setBackendUp(true)).catch(() => setBackendUp(false));
-  }, []);
+    if (backendUp) return;
+    const check = () => api.health()
+      .then(() => { setBackendUp(true); setDbDown(false); })
+      .catch((e) => { setBackendUp(false); setDbDown(e instanceof ApiError && e.status === 503); });
+    if (backendUp === null) void check();
+    const t = setInterval(check, 5000);
+    return () => clearInterval(t);
+  }, [backendUp]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -55,7 +63,8 @@ export default function Setup() {
         <SensorArt className="art-lg" />
         <div className={`backend-pill ${backendUp ? "up" : backendUp === false ? "down" : ""}`}>
           {backendUp === null ? <Loader2 className="spin" size={16} /> : backendUp ? <Server size={16} /> : <ServerOff size={16} />}
-          {backendUp === null ? "Checking server…" : backendUp ? "Server connected" : "Server not reachable — start the backend"}
+          {backendUp === null ? "Checking server…" : backendUp ? "Server connected"
+            : dbDown ? "Server up, database down — start Postgres" : "Server not reachable — start the backend"}
         </div>
         {existing && (
           <button className="btn btn-ghost small" onClick={() => nav("/machine")}>

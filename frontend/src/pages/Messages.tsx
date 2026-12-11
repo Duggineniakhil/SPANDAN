@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import MachineFrame from "../components/MachineFrame";
 import { MESSAGE_LABEL, useCloud } from "../components/RepairPanel";
 import type { Message, Owner } from "../lib/api";
+import ServerNote from "../components/ServerNote";
 
 export default function Messages() {
   return (
@@ -34,7 +35,7 @@ function MessageList({ machineId, owner }: { machineId: string; owner: Owner }) 
       <p className="muted messages-intro">
         What {owner.name} received on WhatsApp/SMS, in their language ({owner.language.toUpperCase()}). Plans also come as a voice note.
       </p>
-      {error && <p className="error small">Cloud not reachable: {error}</p>}
+      <ServerNote error={error} />
       {messages.length === 0 ? (
         <div className="card messages-empty"><InboxIcon size={22} /><p>No messages yet. They appear here when the machine needs attention.</p></div>
       ) : groups.map(([d, list]) => (

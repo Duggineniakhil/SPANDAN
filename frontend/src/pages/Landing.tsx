@@ -178,7 +178,7 @@ function VideoHero() {
             [ PREDICTIVE MAINTENANCE FOR SMALL FLOUR MILLS ]
           </motion.span>
           <h1 className="hero-title">
-            <RevealText text="Hear the breakdown" />
+            <RevealText text="Hear the breakdown" />{" "}
             <RevealText text="before it happens." delay={0.35} className="volt" />
           </h1>
           <motion.p className="hero-sub" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1 }}>

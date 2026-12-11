@@ -14,6 +14,7 @@ import { can3D } from "../three/support";
 import {
   api, type AnomalyEvent, type AuditEntry, type EventDetail, type FleetMachine, type Stats, type TelemetryPoint,
 } from "../lib/api";
+import ServerNote from "../components/ServerNote";
 
 const REFRESH_MS = 5000;
 const FleetFloor = lazy(() => import("../three/FleetFloor"));
@@ -114,7 +115,7 @@ export default function Dashboard() {
         </div>
         <span className="muted small"><RefreshCw size={13} className={tick % 2 ? "spin-once" : ""} /> live · every {REFRESH_MS / 1000} s</span>
       </header>
-      {error && <p className="error small">Backend: {error}</p>}
+      <ServerNote error={error} />
       {stats && <Kpis s={stats} />}
       {can3D() && fleet.length > 0 && (
         <section className="card floor-card">
@@ -130,7 +131,7 @@ export default function Dashboard() {
       <div className="dash-grid">
         <Fleet fleet={fleet} selected={selected} onSelect={(id) => setParams({ machine: id })} />
         {selected ? <MachineView key={selected} machineId={selected} tick={tick}
-          info={fleet.find((m) => m.machine_id === selected)} /> : <p className="muted">No machines yet.</p>}
+          info={fleet.find((m) => m.machine_id === selected)} /> : !error && <p className="muted">No machines yet. Pair one in Setup and it appears here.</p>}
       </div>
     </main>
   );

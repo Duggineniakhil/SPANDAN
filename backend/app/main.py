@@ -5,10 +5,13 @@ from collections.abc import AsyncIterator
 from fastapi import APIRouter, Depends, FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import OperationalError
 
 from app.api import dashboard, events, feedback, machines, mechanics, owners, plans, sim, telemetry, voice
 from app.approval.sweep import sweep_loop
 from app.config import get_settings
+from app.db import engine
 from app.security import authorize
 
 
@@ -48,6 +51,12 @@ api.include_router(mechanics.router)
 app.include_router(api)
 
 
-@app.get("/health", tags=["meta"])
-def health() -> dict[str, str]:
+@app.get("/health", tags=["meta"], responses={503: {"description": "The database is not reachable"}})
+def health():
+    """ok only if the database answers too: the web app's setup screen shows this to the person running the demo."""
+    try:
+        with engine.connect() as conn:
+            conn.execute(text("SELECT 1"))
+    except OperationalError:
+        return JSONResponse({"status": "database_down"}, status_code=status.HTTP_503_SERVICE_UNAVAILABLE)
     return {"status": "ok"}

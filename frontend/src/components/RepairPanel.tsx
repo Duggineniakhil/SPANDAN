@@ -10,6 +10,7 @@ import JobCardForm, { ACTUAL_FAULTS } from "./JobCardForm";
 import { Tilt } from "./Tilt";
 import VoicePanel from "./VoicePanel";
 import { api, type EventDetail, type Health, type Job, type Message, type Owner, type Plan, type PlanAction } from "../lib/api";
+import ServerNote from "./ServerNote";
 
 const POLL_MS = 3000;
 
@@ -145,7 +146,7 @@ export default function RepairPanel({ machineId, owner, onRepaired, onFalseAlarm
         <h2><Stethoscope size={18} /> Cloud diagnosis &amp; repair plan</h2>
         <span className="muted small">owner's app view · {owner.language.toUpperCase()}</span>
       </div>
-      {error && <p className="error small">Backend: {error}</p>}
+      <ServerNote error={error} />
 
       {!event ? (
         <div className="repair-empty">

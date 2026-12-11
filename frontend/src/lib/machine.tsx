@@ -3,7 +3,7 @@
  * running (and uploading) while the user moves between Machine, Signals and Messages, like the phone app would.
  */
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, session, type Machine, type Owner } from "./api";
+import { ApiError, api, session, type Machine, type Owner } from "./api";
 import { Gateway, type GatewayState } from "./gateway";
 
 export interface MachineCtx {
@@ -12,7 +12,7 @@ export interface MachineCtx {
   owner: Owner | null;
   gw: Gateway | null;
   state: GatewayState | null;
-  error: string | null;
+  error: { message: string; status: number } | null;
   /** Re-read the session (after setup) and start the sensor; baseline = learn normal vibration from scratch. */
   connect: (opts?: { baseline?: boolean }) => void;
 }
@@ -24,7 +24,7 @@ export function MachineProvider({ children }: { children: ReactNode }) {
   const [machine, setMachine] = useState<Machine | null>(null);
   const [owner, setOwner] = useState<Owner | null>(null);
   const [state, setState] = useState<GatewayState | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; status: number } | null>(null);
   const [gw, setGw] = useState<Gateway | null>(null);
   const baselineNext = useRef(false);
   const [generation, setGeneration] = useState(0);
@@ -55,7 +55,7 @@ export function MachineProvider({ children }: { children: ReactNode }) {
       } else if (!g.resume()) {
         void g.startBaseline(); // no baseline on this device (new browser, or cleared): learn it again
       }
-    }).catch((e) => !cancelled && setError((e as Error).message));
+    }).catch((e) => !cancelled && setError({ message: (e as Error).message, status: e instanceof ApiError ? e.status : 0 }));
     return () => {
       cancelled = true;
       unsub();
