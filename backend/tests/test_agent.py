@@ -439,3 +439,11 @@ def test_mixed_script_with_part_codes_is_accepted(ctx):
     text = "ನಮಸ್ಕಾರ, ಮೋಟಾರ್ ಬೇರಿಂಗ್ ಸವೆದಿದೆ. Kaveri Spares ಇಂದ 6205-2RS ಬೇರಿಂಗ್ ₹1,180. ಒಟ್ಟು ₹1,580, ಸಮಯ 16:00. ಹೌದು ಅಥವಾ ಇಲ್ಲ?"
     out, err = call(ctx, "submit_plan", quote_id=qid, slot_id=sid, fault_code="bearing_outer", summary_en="x", voice_script=text)
     assert not err, out
+
+
+def test_a_word_from_another_indian_script_is_refused(ctx):
+    """Seen live: a Kannada plan message with a Hindi word (Devanagari) in it. The model is told to rewrite it."""
+    qid, sid = _quote_and_slot(ctx)
+    text = "ನಮಸ್ಕಾರ, ಬೇರಿಂಗ್ ದೋಷ ಇದೆ. ಇದರ समाधानಕ್ಕೆ Kaveri Spares ಇಂದ ₹1,180. ಒಟ್ಟು ₹1,580, ಸಮಯ 16:00. ಹೌದು ಅಥವಾ ಇಲ್ಲ?"
+    out, err = call(ctx, "submit_plan", quote_id=qid, slot_id=sid, fault_code="bearing_outer", summary_en="x", voice_script=text)
+    assert err and "another language" in out["error"] and "Devanagari" in out["error"], out

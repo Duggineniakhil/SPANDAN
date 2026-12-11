@@ -1,7 +1,7 @@
 """owner messages out by WhatsApp/SMS: sent_at, external_id, send_attempts
 
 Revision ID: d5a7c3e9f2b1
-Revises: c3e8f1a2b9d4
+Revises: d5a1c7e3f2b8
 Create Date: 2026-12-04 16:00:00
 """
 from collections.abc import Sequence
@@ -10,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = 'd5a7c3e9f2b1'
-down_revision: str | None = 'c3e8f1a2b9d4'
+down_revision: str | None = 'd5a1c7e3f2b8'
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

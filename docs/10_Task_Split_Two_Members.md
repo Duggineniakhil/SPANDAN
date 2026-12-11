@@ -50,7 +50,7 @@ Until the other side is ready, each member mocks the other: M1 uses a mock serve
 - [ ] **M1-15** TFLite inference on phone → anomaly score
 - [ ] **M1-16** Baseline mode: fit per-machine scaler + threshold (99.5th percentile) on device
 - [ ] **M1-17** Health index (0–100) + EMA smoothing; alert rule (3 consecutive windows over threshold, hysteresis)
-- [ ] **M1-18** Input-silent alert (no window for 5 min)
+- [x] **M1-18** Input-silent alert (no window for 5 min) (web app, 8 Dec 2026: `SilenceWatch` in `frontend/src/lib/gateway.ts`; "Unplug sensor" demo control; banner, owner view and phone log; offline → simulated SMS)
 - [ ] **M1-19** Offline SMS on alert (owner language), only when no network for > 2 min
 - [ ] **M1-20** POST `/events/anomaly` on confirmed anomaly
 
@@ -100,7 +100,7 @@ Until the other side is ready, each member mocks the other: M1 uses a mock serve
 - [x] **M2-19** CWRU + NASA IMS loaders; resample CWRU to 3.2 kHz; split by load/recording (CWRU) and by bearing (IMS) (`ml/spandan_ml/`, run on Kaggle)
 - [x] **M2-20** Bearing geometry table + BPFO/BPFI/BSF/FTF calculator
 - [x] **M2-21** Rule scorer: envelope-spectrum peaks at fault frequencies ± 2 % + harmonics; 1×/2×/harmonics for imbalance/misalignment/looseness
-- [x] **M2-22** Classifier (HistGradientBoosting) on features + rule scores; calibrated top-3 + evidence string; `unknown` when confidence < 0.5 (trained on Kaggle: `ml/results/diagnosis-hgb-v1.joblib`)
+- [x] **M2-22** Classifier (HistGradientBoosting) on features + rule scores; calibrated top-3 + evidence string; `unknown` when confidence < 0.5 (trained on Kaggle: `ml/results/diagnosis-hgb-v1.joblib`; served since 11 Dec 2026: `diagnosis-hgb-v3.joblib`, + cepstrum-pre-whitened squared-envelope evidence)
 - [x] **M2-23** Evaluate diagnosis: accuracy, macro-F1, confusion matrix (CWRU): leave-one-load-out accuracy 0.874, macro-F1 0.846
 - [x] **M2-24** RUL: exponential fit + bootstrap interval → `{low, high}` or `insufficient_data`
 - [x] **M2-25** Evaluate RUL on IMS leave-one-bearing-out: MAE at life checkpoints, interval coverage, width
@@ -145,4 +145,5 @@ Until the other side is ready, each member mocks the other: M1 uses a mock serve
 - M2 has more work, so move **M2-24/M2-25 (RUL)** or **M2-35 (dashboard)** to M1 once M1's anomaly model is done.
 
 ## Deferred (hardware, add later)
-ESP32 firmware, BLE sensor link on the phone (a new `WindowSource`), and recordings from a real motor. Because the replay input already uses the C4 format and the `WindowSource` interface, none of the tasks above change when the hardware is added.
+ESP32 firmware, BLE sensor link on the phone (a new `WindowSource`), and recordings from a real motor.
+**Status (Dec 2026):** the firmware (`firmware/`) and the phone's BLE link (`frontend/src/lib/ble.ts`) are written and agree on the format (host test + fixture); both still need testing on the real board. Recordings still need the hardware. Because the replay input already uses the C4 format and the `WindowSource` interface, none of the tasks above change when the hardware is added.

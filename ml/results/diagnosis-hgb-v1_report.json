@@ -1,5 +1,6 @@
 {
   "version": "diagnosis-hgb-v1",
+  "class_weight": null,
   "classes": [
     "bearing_ball",
     "bearing_inner",
@@ -37,6 +38,7 @@
   ],
   "leave_one_load_out": {
     "n": 595,
+    "missed_fault_rate": 0.0,
     "accuracy": 0.8739,
     "macro_f1": 0.8462,
     "confusion": {
@@ -74,10 +76,52 @@
       ]
     },
     "unknown_rate": 0.0958,
-    "accuracy_when_confident": 0.9275
+    "accuracy_when_confident": 0.9275,
+    "per_alert": {
+      "n": 127,
+      "missed_fault_rate": 0.0,
+      "accuracy": 0.9055,
+      "macro_f1": 0.8921,
+      "confusion": {
+        "labels": [
+          "bearing_ball",
+          "bearing_inner",
+          "bearing_outer",
+          "normal"
+        ],
+        "matrix": [
+          [
+            18,
+            1,
+            5,
+            0
+          ],
+          [
+            3,
+            18,
+            3,
+            0
+          ],
+          [
+            0,
+            0,
+            54,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            25
+          ]
+        ]
+      },
+      "windows_per_alert": 3
+    }
   },
   "grouped_5fold_by_recording": {
     "n": 595,
+    "missed_fault_rate": 0.0065,
     "accuracy": 0.8487,
     "macro_f1": 0.8209,
     "confusion": {
@@ -115,10 +159,135 @@
       ]
     },
     "unknown_rate": 0.0924,
-    "accuracy_when_confident": 0.8815
+    "accuracy_when_confident": 0.8815,
+    "per_alert": {
+      "n": 127,
+      "missed_fault_rate": 0.0,
+      "accuracy": 0.874,
+      "macro_f1": 0.8547,
+      "confusion": {
+        "labels": [
+          "bearing_ball",
+          "bearing_inner",
+          "bearing_outer",
+          "normal"
+        ],
+        "matrix": [
+          [
+            16,
+            1,
+            7,
+            0
+          ],
+          [
+            5,
+            17,
+            2,
+            0
+          ],
+          [
+            1,
+            0,
+            53,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            25
+          ]
+        ]
+      },
+      "windows_per_alert": 3
+    }
+  },
+  "leave_one_fault_size_out": {
+    "n": 595,
+    "missed_fault_rate": 0.0196,
+    "accuracy": 0.716,
+    "macro_f1": 0.6901,
+    "confusion": {
+      "labels": [
+        "bearing_ball",
+        "bearing_inner",
+        "bearing_outer",
+        "normal"
+      ],
+      "matrix": [
+        [
+          59,
+          9,
+          32,
+          8
+        ],
+        [
+          46,
+          55,
+          6,
+          1
+        ],
+        [
+          43,
+          24,
+          176,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          136
+        ]
+      ]
+    },
+    "unknown_rate": 0.3092,
+    "accuracy_when_confident": 0.781,
+    "per_alert": {
+      "n": 127,
+      "missed_fault_rate": 0.0098,
+      "accuracy": 0.7008,
+      "macro_f1": 0.6938,
+      "confusion": {
+        "labels": [
+          "bearing_ball",
+          "bearing_inner",
+          "bearing_outer",
+          "normal"
+        ],
+        "matrix": [
+          [
+            14,
+            2,
+            7,
+            1
+          ],
+          [
+            11,
+            13,
+            0,
+            0
+          ],
+          [
+            10,
+            7,
+            37,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            25
+          ]
+        ]
+      },
+      "windows_per_alert": 3
+    }
   },
   "rules_only": {
     "n": 595,
+    "missed_fault_rate": 0.3813,
     "accuracy": 0.6807,
     "macro_f1": 0.5864,
     "confusion": {
@@ -165,5 +334,5 @@
     "bearing_outer": 27,
     "bearing_ball": 12
   },
-  "runtime_s": 26.7
+  "runtime_s": 46.7
 }
