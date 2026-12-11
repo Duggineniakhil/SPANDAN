@@ -7,6 +7,13 @@ Evaluation never mixes windows of one recording across train and test:
   * leave-one-load-out (train on 3 motor loads, test on the 4th), the main number
   * grouped 5-fold by recording, as a second view
 Also reported: the physics rules alone (no training) on the same windows.
+
+Two versions are trained side by side on the same windows and splits:
+  * v1: the original 25 features, no class weights (the served model)
+  * v2: + finer bearing features (`added_in_v2`: 1×BSF, cage rate, 2nd harmonics, two more envelope
+    bands, envelope kurtosis, ball-vs-race ratios) and balanced class weights, because v1's weakest class
+    was ball (65/108 right, 30 called outer) and outer had 2× the windows of ball and inner.
+`compare` says whether v2 earns the switch; the backend keeps serving v1 until the config is changed.
 """
 import json
 import time
@@ -23,6 +30,8 @@ from sklearn.model_selection import GroupKFold, LeaveOneGroupOut
 from app.analytics.rules import STANDS_OUT
 
 VERSION = "diagnosis-hgb-v1"
+V2 = "diagnosis-hgb-v2"
+VERSIONS = {VERSION: {"v2_features": False, "balanced": False}, V2: {"v2_features": True, "balanced": True}}
 UNKNOWN_BELOW = 0.5
 
 
@@ -36,11 +45,13 @@ class Dataset:
     meta: list[dict] = field(default_factory=list)
 
 
-def build_dataset(rows: list[dict]) -> Dataset:
+def build_dataset(rows: list[dict], version: str = VERSION) -> Dataset:
     """rows: {"features": {...}, "label", "recording_id", "load_hp", ...}"""
-    from spandan_ml.features import NOT_FOR_MODEL
+    from spandan_ml.features import NOT_FOR_MODEL, added_in_v2
 
     names = sorted(set.intersection(*(set(r["features"]) for r in rows)) - NOT_FOR_MODEL)
+    if not VERSIONS[version]["v2_features"]:
+        names = [n for n in names if not added_in_v2(n)]
     X = np.array([[r["features"][n] for n in names] for r in rows], dtype=float)
     X = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
     return Dataset(X, np.array([r["label"] for r in rows]), np.array([r["recording_id"] for r in rows]),
@@ -48,12 +59,13 @@ def build_dataset(rows: list[dict]) -> Dataset:
                    [{k: v for k, v in r.items() if k != "features"} for r in rows])
 
 
-def make_model(groups: np.ndarray | None = None, X=None, y=None, seed: int = 0):
+def make_model(groups: np.ndarray | None = None, X=None, y=None, seed: int = 0, balanced: bool = False):
     n = len(y) if y is not None else 1000
     # default min leaf (20) can't split small folds; scale it with the data
     base = HistGradientBoostingClassifier(max_iter=200, learning_rate=0.08, max_leaf_nodes=15,
                                           min_samples_leaf=max(3, min(20, n // 40)),
-                                          l2_regularization=1.0, random_state=seed)
+                                          l2_regularization=1.0, random_state=seed,
+                                          class_weight="balanced" if balanced else None)
     if groups is None or len(set(groups)) < 3:
         return CalibratedClassifierCV(base, method="sigmoid", cv=3)
     cv = list(GroupKFold(n_splits=min(3, len(set(groups)))).split(X, y, groups))  # calibrate on held-out recordings
@@ -80,9 +92,10 @@ def rules_only(ds: Dataset, classes: list[str]) -> np.ndarray:
     return np.array(out)
 
 
-def evaluate(ds: Dataset, seed: int = 0) -> dict:
+def evaluate(ds: Dataset, seed: int = 0, version: str = VERSION) -> dict:
     classes = sorted(str(c) for c in set(ds.y))
-    report: dict = {"version": VERSION, "classes": classes, "n_windows": int(len(ds.y)),
+    balanced = VERSIONS[version]["balanced"]
+    report: dict = {"version": version, "class_weight": "balanced" if balanced else None, "classes": classes, "n_windows": int(len(ds.y)),
                     "n_recordings": int(len(set(ds.recording))), "features": ds.feature_names}
 
     def run(splitter, groups, name):
@@ -91,7 +104,7 @@ def evaluate(ds: Dataset, seed: int = 0) -> dict:
         for tr, te in splitter.split(ds.X, ds.y, groups):
             if len(set(ds.y[tr])) < len(classes):
                 continue  # a fold missing a class can't be trained fairly; skip it
-            model = make_model(ds.recording[tr], ds.X[tr], ds.y[tr], seed).fit(ds.X[tr], ds.y[tr])
+            model = make_model(ds.recording[tr], ds.X[tr], ds.y[tr], seed, balanced).fit(ds.X[tr], ds.y[tr])
             proba = model.predict_proba(ds.X[te])
             pred[te] = model.classes_[proba.argmax(1)]
             conf[te] = proba.max(1)
@@ -110,19 +123,31 @@ def evaluate(ds: Dataset, seed: int = 0) -> dict:
     return report
 
 
-def train_final(ds: Dataset, seed: int = 0):
-    return make_model(ds.recording, ds.X, ds.y, seed).fit(ds.X, ds.y)
+def train_final(ds: Dataset, seed: int = 0, version: str = VERSION):
+    return make_model(ds.recording, ds.X, ds.y, seed, VERSIONS[version]["balanced"]).fit(ds.X, ds.y)
 
 
-def save(model, ds: Dataset, report: dict, out_dir: str | Path, extra: dict | None = None) -> Path:
+def compare(old: dict, new: dict) -> dict:
+    """Does `new` earn the switch? It must beat `old` on the main split (leave-one-load-out accuracy and
+    macro F1) and not lose more than one point on the grouped 5-fold view."""
+    keys = ("leave_one_load_out", "grouped_5fold_by_recording")
+    delta = {k: {m: round(new[k][m] - old[k][m], 4) for m in ("accuracy", "macro_f1")} for k in keys}
+    lolo, g5 = delta["leave_one_load_out"], delta["grouped_5fold_by_recording"]
+    better = lolo["accuracy"] > 0 and lolo["macro_f1"] >= 0 and g5["accuracy"] >= -0.01
+    return {"old": old["version"], "new": new["version"], "delta": delta,
+            "use": new["version"] if better else old["version"]}
+
+
+def save(model, ds: Dataset, report: dict, out_dir: str | Path, extra: dict | None = None,
+         version: str = VERSION) -> Path:
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    artifact = {"model": model, "version": VERSION, "feature_names": ds.feature_names,
+    artifact = {"model": model, "version": version, "feature_names": ds.feature_names,
                 "classes": [str(c) for c in model.classes_], "unknown_below": UNKNOWN_BELOW,
                 "trained_at": time.strftime("%Y-%m-%dT%H:%M:%S"), **(extra or {})}
-    path = out / f"{VERSION}.joblib"
+    path = out / f"{version}.joblib"
     joblib.dump(artifact, path)
-    (out / f"{VERSION}_report.json").write_text(json.dumps(report, indent=2))
+    (out / f"{version}_report.json").write_text(json.dumps(report, indent=2))
     return path
 
 

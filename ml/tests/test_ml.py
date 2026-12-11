@@ -84,6 +84,35 @@ def test_window_features_are_finite():
     assert len(windows(np.zeros(3200 * 6), 3200, 2.0, 1.0)) == 5
 
 
+def test_v2_bearing_features_point_at_the_damaged_part():
+    # ball faults were v1's weakest class (mostly called outer); the v2 ratios must separate them
+    f = {fault: window_features(generate_window(fault, 0.6, rpm=1797, seconds=2, seed=3).y, 3200, rpm=1797,
+                                bearing_model="6205")
+         for fault in ("bearing_ball", "bearing_outer", "bearing_inner", "none")}
+    assert f["bearing_ball"]["ball_vs_outer"] > 1 > f["bearing_outer"]["ball_vs_outer"] + 2
+    assert f["bearing_ball"]["ball_vs_inner"] > 1 > f["bearing_inner"]["ball_vs_inner"] + 2
+    assert f["bearing_ball"]["envb800_bsf_2x"] > 3 * f["none"]["envb800_bsf_2x"]
+    assert all(np.isfinite(v) for d in f.values() for v in d.values())
+
+
+def test_v1_keeps_its_features_and_compare_needs_a_real_win():
+    from spandan_ml.diagnosis import V2, VERSION, build_dataset, compare
+    rows = [{"features": window_features(generate_window(fault, 0.5, seconds=2, seed=i).y, 3200, rpm=2880,
+                                         bearing_model="6205"),
+             "label": fault, "recording_id": f"{fault}{i}", "load_hp": i} for fault in ("none", "bearing_ball")
+            for i in range(2)]
+    v1, v2 = build_dataset(rows, VERSION), build_dataset(rows, V2)
+    assert len(v1.feature_names) == 25 and "ball_vs_outer" not in v1.feature_names  # served artifact unchanged
+    assert set(v1.feature_names) < set(v2.feature_names) and "ball_vs_outer" in v2.feature_names
+
+    def rep(version, lolo, g5):
+        return {"version": version, "leave_one_load_out": {"accuracy": lolo, "macro_f1": lolo},
+                "grouped_5fold_by_recording": {"accuracy": g5, "macro_f1": g5}}
+    assert compare(rep(VERSION, .874, .849), rep(V2, .91, .86))["use"] == V2
+    assert compare(rep(VERSION, .874, .849), rep(V2, .874, .90))["use"] == VERSION   # no gain on the main split
+    assert compare(rep(VERSION, .874, .849), rep(V2, .92, .82))["use"] == VERSION    # lost on the other view
+
+
 def test_cwru_pipeline_end_to_end(cwru_root, tmp_path):
     report = run_cwru(str(cwru_root), str(tmp_path), window_s=2.0, hop_s=1.0, max_windows=4, n_jobs=1)
     for key in ("leave_one_load_out", "grouped_5fold_by_recording", "rules_only"):
@@ -92,6 +121,10 @@ def test_cwru_pipeline_end_to_end(cwru_root, tmp_path):
     assert report["n_recordings"] == 16
     saved = json.loads((tmp_path / "diagnosis-hgb-v1_report.json").read_text())
     assert saved["classes"] == ["bearing_ball", "bearing_inner", "bearing_outer", "normal"]
+    v2 = json.loads((tmp_path / "diagnosis-hgb-v2_report.json").read_text())
+    assert v2["class_weight"] == "balanced" and len(v2["features"]) > len(saved["features"])
+    assert report["comparison"]["use"] in ("diagnosis-hgb-v1", "diagnosis-hgb-v2")
+    assert (tmp_path / "diagnosis_comparison.json").exists() and (tmp_path / "confusion_rules_only_v2.png").exists()
     manifest = list(csv.DictReader((tmp_path / "cwru_manifest.csv").open()))
     assert len(manifest) == 16
 
