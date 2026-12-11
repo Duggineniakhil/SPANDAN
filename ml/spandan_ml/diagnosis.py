@@ -6,6 +6,9 @@ evidence, `unknown` when the top confidence is below 0.5.
 Evaluation never mixes windows of one recording across train and test:
   * leave-one-load-out (train on 3 motor loads, test on the 4th), the main number
   * grouped 5-fold by recording, as a second view
+  * leave one fault size out (train on two of 0.007/0.014/0.021", test on the third): the test bearings were never
+    seen in training. CWRU's load splits keep the same physical bearings on both sides (Hendriks et al., MSSP 2022),
+    so this is the honest "new bearing" number. CWRU has one healthy bearing; its loads are spread over the folds.
 Also reported: the physics rules alone (no training) on the same windows.
 
 Two versions are trained side by side on the same windows and splits:
@@ -27,7 +30,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 from sklearn.model_selection import GroupKFold, LeaveOneGroupOut
 
@@ -36,8 +39,14 @@ from app.analytics.rules import STANDS_OUT
 VERSION = "diagnosis-hgb-v1"
 V2 = "diagnosis-hgb-v2"
 LONG = "diagnosis-hgb-v1-w5"   # v1's features and settings, trained and tested on 5 s windows (the sensor sends 10 s)
-VERSIONS = {VERSION: {"v2_features": False, "balanced": False}, V2: {"v2_features": True, "balanced": True},
-            LONG: {"v2_features": False, "balanced": False}}
+V3 = "diagnosis-hgb-v3"        # v1 + SES evidence after cepstrum pre-whitening / spectral-kurtosis band
+V3_RF = "diagnosis-rf-v3"      # same features, random forest (held up best under honest CWRU splits)
+# extra: feature groups added to v1's 25 ("v2" = added_in_v2, "ses" = is_ses_feature)
+VERSIONS = {VERSION: {"extra": (), "balanced": False, "model": "hgb"},
+            V2: {"extra": ("v2",), "balanced": True, "model": "hgb"},
+            LONG: {"extra": (), "balanced": False, "model": "hgb"},
+            V3: {"extra": ("ses",), "balanced": False, "model": "hgb"},
+            V3_RF: {"extra": ("ses",), "balanced": False, "model": "rf"}}
 ALERT_WINDOWS = 3
 UNKNOWN_BELOW = 0.5
 
@@ -54,11 +63,11 @@ class Dataset:
 
 def build_dataset(rows: list[dict], version: str = VERSION) -> Dataset:
     """rows: {"features": {...}, "label", "recording_id", "load_hp", ...}"""
-    from spandan_ml.features import NOT_FOR_MODEL, added_in_v2
+    from spandan_ml.features import NOT_FOR_MODEL, added_in_v2, is_ses_feature
 
     names = sorted(set.intersection(*(set(r["features"]) for r in rows)) - NOT_FOR_MODEL)
-    if not VERSIONS[version]["v2_features"]:
-        names = [n for n in names if not added_in_v2(n)]
+    extra = VERSIONS[version]["extra"]
+    names = [n for n in names if not (added_in_v2(n) and "v2" not in extra) and not (is_ses_feature(n) and "ses" not in extra)]
     X = np.array([[r["features"][n] for n in names] for r in rows], dtype=float)
     X = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
     return Dataset(X, np.array([r["label"] for r in rows]), np.array([r["recording_id"] for r in rows]),
@@ -66,13 +75,17 @@ def build_dataset(rows: list[dict], version: str = VERSION) -> Dataset:
                    [{k: v for k, v in r.items() if k != "features"} for r in rows])
 
 
-def make_model(groups: np.ndarray | None = None, X=None, y=None, seed: int = 0, balanced: bool = False):
+def make_model(groups: np.ndarray | None = None, X=None, y=None, seed: int = 0, balanced: bool = False,
+               kind: str = "hgb"):
     n = len(y) if y is not None else 1000
     # default min leaf (20) can't split small folds; scale it with the data
     base = HistGradientBoostingClassifier(max_iter=200, learning_rate=0.08, max_leaf_nodes=15,
                                           min_samples_leaf=max(3, min(20, n // 40)),
                                           l2_regularization=1.0, random_state=seed,
                                           class_weight="balanced" if balanced else None)
+    if kind == "rf":
+        base = RandomForestClassifier(n_estimators=400, min_samples_leaf=max(2, min(10, n // 80)), max_features="sqrt",
+                                      class_weight="balanced" if balanced else None, n_jobs=-1, random_state=seed)
     if groups is None or len(set(groups)) < 3:
         return CalibratedClassifierCV(base, method="sigmoid", cv=3)
     cv = list(GroupKFold(n_splits=min(3, len(set(groups)))).split(X, y, groups))  # calibrate on held-out recordings
@@ -114,10 +127,19 @@ def rules_only(ds: Dataset, classes: list[str]) -> np.ndarray:
     return np.array(out)
 
 
+def fault_size_groups(ds: Dataset) -> np.ndarray | None:
+    """Fold per fault size (0.007/0.014/0.021"); the healthy bearing's recordings spread over the folds by load."""
+    sizes = [str(m.get("fault_size") or "").split("@")[0] for m in ds.meta]
+    found = sorted({z for z in sizes if z})
+    if len(found) < 2:
+        return None
+    return np.array([z if z else found[int(ds.load[i]) % len(found)] for i, z in enumerate(sizes)])
+
+
 def evaluate(ds: Dataset, seed: int = 0, version: str = VERSION, alert_step: int = 2) -> dict:
     """alert_step: windows between non-overlapping ones (window length / hop)."""
     classes = sorted(str(c) for c in set(ds.y))
-    balanced = VERSIONS[version]["balanced"]
+    balanced, kind = VERSIONS[version]["balanced"], VERSIONS[version]["model"]
     report: dict = {"version": version, "class_weight": "balanced" if balanced else None, "classes": classes, "n_windows": int(len(ds.y)),
                     "n_recordings": int(len(set(ds.recording))), "features": ds.feature_names}
 
@@ -128,7 +150,7 @@ def evaluate(ds: Dataset, seed: int = 0, version: str = VERSION, alert_step: int
         for tr, te in splitter.split(ds.X, ds.y, groups):
             if len(set(ds.y[tr])) < len(classes):
                 continue  # a fold missing a class can't be trained fairly; skip it
-            model = make_model(ds.recording[tr], ds.X[tr], ds.y[tr], seed, balanced).fit(ds.X[tr], ds.y[tr])
+            model = make_model(ds.recording[tr], ds.X[tr], ds.y[tr], seed, balanced, kind).fit(ds.X[tr], ds.y[tr])
             proba = model.predict_proba(ds.X[te])
             pred[te] = model.classes_[proba.argmax(1)]
             conf[te] = proba.max(1)
@@ -150,28 +172,36 @@ def evaluate(ds: Dataset, seed: int = 0, version: str = VERSION, alert_step: int
 
     run(LeaveOneGroupOut(), ds.load, "leave_one_load_out")
     run(GroupKFold(n_splits=min(5, len(set(ds.recording)))), ds.recording, "grouped_5fold_by_recording")
+    sizes = fault_size_groups(ds)
+    if sizes is not None:
+        run(LeaveOneGroupOut(), sizes, "leave_one_fault_size_out")
     report["rules_only"] = _metrics(ds.y, rules_only(ds, classes), classes)
     return report
 
 
 def train_final(ds: Dataset, seed: int = 0, version: str = VERSION):
-    return make_model(ds.recording, ds.X, ds.y, seed, VERSIONS[version]["balanced"]).fit(ds.X, ds.y)
+    v = VERSIONS[version]
+    return make_model(ds.recording, ds.X, ds.y, seed, v["balanced"], v["model"]).fit(ds.X, ds.y)
 
 
 def compare(old: dict, new: dict) -> dict:
     """Does `new` earn the switch? On the main split (leave one load out) it must have higher accuracy, macro F1
     not lower, per-alert accuracy not lower and a missed-fault rate not higher; and it may lose at most one point
-    of accuracy on the grouped 5-fold view."""
+    of accuracy on the grouped 5-fold view and on the new-bearing view (leave one fault size out)."""
     keys = ("leave_one_load_out", "grouped_5fold_by_recording")
     delta = {k: {m: round(new[k][m] - old[k][m], 4) for m in ("accuracy", "macro_f1")} for k in keys}
     lolo, g5 = delta["leave_one_load_out"], delta["grouped_5fold_by_recording"]
     o, n = old["leave_one_load_out"], new["leave_one_load_out"]
+    fs_key = "leave_one_fault_size_out"
+    if fs_key in old and fs_key in new:
+        delta[fs_key] = {m: round(new[fs_key][m] - old[fs_key][m], 4) for m in ("accuracy", "macro_f1")}
     if "missed_fault_rate" in o and "missed_fault_rate" in n:
         lolo["missed_fault_rate"] = round(n["missed_fault_rate"] - o["missed_fault_rate"], 4)
     if "per_alert" in o and "per_alert" in n:
         lolo["per_alert_accuracy"] = round(n["per_alert"]["accuracy"] - o["per_alert"]["accuracy"], 4)
     better = (lolo["accuracy"] > 0 and lolo["macro_f1"] >= 0 and g5["accuracy"] >= -0.01
-              and lolo.get("missed_fault_rate", 0) <= 0 and lolo.get("per_alert_accuracy", 0) >= 0)
+              and lolo.get("missed_fault_rate", 0) <= 0 and lolo.get("per_alert_accuracy", 0) >= 0
+              and delta.get(fs_key, {}).get("accuracy", 0) >= -0.01)
     return {"old": old["version"], "new": new["version"], "delta": delta,
             "use": new["version"] if better else old["version"]}
 

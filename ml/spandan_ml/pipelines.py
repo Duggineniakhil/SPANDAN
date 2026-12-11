@@ -14,7 +14,7 @@ import sklearn
 from joblib import Parallel, delayed
 
 from spandan_ml import TARGET_FS, check_sklearn, cwru, ims
-from spandan_ml.diagnosis import LONG, V2, VERSION, build_dataset, evaluate, pick, plot_confusion, save, train_final
+from spandan_ml.diagnosis import LONG, V2, V3, V3_RF, VERSION, build_dataset, evaluate, pick, plot_confusion, save, train_final
 from spandan_ml.features import window_features, windows
 
 
@@ -26,14 +26,15 @@ def _cwru_rows(rec: cwru.Recording, window_s: float, hop_s: float, max_windows: 
              "fault_size": rec.fault_size, "window": i} for i, w in enumerate(ws)]
 
 
-SUFFIX = {VERSION: "", V2: "_v2", LONG: "_w5"}  # v1 plots keep their old names
+SUFFIX = {VERSION: "", V2: "_v2", LONG: "_w5", V3: "_v3", V3_RF: "_v3rf"}
+SPLITS = ("leave_one_load_out", "grouped_5fold_by_recording", "leave_one_fault_size_out", "rules_only")  # v1 plots keep their old names
 
 
 def run_cwru(root: str, out_dir: str, *, window_s: float = 2.0, hop_s: float = 1.0, max_windows: int = 40,
              long_window_s: float | None = 5.0, include_48k: bool = False, n_jobs: int = -1) -> dict:
     """Discover → manifest → features → evaluation (per window and per alert) → final model + report for:
-    v1 and v2 on `window_s` windows, and v1's setup on `long_window_s` windows (skipped if the recordings are too
-    short). Returns v1's report with `comparison`: which version to serve (`diagnosis.pick`)."""
+    v1, v2, v3 and v3-rf on `window_s` windows, and v1's setup on `long_window_s` windows (skipped if the
+    recordings are too short). Returns v1's report with `comparison`: which version to serve (`diagnosis.pick`)."""
     check_sklearn()  # before the long run, not after
     t0 = time.time()
     out = Path(out_dir)
@@ -64,17 +65,17 @@ def run_cwru(root: str, out_dir: str, *, window_s: float = 2.0, hop_s: float = 1
         path = save(model, ds, report, out, version=version,
                     extra={"window_s": seconds, "fs": TARGET_FS, "bearing": cwru.BEARING,
                            "sklearn_version": sklearn.__version__, "trained_on": "CWRU DE (12 kHz faults + normal)"})
-        for key in ("leave_one_load_out", "grouped_5fold_by_recording", "rules_only"):
+        for key in (k for k in SPLITS if k in report):
             plot_confusion(report, key, out / f"confusion_{key}{SUFFIX[version]}.png")
         summary = {k: {m: report[k].get(m) for m in ("accuracy", "macro_f1", "missed_fault_rate")}
                    | ({"per_alert_accuracy": report[k]["per_alert"]["accuracy"]} if "per_alert" in report[k] else {})
-                   for k in ("leave_one_load_out", "grouped_5fold_by_recording", "rules_only")}
+                   for k in SPLITS if k in report}
         print(json.dumps(summary, indent=2))
         print(f"model → {path}")
         return report
 
     rows = rows_for(window_s)
-    reports = {v: train(rows, v, window_s) for v in (VERSION, V2)}
+    reports = {v: train(rows, v, window_s) for v in (VERSION, V2, V3, V3_RF)}
     skipped = None
     if long_window_s:
         long_rows = rows_for(long_window_s)

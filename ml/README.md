@@ -8,7 +8,7 @@ so the model is trained on the same signal-processing and rule code the backend 
 
 | Notebook | Kaggle data to attach | Output → copy into `ml/results/` | Tasks |
 |----------|----------------------|----------------------------------|-------|
-| `notebooks/01_cwru_diagnosis.ipynb` | [`sufian79/cwru-mat-full-dataset`](https://www.kaggle.com/datasets/sufian79/cwru-mat-full-dataset) or [`esraakhaled299/cwru-data`](https://www.kaggle.com/datasets/esraakhaled299/cwru-data) | `diagnosis-hgb-v1`, `-v2`, `-v1-w5` (5 s windows) `.joblib` + `_report.json`, `diagnosis_comparison.json` (which to serve), `cwru_manifest.csv`, `confusion_*.png` | M2-19, M2-22, M2-23 |
+| `notebooks/01_cwru_diagnosis.ipynb` | [`sufian79/cwru-mat-full-dataset`](https://www.kaggle.com/datasets/sufian79/cwru-mat-full-dataset) or [`esraakhaled299/cwru-data`](https://www.kaggle.com/datasets/esraakhaled299/cwru-data) | `diagnosis-hgb-v1` (served), candidates `-hgb-v2`, `-hgb-v3`, `-rf-v3`, `-hgb-v1-w5` `.joblib` + `_report.json`, `diagnosis_comparison.json` (which to serve), `cwru_manifest.csv`, `confusion_*.png` | M2-19, M2-22, M2-23 |
 | `notebooks/02_ims_indicators.ipynb` | [`vinayak123tyagi/bearing-dataset`](https://www.kaggle.com/datasets/vinayak123tyagi/bearing-dataset) (6.5 GB) | `ims_test{1,2,3}_indicators.csv` | M2-19 (input for M2-24, M2-25) |
 
 ## On Kaggle

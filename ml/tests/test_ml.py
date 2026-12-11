@@ -146,10 +146,45 @@ def test_cwru_pipeline_end_to_end(cwru_root, tmp_path):
 
 def test_long_window_candidate_is_trained_and_compared(cwru_root, tmp_path):
     report = run_cwru(str(cwru_root), str(tmp_path), max_windows=4, long_window_s=2.5, n_jobs=1)
-    assert [c["new"] for c in report["comparison"]["candidates"]] == ["diagnosis-hgb-v2", "diagnosis-hgb-v1-w5"]
+    assert [c["new"] for c in report["comparison"]["candidates"]] == [
+        "diagnosis-hgb-v2", "diagnosis-hgb-v3", "diagnosis-rf-v3", "diagnosis-hgb-v1-w5"]
     art = joblib.load(tmp_path / "diagnosis-hgb-v1-w5.joblib")
     assert art["window_s"] == 2.5 and art["feature_names"] == joblib.load(tmp_path / "diagnosis-hgb-v1.joblib")["feature_names"]
     assert (tmp_path / "confusion_leave_one_load_out_w5.png").exists()
+
+
+def test_ses_evidence_points_at_the_damaged_part():
+    # cepstrum pre-whitening + squared envelope spectrum (Smith & Randall 2015), and the spectral-kurtosis band
+    f = {fault: window_features(generate_window(fault, 0.5, rpm=1797, seconds=2, seed=4).y, 3200, rpm=1797,
+                                bearing_model="6205")
+         for fault in ("bearing_ball", "bearing_outer", "bearing_inner", "none")}
+    for src in ("cpw", "sk"):
+        assert f["bearing_ball"][f"ses_{src}_ball_vs_outer"] > 1 > 0 > f["bearing_outer"][f"ses_{src}_ball_vs_outer"]
+        assert f["bearing_inner"][f"ses_{src}_inner_vs_outer"] > 0.5 > f["bearing_outer"][f"ses_{src}_inner_vs_outer"]
+        assert f["bearing_outer"][f"ses_{src}_bpfo"] > f["none"][f"ses_{src}_bpfo"] + 1
+
+
+def test_v3_adds_ses_features_only():
+    from spandan_ml.diagnosis import V3, V3_RF, VERSION, build_dataset
+    rows = [{"features": window_features(generate_window(fault, 0.5, seconds=2, seed=i).y, 3200, rpm=2880,
+                                         bearing_model="6205"),
+             "label": fault, "recording_id": f"{fault}{i}", "load_hp": i} for fault in ("none", "bearing_ball")
+            for i in range(2)]
+    v1, v3, rf = (build_dataset(rows, v).feature_names for v in (VERSION, V3, V3_RF))
+    assert len(v1) == 25 and v3 == rf and set(v1) < set(v3)
+    assert all(n.startswith("ses_") for n in set(v3) - set(v1)) and "ball_vs_outer" not in v3
+
+
+def test_fault_size_split_keeps_each_bearing_on_one_side():
+    from spandan_ml.diagnosis import Dataset, fault_size_groups
+    meta = [{"fault_size": z} for z in ("007", "014@6", "021", "007@3", "", "", "", "")]
+    ds = Dataset(np.zeros((8, 1)), np.array(["b"] * 4 + ["normal"] * 4), np.arange(8).astype(str),
+                 np.array([0, 0, 0, 0, 0, 1, 2, 3]), ["x"], meta)
+    g = fault_size_groups(ds)
+    assert list(g[:4]) == ["007", "014", "021", "007"]          # @position ignored: same size, different bearing
+    assert list(g[4:]) == ["007", "014", "021", "007"]          # the one healthy bearing spread by load
+    one = Dataset(ds.X, ds.y, ds.recording, ds.load, ds.feature_names, [{"fault_size": "007"}] * 8)
+    assert fault_size_groups(one) is None
 
 
 def test_alerts_group_non_overlapping_windows_of_one_recording():

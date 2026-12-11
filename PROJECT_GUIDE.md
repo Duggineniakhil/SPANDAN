@@ -309,7 +309,10 @@ shaft_hz), because CWRU's normal data was recorded at a different rate and would
 
 Every version is also scored **per alert** (an alert's up to 3 non-overlapping windows averaged, as the worker does)
 and by **missed-fault rate** (a real fault called normal). A third candidate, `diagnosis-hgb-v1-w5`, is v1's setup on
-5 s windows (the sensor sends 10 s); the notebook trains it alongside v1 and v2 and `diagnosis.pick` decides (first run: not adopted).
+5 s windows (the sensor sends 10 s); first run: not adopted. Candidates `diagnosis-hgb-v3` / `diagnosis-rf-v3` add
+`is_ses_feature` evidence: the squared envelope spectrum after cepstrum pre-whitening and in the most impulsive band
+(spectral kurtosis), per Smith & Randall's CWRU benchmark. A third view, **leave one fault size out**, tests on bearings
+never seen in training (load splits share physical bearings; Hendriks et al. 2022). `diagnosis.pick` decides.
 
 `scikit-learn==1.9.1` is pinned in both `backend/` and `ml/` so pickles load. Splits are always by recording or
 bearing, never random windows.
