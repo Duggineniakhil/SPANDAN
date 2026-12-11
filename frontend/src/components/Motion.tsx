@@ -14,7 +14,7 @@ export function RevealText({ text, className = "", delay = 0 }: { text: string; 
             transition={{ delay: delay + i * 0.08, duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
             style={{ display: "inline-block" }}
           >
-            {w}&nbsp;
+            {w}{i < words.length - 1 && "\u00a0"}
           </motion.span>
         </span>
       ))}

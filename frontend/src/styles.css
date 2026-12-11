@@ -1,10 +1,10 @@
 /* =========================================================
    SPANDAN — black + volt. One accent, used sparingly.
    ========================================================= */
-/* Dark is the default; light comes from [data-theme="light"] on <html> (lib/theme.ts). 3D stages, the hero
-   video and the nav over it stay dark in both themes, like screens set into the page. */
+/* Dark is the default; light comes from [data-theme="light"] on <html> (lib/theme.ts). 3D stages stay dark in
+   both themes, like screens set into the page. The hero has its own light look (see "hero, light"). */
 :root,
-[data-theme="light"] :is(.stage, .hero, .nav-clear) {
+[data-theme="light"] .stage {
   --black: #000;
   --bg: #050505;
   --surface: #0b0b0b;
@@ -79,7 +79,7 @@
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
 }
-[data-theme="light"] :is(.stage, .hero, .nav-clear) { color: var(--text); color-scheme: dark; }
+[data-theme="light"] .stage { color: var(--text); color-scheme: dark; }
 [data-theme="light"] .stage { background: var(--bg); }
 
 * { box-sizing: border-box; }
@@ -128,7 +128,12 @@ p { line-height: 1.6; margin: 0; }
 .btn.big { padding: 20px 34px; font-size: 1.1rem; margin-top: 36px; }
 
 /* ---------- hero ---------- */
-.hero { position: relative; height: 100vh; min-height: 640px; display: grid; place-items: center; overflow: hidden; isolation: isolate; }
+/* Grows with its content (never a fixed 100vh), with room kept for the nav above and the ticker below,
+   so the tag, title, buttons and ticker can't run into each other on short or narrow screens. */
+.hero {
+  position: relative; min-height: max(620px, 100svh); display: flex; flex-direction: column; align-items: center;
+  justify-content: center; padding: clamp(112px, 15vh, 160px) 0 clamp(92px, 12vh, 124px); overflow: hidden; isolation: isolate;
+}
 .hero-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -3; filter: grayscale(0.85) contrast(1.15) brightness(0.75); }
 .hero-shade {
   position: absolute; inset: 0; z-index: -2;
@@ -152,19 +157,42 @@ p { line-height: 1.6; margin: 0; }
 .hud-label.tr { right: 32px; }
 .hud-label.tl::first-letter { color: var(--volt-ink); }
 
-.hero-content { position: relative; text-align: center; padding: 0 24px; max-width: 1100px; display: flex; flex-direction: column; align-items: center; }
-.hero-tag { color: var(--volt-ink); margin-bottom: 28px; }
-.hero-title { font-size: clamp(3rem, 9vw, 8.4rem); line-height: 0.92; font-weight: 600; letter-spacing: -0.055em; }
-.hero-title > span { display: block; }
+.hero-content { position: relative; text-align: center; padding: 0 24px; width: 100%; max-width: 1400px; display: flex; flex-direction: column; align-items: center; }
+.hero-tag { color: var(--volt-ink); margin-bottom: clamp(18px, 3vh, 28px); }
+/* Always two lines: sized by width and height, each line kept whole ("Hear the breakdown" is ~9 em wide). */
+.hero-title { font-size: clamp(2.6rem, min(7.4vw, 12vh), 7.4rem); line-height: 0.95; font-weight: 600; letter-spacing: -0.05em; }
+.hero-title > span { display: block; white-space: nowrap; }
+@media (max-width: 699px) { .hero-title { font-size: calc((100vw - 40px) / 9.2); } }
 .reveal-word { display: inline-block; overflow: hidden; vertical-align: bottom; padding-bottom: 0.06em; }
-.hero-sub { margin-top: 30px; font-size: clamp(1rem, 1.6vw, 1.2rem); color: #d0d0d0; max-width: 620px; }
+.hero-sub { margin-top: clamp(18px, 3.4vh, 30px); font-size: clamp(1rem, 1.6vw, 1.2rem); color: #d0d0d0; max-width: 620px; }
 .type { color: var(--volt-ink); }
 .caret { color: var(--volt-ink); animation: blink 0.9s steps(1) infinite; }
-.hero-cta { display: flex; gap: 12px; justify-content: center; margin-top: 38px; flex-wrap: wrap; }
+.hero-cta { display: flex; gap: 12px; justify-content: center; margin-top: clamp(22px, 4vh, 38px); flex-wrap: wrap; }
 .hero-ticker {
   position: absolute; bottom: 24px; left: 0; right: 0; display: flex; justify-content: center; gap: clamp(14px, 3vw, 40px);
   color: #ffffff80; flex-wrap: wrap; padding: 0 18px;
 }
+
+/* ---------- hero, light: a bright, washed-out mill with dark type and a volt highlighter ---------- */
+[data-theme="light"] .hero-video { filter: grayscale(1) contrast(0.85) brightness(1.35); }
+[data-theme="light"] .hero-shade {
+  background:
+    radial-gradient(ellipse 65% 55% at 50% 48%, rgba(244, 244, 239, 0.72), rgba(244, 244, 239, 0.9)),
+    linear-gradient(to bottom, rgba(244, 244, 239, 0.55) 0%, rgba(244, 244, 239, 0.2) 45%, var(--bg) 100%);
+}
+[data-theme="light"] .hero .grain { opacity: 0.05; }
+[data-theme="light"] .hud-corner { border-color: #00000040; }
+[data-theme="light"] .hud-label { color: #0000008c; }
+[data-theme="light"] .hero-title { color: var(--text); }
+[data-theme="light"] .hero-title .volt { color: var(--text); }
+[data-theme="light"] .hero-title .volt .reveal-word > span {
+  background: linear-gradient(transparent 58%, var(--volt) 58%, var(--volt) 90%, transparent 90%);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+[data-theme="light"] .hero-sub { color: var(--text-2); }
+[data-theme="light"] .hero-ticker { color: #00000075; }
+[data-theme="light"] .hero-ticker .volt { color: var(--volt-ink); }
+[data-theme="light"] .hero .btn-volt { box-shadow: 0 0 0 1px #00000014, 0 10px 30px -12px rgba(74, 106, 0, 0.55); }
 
 /* ---------- marquee ---------- */
 .marquee { background: var(--volt); color: var(--on-volt); overflow: hidden; border-block: 1px solid var(--volt-ink); }
