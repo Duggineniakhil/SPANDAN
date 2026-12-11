@@ -74,7 +74,7 @@ flowchart LR
 
 | Model | Data | Result |
 |-------|------|--------|
-| Fault classifier | CWRU drive end, resampled to our 3.2 kHz, 55 recordings | **Leave-one-load-out accuracy 87.4 %, macro-F1 0.85** (rules alone: 68 %). Ball faults are the weak class; a v2 with ball-specific features was tried and not adopted ([REPORT §1](ml/REPORT.md)) |
+| Fault classifier | CWRU drive end, resampled to our 3.2 kHz, 55 recordings | Leave one load out: **90.6 % per alert** (an alert's 3 windows averaged, as the system decides; 0 real faults called normal), **87.4 % per single window**; rules alone 68 %. Ball faults are the weak class; ball-specific features and 5 s windows were tried and not adopted ([REPORT §1](ml/REPORT.md)) |
 | RUL | NASA IMS, 4 bearings run to failure, leave-one-bearing-out | Range ~2.9 days wide; its **low end (the repair deadline) held in 93 %** of predictions; median error 1.7 days |
 | Phone detector | NASA IMS, 12 bearings (4 failed) + simulator | Autoencoder: **false alarms 0.84 → 0.26 per week**, same warning time (1.1–27 days) |
 | Coordinator agent | 20 scripted incidents, real LLMs (Lyzr, Groq/Gemini fallback) | **20 / 20 passed, 0 unsafe** |

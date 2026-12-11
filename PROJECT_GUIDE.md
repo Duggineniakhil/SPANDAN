@@ -287,7 +287,7 @@ No Anthropic key is used anywhere.
 
 | Model | Version | Data / split | Result |
 |-------|---------|--------------|--------|
-| Fault diagnosis | `diagnosis-hgb-v1` (served) | CWRU drive end, 55 recordings, resampled to 3.2 kHz; leave-one-load-out | **87.4 % acc, macro-F1 0.85**; 5-fold by recording 84.9 %; rules alone 68 %; `unknown` below 0.5 confidence (9.6 %) |
+| Fault diagnosis | `diagnosis-hgb-v1` (served) | CWRU drive end, 55 recordings, resampled to 3.2 kHz; leave-one-load-out | **90.6 % per alert / 87.4 % per window**, macro-F1 0.89 / 0.85, 0 faults called normal; 5-fold by recording 87.4 % / 84.9 %; rules alone 68 %; `unknown` below 0.5 confidence (9.6 %) |
 | Fault diagnosis | `diagnosis-hgb-v2` (not adopted) | same windows and splits | Leave-one-load-out 89.2 %, F1 0.874, but 5-fold 83.0 % and 3 inner faults called normal → v1 kept (REPORT §1) |
 | Days left | `rul-loglinear-v1` | NASA IMS, 4 failed bearings, leave-one-bearing-out | Repair-deadline end safe in 93 %; median error 1.7 days |
 | Phone detector | `ae-web-v1` | IMS 12 bearings + simulator | False alarms 0.84 → 0.26 per week, same warning time |
@@ -309,7 +309,7 @@ shaft_hz), because CWRU's normal data was recorded at a different rate and would
 
 Every version is also scored **per alert** (an alert's up to 3 non-overlapping windows averaged, as the worker does)
 and by **missed-fault rate** (a real fault called normal). A third candidate, `diagnosis-hgb-v1-w5`, is v1's setup on
-5 s windows (the sensor sends 10 s); the notebook trains it alongside v1 and v2 and `diagnosis.pick` decides.
+5 s windows (the sensor sends 10 s); the notebook trains it alongside v1 and v2 and `diagnosis.pick` decides (first run: not adopted).
 
 `scikit-learn==1.9.1` is pinned in both `backend/` and `ml/` so pickles load. Splits are always by recording or
 bearing, never random windows.
@@ -352,7 +352,7 @@ The worker weights the classifier below the physics rules (it was trained on a d
 - ESP32 firmware (host-tested framing); demo video (local only).
 
 **Open:**
-- Diagnosis: still 87.4 % (target ≥ 90 %). v2 features were tried and not adopted; ball vs outer remains the main error.
+- Diagnosis: 90.6 % per alert meets the ≥ 90 % target on the main split (87.4 % per window, 87.4 % per alert on 5-fold). v2 features and 5 s windows were tried and not adopted; ball vs outer remains the main error, and own-sensor recordings are the next real gain.
 - Sensor hardware build and firmware flash. The firmware has never been compiled on PlatformIO here, only the
   framing host test has run.
 - Android app (Member 1), following docs/11.

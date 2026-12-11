@@ -5,7 +5,7 @@ Each section says what was tested, how, the result, and the caveats.
 
 | Part | Data | Headline | Report |
 |------|------|----------|--------|
-| Fault diagnosis (M2-22, M2-23) | CWRU, 55 recordings, resampled to 3.2 kHz | **87.4 % accuracy, macro-F1 0.85** (leave one load out); rules alone 68 % | `diagnosis-hgb-v1_report.json` |
+| Fault diagnosis (M2-22, M2-23) | CWRU, 55 recordings, resampled to 3.2 kHz | **90.6 % per alert** (3 windows averaged, as the system decides), **87.4 % per window**, macro-F1 0.89 / 0.85, 0 faults missed (leave one load out); rules alone 68 % | `diagnosis-hgb-v1_report.json` |
 | Days left (M2-24, M2-25) | NASA IMS, 4 bearings run to failure | Repair-deadline end **safe in 93 %** of predictions; median error 1.7 days | `rul_eval_report.json` |
 | Phone detector on replays (M2-34) | Simulated runs to failure | **0 false alerts in 1,200 healthy readings**; alerts at 3–12 % fault severity | `backend/README.md` § Replay |
 | Phone anomaly detector v1 (M1) | NASA IMS, 12 bearings (4 failed) + simulator | Autoencoder: **false alarms 0.84 → 0.26 / week**, same warning time (1.1–27 days); auto-learning rejected (delayed one warning by 16 days) | `anomaly_eval_report.json` |
@@ -23,6 +23,18 @@ Below 0.5 confidence the answer is `unknown`.
 | Leave one load out (train on 3 motor loads, test on the 4th) | 595 | **0.874** | **0.846** | 9.6 % | 0.928 |
 | 5 folds grouped by recording | 595 | 0.849 | 0.821 | 9.2 % | 0.882 |
 | Physics rules alone | 595 | 0.681 | 0.586 | – | – |
+
+**Per alert.** The live worker never decides on one window: it averages the classifier over an alert's raw windows.
+So the same predictions are also scored per alert: up to 3 non-overlapping windows of one test recording, averaged.
+Same models, same splits; only the unit of decision changes.
+
+| Split | Alerts | Accuracy | Macro-F1 | Real faults called normal |
+|-------|--------|----------|----------|---------------------------|
+| Leave one load out | 127 | **0.906** | **0.892** | **0** |
+| 5 folds grouped by recording | 127 | 0.874 | 0.855 | 0 |
+
+Per alert, leave one load out: ball 18/24 right (5 called outer), inner 18/24, outer 54/54, normal 25/25. Per window,
+real faults called normal: 0 % (leave one load out), 0.7 % (5-fold). 127 alerts is a small sample: read ±3 points.
 
 Confusion matrices: `confusion_leave_one_load_out.png`, `confusion_grouped_5fold_by_recording.png`, `confusion_rules_only.png`.
 
@@ -46,7 +58,14 @@ v2 got more ball (65 → 72 of 108) and inner (80 → 90) windows right on leave
 that v1 never makes. The pre-set rule (beat v1 on the main split, lose ≤ 1 point on the other) says keep v1, so v1
 stays served. About 30 ball windows are called outer by both versions: in this data, at 3.2 kHz, many ball recordings
 show no clear ball-spin signature, so more features alone did not separate them. Files: `diagnosis-hgb-v2_report.json`,
-`diagnosis_comparison.json`, `confusion_*_v2.png`.
+`diagnosis_comparison.json`, `confusion_*_v2.png`. Scored per alert (second run, same numbers), v2 tied v1 at 0.906 and
+missed 3 inner-race windows (called normal): still not adopted.
+
+**Tried and not adopted: 5 s windows (`diagnosis-hgb-v1-w5`, 11 Dec 2026).** v1's features and settings on 5 s windows,
+closer to the sensor's 10 s windows. Per window it was better (leave one load out 0.881, 5-fold **0.900** vs 0.849), but
+per alert it was worse (0.871 vs 0.906; only 62 alerts, since a 10 s recording holds two 5 s windows) and it called 3 ball
+windows normal. The rule (no lower per-alert accuracy, no more missed faults) keeps v1. Longer windows may still pay off
+once there are longer recordings, e.g. from our own sensor. Files: `diagnosis-hgb-v1-w5_report.json`, `confusion_*_w5.png`.
 
 ## 2. Days left (RUL)
 

@@ -1,15 +1,40 @@
 {
-  "old": "diagnosis-hgb-v1",
-  "new": "diagnosis-hgb-v2",
-  "delta": {
-    "leave_one_load_out": {
-      "accuracy": 0.0185,
-      "macro_f1": 0.028
+  "served": "diagnosis-hgb-v1",
+  "candidates": [
+    {
+      "old": "diagnosis-hgb-v1",
+      "new": "diagnosis-hgb-v2",
+      "delta": {
+        "leave_one_load_out": {
+          "accuracy": 0.0185,
+          "macro_f1": 0.028,
+          "missed_fault_rate": 0.0065,
+          "per_alert_accuracy": 0.0
+        },
+        "grouped_5fold_by_recording": {
+          "accuracy": -0.0184,
+          "macro_f1": -0.0147
+        }
+      },
+      "use": "diagnosis-hgb-v1"
     },
-    "grouped_5fold_by_recording": {
-      "accuracy": -0.0184,
-      "macro_f1": -0.0147
+    {
+      "old": "diagnosis-hgb-v1",
+      "new": "diagnosis-hgb-v1-w5",
+      "delta": {
+        "leave_one_load_out": {
+          "accuracy": 0.0075,
+          "macro_f1": 0.0056,
+          "missed_fault_rate": 0.0098,
+          "per_alert_accuracy": -0.0345
+        },
+        "grouped_5fold_by_recording": {
+          "accuracy": 0.0513,
+          "macro_f1": 0.0598
+        }
+      },
+      "use": "diagnosis-hgb-v1"
     }
-  },
+  ],
   "use": "diagnosis-hgb-v1"
 }
