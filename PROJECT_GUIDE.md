@@ -307,6 +307,10 @@ shaft_hz), because CWRU's normal data was recorded at a different rate and would
   leave-one-load-out (accuracy up, F1 not down) and loses ≤1 point on 5-fold. To serve it, set
   `DIAGNOSIS_MODEL_PATH=../ml/results/diagnosis-hgb-v2.joblib` and update REPORT.md and README.
 
+Every version is also scored **per alert** (an alert's up to 3 non-overlapping windows averaged, as the worker does)
+and by **missed-fault rate** (a real fault called normal). A third candidate, `diagnosis-hgb-v1-w5`, is v1's setup on
+5 s windows (the sensor sends 10 s); the notebook trains it alongside v1 and v2 and `diagnosis.pick` decides.
+
 `scikit-learn==1.9.1` is pinned in both `backend/` and `ml/` so pickles load. Splits are always by recording or
 bearing, never random windows.
 

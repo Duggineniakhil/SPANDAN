@@ -124,6 +124,10 @@ def test_cwru_pipeline_end_to_end(cwru_root, tmp_path):
     v2 = json.loads((tmp_path / "diagnosis-hgb-v2_report.json").read_text())
     assert v2["class_weight"] == "balanced" and len(v2["features"]) > len(saved["features"])
     assert report["comparison"]["use"] in ("diagnosis-hgb-v1", "diagnosis-hgb-v2")
+    assert "too short" in report["comparison"]["skipped"]  # synthetic normal recordings are 3 s: no 5 s windows
+    lolo = report["leave_one_load_out"]
+    assert lolo["per_alert"]["windows_per_alert"] == 3 and lolo["per_alert"]["n"] < lolo["n"]
+    assert 0 <= lolo["missed_fault_rate"] <= 1
     assert (tmp_path / "diagnosis_comparison.json").exists() and (tmp_path / "confusion_rules_only_v2.png").exists()
     manifest = list(csv.DictReader((tmp_path / "cwru_manifest.csv").open()))
     assert len(manifest) == 16
@@ -138,6 +142,38 @@ def test_cwru_pipeline_end_to_end(cwru_root, tmp_path):
         y = cwru.resample_to(w.y, fs)
         top = predict_top3(art, window_features(y, 3200, rpm=1772, bearing_model="6205"))
         assert top[0]["fault"] == label and len(top) == 3, top
+
+
+def test_long_window_candidate_is_trained_and_compared(cwru_root, tmp_path):
+    report = run_cwru(str(cwru_root), str(tmp_path), max_windows=4, long_window_s=2.5, n_jobs=1)
+    assert [c["new"] for c in report["comparison"]["candidates"]] == ["diagnosis-hgb-v2", "diagnosis-hgb-v1-w5"]
+    art = joblib.load(tmp_path / "diagnosis-hgb-v1-w5.joblib")
+    assert art["window_s"] == 2.5 and art["feature_names"] == joblib.load(tmp_path / "diagnosis-hgb-v1.joblib")["feature_names"]
+    assert (tmp_path / "confusion_leave_one_load_out_w5.png").exists()
+
+
+def test_alerts_group_non_overlapping_windows_of_one_recording():
+    from spandan_ml.diagnosis import alert_groups
+    rec = np.array(["a"] * 9 + ["b"] * 3)
+    win = np.array(list(range(9)) + [0, 1, 2])
+    assert alert_groups(rec, win, step=2) == [[0, 2, 4], [6, 8], [9, 11]]   # windows 0,2,4 | 6,8 of a; 0,2 of b
+    assert alert_groups(rec, win, step=1, size=3)[:3] == [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
+
+
+def test_candidate_missing_more_faults_is_not_served():
+    from spandan_ml.diagnosis import LONG, V2, VERSION, _metrics, pick
+    m = _metrics(["bearing_ball", "bearing_ball", "normal"], ["normal", "bearing_ball", "normal"],
+                 ["bearing_ball", "normal"])
+    assert m["missed_fault_rate"] == 0.5
+
+    def rep(version, acc, missed, alert):
+        main = {"accuracy": acc, "macro_f1": acc, "missed_fault_rate": missed, "per_alert": {"accuracy": alert}}
+        return {"version": version, "leave_one_load_out": main,
+                "grouped_5fold_by_recording": {"accuracy": 0.85, "macro_f1": 0.82}}
+    v1 = rep(VERSION, 0.874, 0.0, 0.90)
+    out = pick(v1, [rep(V2, 0.95, 0.02, 0.95), rep(LONG, 0.91, 0.0, 0.93)])
+    assert [c["use"] for c in out["candidates"]] == [VERSION, LONG] and out["use"] == LONG
+    assert pick(v1, [rep(LONG, 0.91, 0.0, 0.88)])["use"] == VERSION   # worse per alert
 
 
 def test_predict_returns_unknown_when_unsure(cwru_root, tmp_path):

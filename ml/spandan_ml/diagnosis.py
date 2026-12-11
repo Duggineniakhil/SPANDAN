@@ -14,6 +14,10 @@ Two versions are trained side by side on the same windows and splits:
     bands, envelope kurtosis, ball-vs-race ratios) and balanced class weights, because v1's weakest class
     was ball (65/108 right, 30 called outer) and outer had 2× the windows of ball and inner.
 `compare` says whether v2 earns the switch; the backend keeps serving v1 until the config is changed.
+
+Also scored "per alert": the live worker never decides on one window, it averages the classifier over the alert's
+raw windows (3). So test windows of one recording are grouped into alerts of up to 3 non-overlapping windows and
+their probabilities averaged. Reported next to the per-window numbers, never instead of them.
 """
 import json
 import time
@@ -31,7 +35,10 @@ from app.analytics.rules import STANDS_OUT
 
 VERSION = "diagnosis-hgb-v1"
 V2 = "diagnosis-hgb-v2"
-VERSIONS = {VERSION: {"v2_features": False, "balanced": False}, V2: {"v2_features": True, "balanced": True}}
+LONG = "diagnosis-hgb-v1-w5"   # v1's features and settings, trained and tested on 5 s windows (the sensor sends 10 s)
+VERSIONS = {VERSION: {"v2_features": False, "balanced": False}, V2: {"v2_features": True, "balanced": True},
+            LONG: {"v2_features": False, "balanced": False}}
+ALERT_WINDOWS = 3
 UNKNOWN_BELOW = 0.5
 
 
@@ -73,13 +80,28 @@ def make_model(groups: np.ndarray | None = None, X=None, y=None, seed: int = 0, 
 
 
 def _metrics(y_true, y_pred, classes) -> dict:
+    y_true, y_pred = np.asarray(y_true), np.asarray(y_pred)
+    faults = y_true != "normal"
     return {
         "n": int(len(y_true)),
+        # the dangerous error: a real fault called normal (no alert, no repair)
+        "missed_fault_rate": round(float(np.mean(y_pred[faults] == "normal")), 4) if faults.any() else 0.0,
         "accuracy": round(float(accuracy_score(y_true, y_pred)), 4),
         "macro_f1": round(float(f1_score(y_true, y_pred, labels=classes, average="macro", zero_division=0)), 4),
         "confusion": {"labels": list(classes),
                       "matrix": confusion_matrix(y_true, y_pred, labels=classes).tolist()},
     }
+
+
+def alert_groups(recording: np.ndarray, window: np.ndarray, step: int, size: int = ALERT_WINDOWS) -> list[list[int]]:
+    """Row indices grouped into alerts: per recording, every `step`-th window (so windows don't overlap), then
+    consecutive runs of up to `size`. Alerts never mix recordings."""
+    out: list[list[int]] = []
+    for rec in dict.fromkeys(recording.tolist()):
+        idx = sorted((i for i in range(len(recording)) if recording[i] == rec), key=lambda i: window[i])
+        picked = [i for i in idx if window[i] % step == 0]
+        out += [picked[k:k + size] for k in range(0, len(picked), size)]
+    return out
 
 
 def rules_only(ds: Dataset, classes: list[str]) -> np.ndarray:
@@ -92,7 +114,8 @@ def rules_only(ds: Dataset, classes: list[str]) -> np.ndarray:
     return np.array(out)
 
 
-def evaluate(ds: Dataset, seed: int = 0, version: str = VERSION) -> dict:
+def evaluate(ds: Dataset, seed: int = 0, version: str = VERSION, alert_step: int = 2) -> dict:
+    """alert_step: windows between non-overlapping ones (window length / hop)."""
     classes = sorted(str(c) for c in set(ds.y))
     balanced = VERSIONS[version]["balanced"]
     report: dict = {"version": version, "class_weight": "balanced" if balanced else None, "classes": classes, "n_windows": int(len(ds.y)),
@@ -101,6 +124,7 @@ def evaluate(ds: Dataset, seed: int = 0, version: str = VERSION) -> dict:
     def run(splitter, groups, name):
         pred = np.empty(len(ds.y), dtype=object)
         conf = np.zeros(len(ds.y))
+        probs = np.full((len(ds.y), len(classes)), np.nan)
         for tr, te in splitter.split(ds.X, ds.y, groups):
             if len(set(ds.y[tr])) < len(classes):
                 continue  # a fold missing a class can't be trained fairly; skip it
@@ -108,12 +132,19 @@ def evaluate(ds: Dataset, seed: int = 0, version: str = VERSION) -> dict:
             proba = model.predict_proba(ds.X[te])
             pred[te] = model.classes_[proba.argmax(1)]
             conf[te] = proba.max(1)
+            probs[np.ix_(te, [classes.index(str(c)) for c in model.classes_])] = proba
         done = pred != None  # noqa: E711
         y_t, y_p, c = ds.y[done], pred[done].astype(str), conf[done]
         known = c >= UNKNOWN_BELOW
         res = _metrics(y_t, y_p, classes)
         res["unknown_rate"] = round(float(1 - known.mean()), 4) if len(c) else None
         res["accuracy_when_confident"] = round(float(accuracy_score(y_t[known], y_p[known])), 4) if known.any() else None
+        window = np.array([m.get("window", i) for i, m in enumerate(ds.meta)]) if ds.meta else np.arange(len(ds.y))
+        groups = [g for g in alert_groups(ds.recording, window, alert_step) if done[g].all()]
+        if groups:
+            g_true = [ds.y[g[0]] for g in groups]
+            g_pred = [classes[int(np.nanmean(probs[g], axis=0).argmax())] for g in groups]
+            res["per_alert"] = {**_metrics(g_true, g_pred, classes), "windows_per_alert": ALERT_WINDOWS}
         report[name] = res
         return pred
 
@@ -128,14 +159,29 @@ def train_final(ds: Dataset, seed: int = 0, version: str = VERSION):
 
 
 def compare(old: dict, new: dict) -> dict:
-    """Does `new` earn the switch? It must beat `old` on the main split (leave-one-load-out accuracy and
-    macro F1) and not lose more than one point on the grouped 5-fold view."""
+    """Does `new` earn the switch? On the main split (leave one load out) it must have higher accuracy, macro F1
+    not lower, per-alert accuracy not lower and a missed-fault rate not higher; and it may lose at most one point
+    of accuracy on the grouped 5-fold view."""
     keys = ("leave_one_load_out", "grouped_5fold_by_recording")
     delta = {k: {m: round(new[k][m] - old[k][m], 4) for m in ("accuracy", "macro_f1")} for k in keys}
     lolo, g5 = delta["leave_one_load_out"], delta["grouped_5fold_by_recording"]
-    better = lolo["accuracy"] > 0 and lolo["macro_f1"] >= 0 and g5["accuracy"] >= -0.01
+    o, n = old["leave_one_load_out"], new["leave_one_load_out"]
+    if "missed_fault_rate" in o and "missed_fault_rate" in n:
+        lolo["missed_fault_rate"] = round(n["missed_fault_rate"] - o["missed_fault_rate"], 4)
+    if "per_alert" in o and "per_alert" in n:
+        lolo["per_alert_accuracy"] = round(n["per_alert"]["accuracy"] - o["per_alert"]["accuracy"], 4)
+    better = (lolo["accuracy"] > 0 and lolo["macro_f1"] >= 0 and g5["accuracy"] >= -0.01
+              and lolo.get("missed_fault_rate", 0) <= 0 and lolo.get("per_alert_accuracy", 0) >= 0)
     return {"old": old["version"], "new": new["version"], "delta": delta,
             "use": new["version"] if better else old["version"]}
+
+
+def pick(served: dict, candidates: list[dict]) -> dict:
+    """Compare each candidate with the served version; serve the passing one with the best main-split accuracy."""
+    results = [compare(served, c) for c in candidates]
+    passed = [c for c, r in zip(candidates, results) if r["use"] == c["version"]]
+    best = max(passed, key=lambda c: c["leave_one_load_out"]["accuracy"], default=served)
+    return {"served": served["version"], "candidates": results, "use": best["version"]}
 
 
 def save(model, ds: Dataset, report: dict, out_dir: str | Path, extra: dict | None = None,
