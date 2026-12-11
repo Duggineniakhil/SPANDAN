@@ -32,6 +32,22 @@ recording instead of the fault. Resampling to our 3.2 kHz sensor removes the hig
 envelope analysis uses, which costs accuracy; ball faults are the weakest class. CWRU faults are seeded (drilled),
 not grown by wear.
 
+**Tried and not adopted: `diagnosis-hgb-v2` (Kaggle run, 11 Dec 2026).** To fix the ball class, v2 added 14 bearing
+features (1×BSF, cage rate, 2nd harmonics of BPFO/BPFI, 4×BSF, two more envelope bands, envelope kurtosis,
+ball-vs-outer and ball-vs-inner ratios) and balanced class weights. Same 595 windows and splits; v1 reproduced exactly.
+
+| Split | v1 accuracy / F1 | v2 accuracy / F1 |
+|-------|------------------|------------------|
+| Leave one load out | 0.874 / 0.846 | 0.892 / 0.874 |
+| 5 folds grouped by recording | 0.849 / 0.821 | 0.830 / 0.806 |
+
+v2 got more ball (65 → 72 of 108) and inner (80 → 90) windows right on leave-one-load-out, but lost on the grouped
+5-fold view (more outer windows called ball: 12 → 24), and it called 3 inner-race windows `normal`, a missed fault
+that v1 never makes. The pre-set rule (beat v1 on the main split, lose ≤ 1 point on the other) says keep v1, so v1
+stays served. About 30 ball windows are called outer by both versions: in this data, at 3.2 kHz, many ball recordings
+show no clear ball-spin signature, so more features alone did not separate them. Files: `diagnosis-hgb-v2_report.json`,
+`diagnosis_comparison.json`, `confusion_*_v2.png`.
+
 ## 2. Days left (RUL)
 
 **Model (`rul-loglinear-v1`):** RMS relative to the machine's own baseline; onset when it stays above 1.5×; a

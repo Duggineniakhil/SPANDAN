@@ -288,7 +288,7 @@ No Anthropic key is used anywhere.
 | Model | Version | Data / split | Result |
 |-------|---------|--------------|--------|
 | Fault diagnosis | `diagnosis-hgb-v1` (served) | CWRU drive end, 55 recordings, resampled to 3.2 kHz; leave-one-load-out | **87.4 % acc, macro-F1 0.85**; 5-fold by recording 84.9 %; rules alone 68 %; `unknown` below 0.5 confidence (9.6 %) |
-| Fault diagnosis | `diagnosis-hgb-v2` (candidate) | same windows and splits | Not measured yet: run `ml/notebooks/01_cwru_diagnosis.ipynb` on Kaggle |
+| Fault diagnosis | `diagnosis-hgb-v2` (not adopted) | same windows and splits | Leave-one-load-out 89.2 %, F1 0.874, but 5-fold 83.0 % and 3 inner faults called normal → v1 kept (REPORT §1) |
 | Days left | `rul-loglinear-v1` | NASA IMS, 4 failed bearings, leave-one-bearing-out | Repair-deadline end safe in 93 %; median error 1.7 days |
 | Phone detector | `ae-web-v1` | IMS 12 bearings + simulator | False alarms 0.84 → 0.26 per week, same warning time |
 | Agent | — | 20 scripted incidents, real LLMs | 20/20 passed, 0 unsafe |
@@ -303,7 +303,7 @@ shaft_hz), because CWRU's normal data was recorded at a different rate and would
 - v2 adds `added_in_v2` features in `backend/app/analytics/features.py`: 1×BSF, cage (FTF), 2×BPFO, 2×BPFI,
   4×BSF prominences, envelope kurtosis, prominences in two more envelope bands (300–800, 800–1400 Hz), and
   ball-vs-outer / ball-vs-inner ratios. It also uses `class_weight="balanced"`, because outer has 2× the windows.
-- The pipeline trains both versions and writes `diagnosis_comparison.json`. v2 should be served only if it wins on
+- The pipeline trains both versions and writes `diagnosis_comparison.json`. v2 would be served only if it won on
   leave-one-load-out (accuracy up, F1 not down) and loses ≤1 point on 5-fold. To serve it, set
   `DIAGNOSIS_MODEL_PATH=../ml/results/diagnosis-hgb-v2.joblib` and update REPORT.md and README.
 
@@ -348,7 +348,7 @@ The worker weights the classifier below the physics rules (it was trained on a d
 - ESP32 firmware (host-tested framing); demo video (local only).
 
 **Open:**
-- Diagnosis v2: run the CWRU notebook on Kaggle, then decide from `diagnosis_comparison.json`.
+- Diagnosis: still 87.4 % (target ≥ 90 %). v2 features were tried and not adopted; ball vs outer remains the main error.
 - Sensor hardware build and firmware flash. The firmware has never been compiled on PlatformIO here, only the
   framing host test has run.
 - Android app (Member 1), following docs/11.
