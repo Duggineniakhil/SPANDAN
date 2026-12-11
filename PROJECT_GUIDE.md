@@ -354,4 +354,3 @@ The worker weights the classifier below the physics rules (it was trained on a d
 - Android app (Member 1), following docs/11.
 - Install the web app on a phone over a tunnel for a real-device demo.
 - Voice eval with real (not synthetic) recordings.
-- `README.md`'s "What is built" table still lists Bluetooth/hardware as pending; update it when hardware is done.
