@@ -30,7 +30,7 @@ from pathlib import Path
 import joblib
 import numpy as np
 from sklearn.calibration import CalibratedClassifierCV
-from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier
+from sklearn.ensemble import HistGradientBoostingClassifier, RandomForestClassifier, VotingClassifier
 from sklearn.metrics import accuracy_score, confusion_matrix, f1_score
 from sklearn.model_selection import GroupKFold, LeaveOneGroupOut
 
@@ -41,12 +41,19 @@ V2 = "diagnosis-hgb-v2"
 LONG = "diagnosis-hgb-v1-w5"   # v1's features and settings, trained and tested on 5 s windows (the sensor sends 10 s)
 V3 = "diagnosis-hgb-v3"        # v1 + SES evidence after cepstrum pre-whitening / spectral-kurtosis band
 V3_RF = "diagnosis-rf-v3"      # same features, random forest (held up best under honest CWRU splits)
-# extra: feature groups added to v1's 25 ("v2" = added_in_v2, "ses" = is_ses_feature)
+ENS3 = "diagnosis-ens-v3"      # v3's features, boosted trees + random forest, probabilities averaged
+V4P = "diagnosis-hgb-v4p"      # physics only: v3 minus generic statistics (is_generic_feature)
+ENS4P = "diagnosis-ens-v4p"    # physics only, ensemble
+SERVED = V3                    # what the backend loads; candidates are compared with it
+# extra: feature groups added to v1's 25 ("v2" = added_in_v2, "ses" = is_ses_feature); physics: drop generic stats
 VERSIONS = {VERSION: {"extra": (), "balanced": False, "model": "hgb"},
             V2: {"extra": ("v2",), "balanced": True, "model": "hgb"},
             LONG: {"extra": (), "balanced": False, "model": "hgb"},
             V3: {"extra": ("ses",), "balanced": False, "model": "hgb"},
-            V3_RF: {"extra": ("ses",), "balanced": False, "model": "rf"}}
+            V3_RF: {"extra": ("ses",), "balanced": False, "model": "rf"},
+            ENS3: {"extra": ("ses",), "balanced": False, "model": "ens"},
+            V4P: {"extra": ("ses",), "balanced": False, "model": "hgb", "physics": True},
+            ENS4P: {"extra": ("ses",), "balanced": False, "model": "ens", "physics": True}}
 ALERT_WINDOWS = 3
 UNKNOWN_BELOW = 0.5
 
@@ -63,11 +70,13 @@ class Dataset:
 
 def build_dataset(rows: list[dict], version: str = VERSION) -> Dataset:
     """rows: {"features": {...}, "label", "recording_id", "load_hp", ...}"""
-    from spandan_ml.features import NOT_FOR_MODEL, added_in_v2, is_ses_feature
+    from spandan_ml.features import NOT_FOR_MODEL, added_in_v2, is_generic_feature, is_ses_feature
 
     names = sorted(set.intersection(*(set(r["features"]) for r in rows)) - NOT_FOR_MODEL)
     extra = VERSIONS[version]["extra"]
     names = [n for n in names if not (added_in_v2(n) and "v2" not in extra) and not (is_ses_feature(n) and "ses" not in extra)]
+    if VERSIONS[version].get("physics"):
+        names = [n for n in names if not is_generic_feature(n)]
     X = np.array([[r["features"][n] for n in names] for r in rows], dtype=float)
     X = np.nan_to_num(X, nan=0.0, posinf=0.0, neginf=0.0)
     return Dataset(X, np.array([r["label"] for r in rows]), np.array([r["recording_id"] for r in rows]),
@@ -77,19 +86,25 @@ def build_dataset(rows: list[dict], version: str = VERSION) -> Dataset:
 
 def make_model(groups: np.ndarray | None = None, X=None, y=None, seed: int = 0, balanced: bool = False,
                kind: str = "hgb"):
+    """kind: "hgb" boosted trees, "rf" random forest, "ens" both, calibrated separately, probabilities averaged."""
     n = len(y) if y is not None else 1000
+    weight = "balanced" if balanced else None
     # default min leaf (20) can't split small folds; scale it with the data
-    base = HistGradientBoostingClassifier(max_iter=200, learning_rate=0.08, max_leaf_nodes=15,
-                                          min_samples_leaf=max(3, min(20, n // 40)),
-                                          l2_regularization=1.0, random_state=seed,
-                                          class_weight="balanced" if balanced else None)
-    if kind == "rf":
-        base = RandomForestClassifier(n_estimators=400, min_samples_leaf=max(2, min(10, n // 80)), max_features="sqrt",
-                                      class_weight="balanced" if balanced else None, n_jobs=-1, random_state=seed)
-    if groups is None or len(set(groups)) < 3:
-        return CalibratedClassifierCV(base, method="sigmoid", cv=3)
-    cv = list(GroupKFold(n_splits=min(3, len(set(groups)))).split(X, y, groups))  # calibrate on held-out recordings
-    return CalibratedClassifierCV(base, method="sigmoid", cv=cv)
+    hgb = HistGradientBoostingClassifier(max_iter=200, learning_rate=0.08, max_leaf_nodes=15,
+                                         min_samples_leaf=max(3, min(20, n // 40)),
+                                         l2_regularization=1.0, random_state=seed, class_weight=weight)
+    rf = RandomForestClassifier(n_estimators=400, min_samples_leaf=max(2, min(10, n // 80)), max_features="sqrt",
+                                class_weight=weight, n_jobs=-1, random_state=seed)
+
+    def calibrated(base):
+        if groups is None or len(set(groups)) < 3:
+            return CalibratedClassifierCV(base, method="sigmoid", cv=3)
+        cv = list(GroupKFold(n_splits=min(3, len(set(groups)))).split(X, y, groups))  # calibrate on held-out recordings
+        return CalibratedClassifierCV(base, method="sigmoid", cv=cv)
+
+    if kind == "ens":
+        return VotingClassifier([("hgb", calibrated(hgb)), ("rf", calibrated(rf))], voting="soft")
+    return calibrated(rf if kind == "rf" else hgb)
 
 
 def _metrics(y_true, y_pred, classes) -> dict:
@@ -99,6 +114,8 @@ def _metrics(y_true, y_pred, classes) -> dict:
         "n": int(len(y_true)),
         # the dangerous error: a real fault called normal (no alert, no repair)
         "missed_fault_rate": round(float(np.mean(y_pred[faults] == "normal")), 4) if faults.any() else 0.0,
+        # the costly error: a healthy machine called faulty (the owner pays for a repair it didn't need)
+        "false_alarm_rate": round(float(np.mean(y_pred[~faults] != "normal")), 4) if (~faults).any() else 0.0,
         "accuracy": round(float(accuracy_score(y_true, y_pred)), 4),
         "macro_f1": round(float(f1_score(y_true, y_pred, labels=classes, average="macro", zero_division=0)), 4),
         "confusion": {"labels": list(classes),
@@ -186,7 +203,7 @@ def train_final(ds: Dataset, seed: int = 0, version: str = VERSION):
 
 def compare(old: dict, new: dict) -> dict:
     """Does `new` earn the switch? On the main split (leave one load out) it must have higher accuracy, macro F1
-    not lower, per-alert accuracy not lower and a missed-fault rate not higher; and it may lose at most one point
+    not lower, per-alert accuracy not lower, and missed-fault and false-alarm rates not higher; and it may lose at most one point
     of accuracy on the grouped 5-fold view and on the new-bearing view (leave one fault size out)."""
     keys = ("leave_one_load_out", "grouped_5fold_by_recording")
     delta = {k: {m: round(new[k][m] - old[k][m], 4) for m in ("accuracy", "macro_f1")} for k in keys}
@@ -195,12 +212,14 @@ def compare(old: dict, new: dict) -> dict:
     fs_key = "leave_one_fault_size_out"
     if fs_key in old and fs_key in new:
         delta[fs_key] = {m: round(new[fs_key][m] - old[fs_key][m], 4) for m in ("accuracy", "macro_f1")}
-    if "missed_fault_rate" in o and "missed_fault_rate" in n:
-        lolo["missed_fault_rate"] = round(n["missed_fault_rate"] - o["missed_fault_rate"], 4)
+    for m in ("missed_fault_rate", "false_alarm_rate"):
+        if m in o and m in n:
+            lolo[m] = round(n[m] - o[m], 4)
     if "per_alert" in o and "per_alert" in n:
         lolo["per_alert_accuracy"] = round(n["per_alert"]["accuracy"] - o["per_alert"]["accuracy"], 4)
     better = (lolo["accuracy"] > 0 and lolo["macro_f1"] >= 0 and g5["accuracy"] >= -0.01
-              and lolo.get("missed_fault_rate", 0) <= 0 and lolo.get("per_alert_accuracy", 0) >= 0
+              and lolo.get("missed_fault_rate", 0) <= 0 and lolo.get("false_alarm_rate", 0) <= 0
+              and lolo.get("per_alert_accuracy", 0) >= 0
               and delta.get(fs_key, {}).get("accuracy", 0) >= -0.01)
     return {"old": old["version"], "new": new["version"], "delta": delta,
             "use": new["version"] if better else old["version"]}

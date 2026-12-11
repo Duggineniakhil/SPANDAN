@@ -106,6 +106,15 @@ def is_ses_feature(name: str) -> bool:
     return name.startswith("ses_")
 
 
+# Generic statistics with no bearing physics in them. On bearings never seen in training they can hurt (an honest
+# CWRU re-evaluation found adding them lowered unseen-bearing accuracy); the "physics-only" candidates drop them.
+GENERIC = {"crest", "kurtosis", "skew", "spectral_centroid", "spectral_flatness", "env_to_rms"}
+
+
+def is_generic_feature(name: str) -> bool:
+    return name.startswith("band_") or name in GENERIC
+
+
 def cpw(x: np.ndarray) -> np.ndarray:
     """Cepstrum pre-whitening (real-cepstrum liftering to zero = unit spectral magnitude, phase kept): removes
     shaft harmonics and resonance colouring so weak repetitive impacts stand out."""

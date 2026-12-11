@@ -14,7 +14,7 @@ import sklearn
 from joblib import Parallel, delayed
 
 from spandan_ml import TARGET_FS, check_sklearn, cwru, ims
-from spandan_ml.diagnosis import LONG, V2, V3, V3_RF, VERSION, build_dataset, evaluate, pick, plot_confusion, save, train_final
+from spandan_ml.diagnosis import ENS3, ENS4P, LONG, SERVED, V2, V3, V3_RF, V4P, VERSION, build_dataset, evaluate, pick, plot_confusion, save, train_final
 from spandan_ml.features import window_features, windows
 
 
@@ -26,15 +26,18 @@ def _cwru_rows(rec: cwru.Recording, window_s: float, hop_s: float, max_windows: 
              "fault_size": rec.fault_size, "window": i} for i, w in enumerate(ws)]
 
 
-SUFFIX = {VERSION: "", V2: "_v2", LONG: "_w5", V3: "_v3", V3_RF: "_v3rf"}
+SUFFIX = {VERSION: "", V2: "_v2", LONG: "_w5", V3: "_v3", V3_RF: "_v3rf", ENS3: "_ens3", V4P: "_v4p", ENS4P: "_ens4p"}
+CANDIDATES = (V3_RF, ENS3, V4P, ENS4P)  # compared with SERVED; v2 and 5 s windows were settled (REPORT §1)
 SPLITS = ("leave_one_load_out", "grouped_5fold_by_recording", "leave_one_fault_size_out", "rules_only")  # v1 plots keep their old names
 
 
 def run_cwru(root: str, out_dir: str, *, window_s: float = 2.0, hop_s: float = 1.0, max_windows: int = 40,
-             long_window_s: float | None = 5.0, include_48k: bool = False, n_jobs: int = -1) -> dict:
-    """Discover → manifest → features → evaluation (per window and per alert) → final model + report for:
-    v1, v2, v3 and v3-rf on `window_s` windows, and v1's setup on `long_window_s` windows (skipped if the
-    recordings are too short). Returns v1's report with `comparison`: which version to serve (`diagnosis.pick`)."""
+             long_window_s: float | None = None, settled: bool = False, include_48k: bool = False,
+             n_jobs: int = -1) -> dict:
+    """Discover → manifest → features → evaluation (per window and per alert) → final model + report for v1 (the
+    baseline), the served version and CANDIDATES on `window_s` windows; with `settled`, also v2; with `long_window_s`,
+    v1's setup on longer windows (skipped if the recordings are too short). Returns v1's report with `comparison`:
+    which version to serve (`diagnosis.pick`, against SERVED)."""
     check_sklearn()  # before the long run, not after
     t0 = time.time()
     out = Path(out_dir)
@@ -75,7 +78,8 @@ def run_cwru(root: str, out_dir: str, *, window_s: float = 2.0, hop_s: float = 1
         return report
 
     rows = rows_for(window_s)
-    reports = {v: train(rows, v, window_s) for v in (VERSION, V2, V3, V3_RF)}
+    versions = (VERSION, *([V2] if settled else []), SERVED, *CANDIDATES)
+    reports = {v: train(rows, v, window_s) for v in dict.fromkeys(versions)}
     skipped = None
     if long_window_s:
         long_rows = rows_for(long_window_s)
@@ -86,7 +90,7 @@ def run_cwru(root: str, out_dir: str, *, window_s: float = 2.0, hop_s: float = 1
             print("skipped", skipped)
         else:
             reports[LONG] = train(long_rows, LONG, long_window_s)
-    comparison = pick(reports[VERSION], [reports[v] for v in reports if v != VERSION])
+    comparison = pick(reports[SERVED], [reports[v] for v in reports if v not in (VERSION, SERVED)])
     if skipped:
         comparison["skipped"] = skipped
     (out / "diagnosis_comparison.json").write_text(json.dumps(comparison, indent=2))

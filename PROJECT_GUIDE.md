@@ -315,7 +315,9 @@ and by **missed-fault rate** (a real fault called normal). A third candidate, `d
 (spectral kurtosis), per Smith & Randall's CWRU benchmark. A third view, **leave one fault size out**, tests on bearings
 never seen in training (load splits share physical bearings; Hendriks et al. 2022). `diagnosis.pick` decides.
 **v3 won on all three views and is served** (`DIAGNOSIS_MODEL_PATH` default); `diagnosis-rf-v3` also passed but raised
-false alarms on healthy windows. Next runs still compare against v1 in `pipelines.run_cwru` (v3 is retrained each run).
+false alarms on healthy windows. Next run's candidates (`pipelines.CANDIDATES`), compared with `diagnosis.SERVED` = v3:
+`diagnosis-ens-v3` (boosted trees + forest averaged), `diagnosis-hgb-v4p` / `diagnosis-ens-v4p` (physics only: no
+`is_generic_feature` statistics). The rule now also blocks any rise in false alarms (healthy called faulty).
 
 `scikit-learn==1.9.1` is pinned in both `backend/` and `ml/` so pickles load. Splits are always by recording or
 bearing, never random windows.
