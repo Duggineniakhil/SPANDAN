@@ -18,9 +18,10 @@ export const LEARN_PERIOD_S = 15;
 export const MONITOR_PERIOD_S = 60;
 
 /** Where readings come from and how often, in words for the page headers. */
-export function inputText(s: Pick<GatewayState, "source" | "phase">): { source: string; cadence: string } {
+export function inputText(s: Pick<GatewayState, "source" | "phase" | "testBoard" | "fault">): { source: string; cadence: string } {
   if (s.source === "bluetooth") {
-    return { source: "Bluetooth sensor", cadence: s.phase === "baseline" ? `1 reading every ${LEARN_PERIOD_S} s while learning` : "1 reading/minute" };
+    return { source: s.testBoard ? "Bluetooth test board" : "Bluetooth sensor", cadence: s.phase === "baseline" ? `1 reading every ${LEARN_PERIOD_S} s while learning`
+      : s.testBoard && s.fault !== "none" ? `1 reading every ${LEARN_PERIOD_S} s while a test fault is on` : "1 reading/minute" };
   }
   if (s.source === "microphone") return { source: "phone microphone", cadence: "1 reading every 2 s" };
   return { source: "simulated sensor", cadence: "1 reading/second (stands for 1/minute)" };
@@ -85,6 +86,7 @@ export interface GatewayState {
   source: Source;
   sensorName: string | null;     // the paired Bluetooth node, e.g. SPANDAN-1A2B
   bleLinked: boolean;            // Bluetooth link up right now (it reconnects by itself)
+  testBoard: boolean;            // the paired node has no accelerometer: it makes its own signal and takes faults
   droppedWindows: number;        // windows with a missing chunk or bad checksum, discarded
   sensorSilent: boolean;         // no reading for SILENT_AFTER_READINGS intervals (M1-18)
   silentSince: number | null;    // time of the last reading before the silence
@@ -139,10 +141,10 @@ export class Gateway {
 
   constructor(private machineId: string, private rpm: number, private intervalMs = 1000,
               private store: ReadingStore = deviceStore()) {
-    const saved = loadBaseline(machineId);
+    const saved = loadBaseline(machineId, "simulated"); // the page always starts on the simulator
     this.silence = new SilenceWatch(SILENT_AFTER_READINGS * intervalMs, Date.now());
     this.state = {
-      phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "simulated", sensorName: null, bleLinked: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
+      phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "simulated", sensorName: null, bleLinked: false, testBoard: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
       windowCount: 0, baselineProgress: 0, baseline: saved, lastWave: null, spectrum: null,
       envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, contributors: [],
       history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [],
@@ -211,7 +213,7 @@ export class Gateway {
     const b = this.state.baseline;
     if (!b) return;
     const baseline = { ...b, threshold };
-    saveBaseline(this.machineId, baseline);
+    saveBaseline(this.machineId, this.state.source, baseline);
     this.alertRule = new AlertRule(3);
     this.set({ baseline, alertActive: false });
     this.log("info", `False alarm noted. Alert threshold raised ${raisePct}% to ${threshold.toFixed(2)}.`);
@@ -273,7 +275,7 @@ export class Gateway {
     this.stopInputs();
     this.ble = ble;
     this.silence = new SilenceWatch(BLE_SILENT_AFTER_MS, Date.now());
-    this.set({ source: "bluetooth", sensorName: ble.name, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
+    this.set({ source: "bluetooth", sensorName: ble.name, testBoard: ble.testBoard, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
     this.log("info", `Paired ${ble.name}. Learning this machine's normal vibration from the real sensor.`);
     await this.startBaseline();
   }
@@ -306,7 +308,7 @@ export class Gateway {
   async useSimulator() {
     this.stopInputs();
     this.silence = new SilenceWatch(SILENT_AFTER_READINGS * this.intervalMs, Date.now());
-    this.set({ source: "simulated", sensorName: null, bleLinked: false, sensorSilent: false, silentSince: null });
+    this.set({ source: "simulated", sensorName: null, bleLinked: false, testBoard: false, sensorSilent: false, silentSince: null });
     this.log("info", "Using the simulated sensor.");
     await this.startBaseline();
   }
@@ -331,6 +333,17 @@ export class Gateway {
   }
 
   injectFault(fault: FaultType, progressive: boolean) {
+    if (this.state.source === "bluetooth") {
+      // Only the test board takes faults (a real motor makes its own). It has no slow wear: the fault is on at once,
+      // and readings come every 15 s while it is on, so the alert (3 readings in a row) fires in under a minute.
+      if (!this.ble || !this.state.testBoard) return;
+      const severity = fault === "none" ? 0 : 0.7;
+      this.set({ fault, progressive: false, severity });
+      this.ble.sendFault(fault, severity).catch((e: Error) => this.log("error", `Couldn't send the fault to the board: ${e.message}`));
+      if (this.state.phase === "monitoring") this.sensorPeriod(fault === "none" ? MONITOR_PERIOD_S : LEARN_PERIOD_S);
+      this.log("info", fault === "none" ? "Test board repaired: healthy signal." : `Test board now sends ${fault.replace("_", " ")}.`);
+      return;
+    }
     this.set({ fault, progressive, severity: fault === "none" ? 0 : progressive ? 0.05 : 0.7 });
     this.log("info", fault === "none" ? "Machine repaired — running healthy." : `Fault injected on the motor: ${fault.replace("_", " ")}.`);
   }
@@ -421,7 +434,7 @@ export class Gateway {
       this.queueRow({ row_id: crypto.randomUUID(), ts: new Date(t).toISOString(), features, rpm_estimate: rpmEstimate });
       if (this.baselineSamples.length >= BASELINE_WINDOWS) {
         const baseline = fitAutoencoder(this.baselineSamples);
-        saveBaseline(this.machineId, baseline);
+        saveBaseline(this.machineId, s.source, baseline);
         patch.baseline = baseline;
         patch.phase = "monitoring";
         this.set(patch);
@@ -511,20 +524,22 @@ function toList(y: Float64Array): number[] {
   return Array.from(y, (v) => Math.round(v * 1e4) / 1e4);
 }
 
-// The phone keeps its baseline locally (doc 04 §6); here that's localStorage.
-const baselineKey = (machineId: string) => `spandan.baseline.${machineId}`;
+// The phone keeps its baseline locally (doc 04 §6); here that's localStorage. One per input: a normal learned from
+// the Bluetooth sensor says nothing about the simulator's or the microphone's readings (comparing them is a false
+// alarm), so after a reload the simulator never inherits the sensor's baseline.
+const baselineKey = (machineId: string, source: Source) => `spandan.baseline.${source}.${machineId}`;
 
-function saveBaseline(machineId: string, b: Baseline) {
+function saveBaseline(machineId: string, source: Source, b: Baseline) {
   try {
-    localStorage.setItem(baselineKey(machineId), JSON.stringify(b));
+    localStorage.setItem(baselineKey(machineId, source), JSON.stringify(b));
   } catch {
     /* storage unavailable (e.g. tests) */
   }
 }
 
-function loadBaseline(machineId: string): Baseline | null {
+function loadBaseline(machineId: string, source: Source): Baseline | null {
   try {
-    const raw = localStorage.getItem(baselineKey(machineId));
+    const raw = localStorage.getItem(baselineKey(machineId, source));
     return raw ? (JSON.parse(raw) as Baseline) : null;
   } catch {
     return null;

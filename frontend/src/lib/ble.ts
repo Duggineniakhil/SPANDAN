@@ -13,6 +13,7 @@ import { FS, type Window } from "./signal";
 export const SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
 export const CONTROL_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
 export const DATA_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+export const STATUS_UUID = "6e400004-b5a3-f393-e0a9-e50e24dcca9e";
 export const NAME_PREFIX = "SPANDAN";
 /** ADXL345, full resolution: 3.9 mg per count at any range. */
 export const G_PER_COUNT = 0.0039;
@@ -119,6 +120,7 @@ interface Characteristic extends EventTarget {
   value?: DataView;
   startNotifications(): Promise<Characteristic>;
   writeValue(data: BufferSource): Promise<void>;
+  readValue(): Promise<DataView>;
 }
 interface Device extends EventTarget {
   name?: string;
@@ -142,6 +144,8 @@ export class BleSensor {
   private assembler: WindowAssembler;
   private control: Characteristic | null = null;
   private periodS: number | null = null; // asked for by the app; sent again after a reconnect
+  /** A node built with no accelerometer (`-fake` firmware): it makes its own signal and takes FAULT commands. */
+  testBoard = false;
   private constructor(private device: Device, rpm: number, private ev: SensorEvents) {
     this.assembler = new WindowAssembler(rpm);
     device.addEventListener("gattserverdisconnected", () => { ev.onConnection(false); void this.reconnect(); });
@@ -169,6 +173,10 @@ export class BleSensor {
       else if (r?.kind === "dropped") this.ev.onDropped(r.windowId, r.reason);
     });
     await data.startNotifications();
+    try {
+      const status = await (await service.getCharacteristic(STATUS_UUID)).readValue();
+      this.testBoard = JSON.parse(new TextDecoder().decode(status)).sensor === "simulated";
+    } catch { /* older firmware or unreadable status: treat it as a real sensor */ }
     const control = await service.getCharacteristic(CONTROL_UUID);
     await control.writeValue(new TextEncoder().encode("START"));
     if (this.periodS !== null) await control.writeValue(new TextEncoder().encode(`SET_PERIOD ${this.periodS}`));
@@ -180,6 +188,12 @@ export class BleSensor {
   async setPeriod(seconds: number) {
     this.periodS = seconds;
     await this.control?.writeValue(new TextEncoder().encode(`SET_PERIOD ${seconds}`));
+  }
+
+  /** Test board only: make its signal show a fault (same model as the simulator), then take a reading now. */
+  async sendFault(fault: string, severity: number) {
+    await this.control?.writeValue(new TextEncoder().encode(`FAULT ${fault} ${severity.toFixed(2)}`));
+    await this.control?.writeValue(new TextEncoder().encode("NOW"));
   }
 
   private async reconnect() {

@@ -37,6 +37,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
   const closeRef = useRef<HTMLButtonElement>(null);
   const learning = state.phase === "baseline";
   const real = state.source !== "simulated";
+  const canInject = !real || state.testBoard; // the test board takes faults over Bluetooth; a real motor doesn't
   const [pairing, setPairing] = useState(false);
   const [pairError, setPairError] = useState<string | null>(null);
 
@@ -84,7 +85,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
             <header className="demo-head">
               <div>
-                <span className="kicker">{state.source === "microphone" ? "Phone microphone" : real ? "Real sensor · Bluetooth" : "Simulated sensor"}</span>
+                <span className="kicker">{state.source === "microphone" ? "Phone microphone" : real ? (state.testBoard ? "Test board · Bluetooth" : "Real sensor · Bluetooth") : "Simulated sensor"}</span>
                 <h2 id="demo-title">Demo controls</h2>
               </div>
               <button ref={closeRef} className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close demo controls">
@@ -153,10 +154,12 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
 
             <section className="demo-section">
               <h3>Inject a fault</h3>
-              <p className="muted small">{real ? "Off while a real input is in use: faults come from the motor itself." : "Watch the monitor react: alert, diagnosis, then a repair plan for the owner."}</p>
+              <p className="muted small">{!canInject ? "Off while a real input is in use: faults come from the motor itself."
+                : state.testBoard ? "Sent to the test board over Bluetooth: its signal changes, and the whole chain runs as with a real motor."
+                : "Watch the monitor react: alert, diagnosis, then a repair plan for the owner."}</p>
               <div className="demo-faults">
                 {DEMO_FAULTS.map((f) => (
-                  <motion.button key={f.id} whileTap={{ scale: 0.97 }} disabled={learning || real}
+                  <motion.button key={f.id} whileTap={{ scale: 0.97 }} disabled={learning || !canInject}
                     className={`fault-btn ${state.fault === f.id ? "active" : ""}`} onClick={() => gw.injectFault(f.id, state.progressive)}>
                     <span className="fault-emoji">{f.tag}</span>
                     <span className="demo-fault-text">
@@ -167,7 +170,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                 ))}
               </div>
               <label className="toggle">
-                <input type="checkbox" checked={state.progressive} onChange={(e) => gw.injectFault(state.fault, e.target.checked)} />
+                <input type="checkbox" checked={state.progressive} disabled={real} onChange={(e) => gw.injectFault(state.fault, e.target.checked)} />
                 Wear gets worse over time
               </label>
               {state.fault !== "none" && (

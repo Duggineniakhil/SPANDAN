@@ -54,6 +54,20 @@ static volatile uint16_t peerMtu = 23, connHandle = 0;
 static volatile uint32_t periodS = DEFAULT_PERIOD_S, identifyUntil = 0;
 static uint32_t windowId = 0, droppedChunks = 0, droppedWindows = 0;
 
+#ifdef SPANDAN_FAKE_SENSOR
+// Test board (no accelerometer): the same signal model as the app's simulator (frontend/src/lib/signal.ts
+// generateWindow), so the cloud diagnoses the same faults. The app changes it with FAULT <name> <severity 0..1>.
+enum : uint8_t { F_NONE, F_IMBALANCE, F_BEARING_OUTER, F_LOOSENESS };
+static const char* const FAULT_NAMES[] = {"none", "imbalance", "bearing_outer", "looseness"};
+static volatile uint8_t fakeFault = F_NONE;
+static volatile float fakeSeverity = 0;
+static float gauss() {  // Box-Muller
+  const float u1 = ((esp_random() >> 8) + 1) / 16777217.0f, u2 = (esp_random() >> 8) / 16777216.0f;
+  return sqrtf(-2 * logf(u1)) * cosf(2 * PI * u2);
+}
+static float uniform01() { return (esp_random() >> 8) / 16777216.0f; }
+#endif
+
 // ---------------- ADXL345 ----------------
 namespace adxl {
 constexpr uint8_t DEVID = 0x00, BW_RATE = 0x2C, POWER_CTL = 0x2D, INT_ENABLE = 0x2E, INT_MAP = 0x2F,
@@ -114,16 +128,46 @@ void IRAM_ATTR onFifoWatermark() {
 
 void samplerTask(void*) {
 #ifdef SPANDAN_FAKE_SENSOR
-  // No accelerometer: a 48 Hz shaft tone (2,880 RPM), its 2nd harmonic and a little noise, in ADXL345 counts.
+  // No accelerometer: a 2,880 RPM motor (48 Hz shaft), plus the fault the app asked for (FAULT command).
+  constexpr double F1 = 48.0, BPFO = 3.585 * F1, RESONANCE = 1200, DECAY = 900;  // as in signal.ts
+  constexpr uint32_t RING_LEN = ODR_HZ * 4 / 1000;                               // 4 ms of ringing per impact
+  const auto counts = [](float g) { return (int16_t)constrain(lroundf(g / 0.0039f), -32768L, 32767L); };
   TickType_t last = xTaskGetTickCount();
-  uint32_t n = 0;
+  uint32_t n = 0, ringK = RING_LEN;
+  double nextImpact = 0;
+  float ringAmp = 0;
   for (;;) {
     vTaskDelayUntil(&last, pdMS_TO_TICKS(10));  // 32 samples every 10 ms = 3,200 Hz
     for (int i = 0; i < 32; i++, n++) {
       if (!sampling) continue;
-      float t = (float)n / ODR_HZ;
-      float y = 0.05f * sinf(2 * PI * 48 * t) + 0.015f * sinf(2 * PI * 96 * t) + 0.004f * ((esp_random() & 0xFFFF) / 32768.0f - 1);
-      Sample s{(int16_t)(0.4f * y / 0.0039f), (int16_t)(y / 0.0039f), (int16_t)(0.3f * y / 0.0039f)};
+      const uint8_t f = fakeFault;
+      const float sv = fakeSeverity;
+      const double t = (double)n / ODR_HZ;  // double: a float clock loses the 48 Hz phase after a few hours
+      const float a1 = 0.05f * (f == F_IMBALANCE ? 1 + 7 * sv : 1);
+      const float a2 = 0.015f * (f == F_LOOSENESS ? 1 + 6 * sv : 1);
+      const float loose = f == F_LOOSENESS ? 0.03f * sv : 0;
+      const float noise = 0.02f * (f == F_LOOSENESS ? 1 + 1.5f * sv : 1);
+      float base = a1 * sin(2 * PI * F1 * t) + a2 * sin(2 * PI * 2 * F1 * t + 1.0) + 0.01f * sin(2 * PI * 100 * t);
+      if (loose > 0) {
+        for (int h = 3; h <= 6; h++) base += loose / (h - 2) * sin(2 * PI * h * F1 * t + h);
+        base += loose * 0.6f * sin(2 * PI * 0.5 * F1 * t);  // half-order component typical of looseness
+      }
+      float y = base + noise * gauss(), x = 0.8f * base + noise * gauss(), z = 0.35f * base + 0.6f * noise * gauss();
+      if (f == F_BEARING_OUTER && sv > 0) {  // impacts at BPFO, each ringing a decaying resonance
+        if (t >= nextImpact) {
+          ringK = 0;
+          ringAmp = (0.9f * sv * sv + 0.15f * sv) * (0.7f + 0.6f * uniform01());
+          nextImpact = t + (1 / BPFO) * (1 + 0.01 * gauss());
+        }
+        if (ringK < RING_LEN) {
+          const double tt = (double)ringK++ / ODR_HZ;
+          const float v = ringAmp * exp(-DECAY * tt) * sin(2 * PI * RESONANCE * tt);
+          y += v; x += 0.6f * v; z += 0.25f * v;
+        }
+      } else {
+        nextImpact = t;
+      }
+      Sample s{counts(x), counts(y), counts(z)};
       if (xQueueSend(samples, &s, 0) != pdTRUE) sampleOverruns++;
     }
   }
@@ -149,17 +193,17 @@ static bool notifyChunk(const uint8_t* data, size_t len, void*) {
 }
 
 static void publishStatus() {
-  char json[200];
+  char json[256];
   snprintf(json, sizeof json,
            "{\"fw\":\"%s\",\"uptime\":%lu,\"odr\":%lu,\"period\":%lu,\"last_window_id\":%lu,\"dropped_chunks\":%lu,"
-           "\"dropped_windows\":%lu,\"started\":%s,\"sensor\":\"%s\"}",
+           "\"dropped_windows\":%lu,\"started\":%s,\"sensor\":\"%s\",\"fault\":\"%s\"}",
            FW_VERSION, (unsigned long)(millis() / 1000), (unsigned long)ODR_HZ, (unsigned long)periodS,
            (unsigned long)windowId, (unsigned long)droppedChunks, (unsigned long)droppedWindows,
            started ? "true" : "false",
 #ifdef SPANDAN_FAKE_SENSOR
-           "simulated"
+           "simulated", FAULT_NAMES[fakeFault]
 #else
-           "adxl345"
+           "adxl345", "none"
 #endif
   );
   statusChr->setValue((const uint8_t*)json, strlen(json));
@@ -181,7 +225,7 @@ class ServerCb : public NimBLEServerCallbacks {
 };
 
 class ControlCb : public NimBLECharacteristicCallbacks {
-  // Commands (ASCII): START, STOP, NOW, SET_PERIOD <s>, SET_ODR <hz>, IDENTIFY
+  // Commands (ASCII): START, STOP, NOW, SET_PERIOD <s>, SET_ODR <hz>, IDENTIFY, FAULT <name> <0..1> (test board)
   void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
     std::string cmd = c->getValue();
     if (cmd == "START") { started = true; sendNow = true; }
@@ -190,6 +234,14 @@ class ControlCb : public NimBLECharacteristicCallbacks {
     else if (cmd.rfind("SET_PERIOD ", 0) == 0) {
       long s = atol(cmd.c_str() + 11);
       if (s >= 15 && s <= 3600) periodS = s;  // a 10 s window needs at least 15 s between starts
+    } else if (cmd.rfind("FAULT ", 0) == 0) {
+#ifdef SPANDAN_FAKE_SENSOR  // test board only: a real motor makes its own faults
+      char name[24] = {0};
+      float sev = 0.7f;
+      sscanf(cmd.c_str() + 6, "%23s %f", name, &sev);
+      for (uint8_t i = 0; i < 4; i++)
+        if (!strcmp(name, FAULT_NAMES[i])) { fakeSeverity = i ? constrain(sev, 0.0f, 1.0f) : 0; fakeFault = i; }
+#endif
     } else if (cmd.rfind("SET_ODR ", 0) == 0) {
       // only 3,200 Hz for now: the app's features and fault frequencies assume it
     } else if (cmd == "IDENTIFY") identifyUntil = millis() + 5000;

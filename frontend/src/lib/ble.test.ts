@@ -7,6 +7,8 @@ import { MemoryReadingStore } from "./store";
 
 afterEach(() => vi.restoreAllMocks());
 
+/** Skip learning: tests that only care about monitoring. */
+const monitoring = (gw: Gateway) => (gw as unknown as { set(p: { phase: "monitoring" }): void }).set({ phase: "monitoring" });
 const sample = () => generateWindow("none", 0, 2880, makeRng(7));
 const assemble = (chunks: DataView[]) => {
   const a = new WindowAssembler(2880);
@@ -86,10 +88,76 @@ describe("gateway with the real sensor", () => {
     gw.dispose();
   });
 
+  it("after a reload the simulator does not inherit the sensor's normal (no false alarm)", async () => {
+    const mem = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });
+    vi.spyOn(api, "startBaseline").mockResolvedValue(undefined as never);
+    vi.spyOn(api, "completeBaseline").mockResolvedValue(undefined as never);
+    vi.spyOn(api, "uploadWindows").mockResolvedValue({ stored: 1, rediagnosed: false });
+    vi.spyOn(api, "uploadBatch").mockImplementation(async (_m, _d, rows) => ({ accepted: rows.length, duplicates: 0, rejected: [] }));
+    let events: SensorEvents | null = null;
+    vi.spyOn(BleSensor, "pair").mockImplementation(async (_rpm, ev) => {
+      events = ev;
+      return { name: "SPANDAN-1A2B", testBoard: false, disconnect() {}, setPeriod: async () => {} } as unknown as BleSensor;
+    });
+    const gw = new Gateway("m-reload", 2880, 1000, new MemoryReadingStore());
+    await gw.connectBluetooth();
+    gw.pause();
+    const rng = makeRng(5);
+    for (let i = 0; i < BASELINE_WINDOWS; i++) {
+      events!.onWindow(generateWindow("none", 0, 2880, rng), i);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+    await vi.waitFor(() => expect(gw.state.phase).toBe("monitoring"));
+    gw.dispose();
+    expect(mem.has("spandan.baseline.bluetooth.m-reload")).toBe(true);
+
+    const reloaded = new Gateway("m-reload", 2880, 1000, new MemoryReadingStore()); // starts on the simulator
+    expect(reloaded.state.baseline).toBeNull();
+    reloaded.dispose();
+    vi.unstubAllGlobals();
+  });
+
   it("names the input and how often it reads in the page header", () => {
-    expect(inputText({ source: "simulated", phase: "monitoring" }).source).toBe("simulated sensor");
-    expect(inputText({ source: "bluetooth", phase: "baseline" })).toEqual({ source: "Bluetooth sensor", cadence: "1 reading every 15 s while learning" });
-    expect(inputText({ source: "bluetooth", phase: "monitoring" }).cadence).toBe("1 reading/minute");
-    expect(inputText({ source: "microphone", phase: "baseline" }).source).toBe("phone microphone");
+    const base = { testBoard: false, fault: "none" as const };
+    expect(inputText({ ...base, source: "simulated", phase: "monitoring" }).source).toBe("simulated sensor");
+    expect(inputText({ ...base, source: "bluetooth", phase: "baseline" })).toEqual({ source: "Bluetooth sensor", cadence: "1 reading every 15 s while learning" });
+    expect(inputText({ ...base, source: "bluetooth", phase: "monitoring" }).cadence).toBe("1 reading/minute");
+    expect(inputText({ source: "bluetooth", phase: "monitoring", testBoard: true, fault: "imbalance" }))
+      .toEqual({ source: "Bluetooth test board", cadence: "1 reading every 15 s while a test fault is on" });
+    expect(inputText({ ...base, source: "microphone", phase: "baseline" }).source).toBe("phone microphone");
+  });
+
+  it("sends injected faults to the test board, never to a real sensor", async () => {
+    vi.spyOn(api, "startBaseline").mockResolvedValue(undefined as never);
+    const make = (testBoard: boolean) => {
+      const board = { name: "SPANDAN-1A2B", testBoard, disconnect() {}, setPeriod: vi.fn(async () => {}), sendFault: vi.fn(async () => {}) };
+      vi.spyOn(BleSensor, "pair").mockResolvedValueOnce(board as unknown as BleSensor);
+      return board;
+    };
+
+    const test = make(true);
+    const gw = new Gateway("m-ble-fault", 2880, 1000, new MemoryReadingStore());
+    await gw.connectBluetooth();
+    gw.pause();
+    monitoring(gw);
+    gw.injectFault("bearing_outer", true);
+    expect(test.sendFault).toHaveBeenCalledWith("bearing_outer", 0.7);
+    expect(test.setPeriod).toHaveBeenLastCalledWith(LEARN_PERIOD_S); // alert within a minute, not three
+    expect(gw.state).toMatchObject({ testBoard: true, fault: "bearing_outer", progressive: false });
+    gw.injectFault("none", false);
+    expect(test.sendFault).toHaveBeenLastCalledWith("none", 0);
+    expect(test.setPeriod).toHaveBeenLastCalledWith(MONITOR_PERIOD_S);
+    gw.dispose();
+
+    const real = make(false);
+    const gw2 = new Gateway("m-ble-real", 2880, 1000, new MemoryReadingStore());
+    await gw2.connectBluetooth();
+    gw2.pause();
+    monitoring(gw2);
+    gw2.injectFault("imbalance", false);
+    expect(real.sendFault).not.toHaveBeenCalled();
+    expect(gw2.state.fault).toBe("none");
+    gw2.dispose();
   });
 });
