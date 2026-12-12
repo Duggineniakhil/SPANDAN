@@ -4,7 +4,7 @@
 
 | Item | Part | Approx. price (₹) | Notes |
 |------|------|------------------|-------|
-| MCU | ESP32-WROOM-32 DevKit (or ESP32-C3 SuperMini) | 350–450 | BLE 4.2/5, enough RAM for chunked streaming |
+| MCU | ESP32-WROOM-32 DevKit (or ESP32-S3 DevKit, or ESP32-C3 SuperMini) | 350–450 | BLE 4.2/5, enough RAM for chunked streaming |
 | Accelerometer | ADXL345 module (SPI) | 150–250 | ±16 g, up to 3,200 Hz ODR, 32-sample FIFO |
 | Mount | 25 mm neodymium pot magnet + M3 stud, or epoxy-bonded steel washer | 100–150 | Magnet on bearing housing; stiff mount = good high-frequency response |
 | Enclosure | Small ABS box, cable gland | 80 | Keep accelerometer outside the box, on the magnet |
@@ -17,15 +17,20 @@
 
 ## 2. Wiring (ESP32 ↔ ADXL345 over SPI)
 
-| ADXL345 | ESP32 |
-|---------|-------|
-| VCC | 3V3 |
-| GND | GND |
-| CS | GPIO 5 |
-| SDO (MISO) | GPIO 19 |
-| SDA (MOSI) | GPIO 23 |
-| SCL (SCLK) | GPIO 18 |
-| INT1 | GPIO 4 (FIFO watermark interrupt) |
+| ADXL345 | ESP32 (WROOM-32) | ESP32-S3 |
+|---------|------------------|----------|
+| VCC | 3V3 | 3V3 |
+| GND | GND | GND |
+| CS | GPIO 5 | GPIO 21 |
+| SDO (MISO) | GPIO 19 | GPIO 41 |
+| SDA (MOSI) | GPIO 23 | GPIO 14 |
+| SCL (SCLK) | GPIO 18 | GPIO 47 |
+| INT1 | GPIO 4 (FIFO watermark interrupt) | GPIO 42 |
+| Status LED | on-board GPIO 2 | on-board IO2 |
+
+The S3 column is for the ESP32-S3 N16R8 camera board (OV3660): the camera, PSRAM, SD slot and USB take GPIO 4–13,
+15–20 and 35–40, so the ADXL345 uses free pins. The firmware picks the pin set for the board it is built for
+(`pio run -e esp32s3`).
 
 SPI clock 5 MHz. Mount the sensor with the Y axis radial (perpendicular to the shaft), the most sensitive direction for bearing and imbalance faults.
 

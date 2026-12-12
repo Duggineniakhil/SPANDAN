@@ -154,7 +154,8 @@ The dev server proxies `/api` to `API_URL` (`frontend/.env`, see `.env.example`)
 `include/frame.h` (chunk framing + CRC-32, shared with the host test), `src/main.cpp` (ADXL345 over SPI, sampler
 task, BLE server, LED, watchdog), `test/host/frame_test.cpp` (g++ test; writes
 `frontend/src/lib/fixtures/esp32-window.hex`, which `esp32.test.ts` decodes), `platformio.ini` (`esp32dev`,
-`esp32dev-fake` with a synthetic 2,880 RPM signal). Wiring: CS 5, MISO 19, MOSI 23, SCLK 18, INT1 4, LED 2; Y axis radial.
+`esp32dev-fake` with a synthetic 2,880 RPM signal, and `esp32s3` / `esp32s3-fake` for an ESP32-S3). Wiring: CS 5,
+MISO 19, MOSI 23, SCLK 18, INT1 4, LED 2 (ESP32-S3 camera board: CS 21, MOSI 14, SCLK 47, MISO 41, INT1 42, LED 2); Y axis radial.
 
 ---
 

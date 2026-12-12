@@ -10,6 +10,7 @@
 #include <Arduino.h>
 #include <NimBLEDevice.h>
 #include <SPI.h>
+#include <esp_mac.h>  // esp_read_mac (its own header since ESP-IDF 5 / Arduino-ESP32 3)
 
 #include "frame.h"
 
@@ -18,7 +19,13 @@
 #endif
 
 // ---- wiring (docs/03 §2) ----
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+// ESP32-S3 camera board (N16R8 + OV3660, ESP32-S3-EYE layout): the camera uses GPIO 4-13 and 15-18, PSRAM 35-37,
+// the SD slot 38-40 and USB 19/20, so the ADXL345 goes on pins none of them use. IO2 is the board's own LED.
+constexpr int PIN_CS = 21, PIN_MOSI = 14, PIN_SCK = 47, PIN_MISO = 41, PIN_INT1 = 42, PIN_LED = 2;
+#else
 constexpr int PIN_CS = 5, PIN_MISO = 19, PIN_MOSI = 23, PIN_SCK = 18, PIN_INT1 = 4, PIN_LED = 2;
+#endif
 constexpr uint32_t SPI_HZ = 5000000;
 
 // ---- sampling plan (docs/03 §3) ----

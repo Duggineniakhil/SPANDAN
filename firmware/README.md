@@ -8,20 +8,24 @@ Spec: `docs/03_Hardware_Firmware_Spec.md`. The web app's side is `frontend/src/l
 | `include/frame.h` | Chunk framing + CRC-32, plain C++ (shared by the firmware and the host test) |
 | `src/main.cpp` | ADXL345 over SPI, sampler task, BLE server, commands, status, LED, watchdog |
 | `test/host/frame_test.cpp` | Host test of `frame.h`; also writes the fixture the web app decodes |
-| `platformio.ini` | `esp32dev` (real sensor) and `esp32dev-fake` (no accelerometer, synthetic signal) |
+| `platformio.ini` | `esp32dev` / `esp32s3` (real sensor) and `esp32dev-fake` / `esp32s3-fake` (no accelerometer, synthetic signal) |
 
 ## Wiring (docs/03 §2)
 
-| ADXL345 | ESP32 |
-|---------|-------|
-| VCC / GND | 3V3 / GND |
-| CS | GPIO 5 |
-| SDO (MISO) | GPIO 19 |
-| SDA (MOSI) | GPIO 23 |
-| SCL (SCLK) | GPIO 18 |
-| INT1 | GPIO 4 |
+| ADXL345 | ESP32 (WROOM-32) | ESP32-S3 |
+|---------|------------------|----------|
+| VCC / GND | 3V3 / GND | 3V3 / GND |
+| CS | GPIO 5 | GPIO 21 |
+| SDO (MISO) | GPIO 19 | GPIO 41 |
+| SDA (MOSI) | GPIO 23 | GPIO 14 |
+| SCL (SCLK) | GPIO 18 | GPIO 47 |
+| INT1 | GPIO 4 | GPIO 42 |
+| Status LED | on-board, GPIO 2 | on-board (IO2), GPIO 2 |
 
-Mount the sensor with the **Y axis radial** (perpendicular to the shaft). The on-board LED is GPIO 2.
+Mount the sensor with the **Y axis radial** (perpendicular to the shaft). The S3 pins are for the ESP32-S3 N16R8
+camera board (OV3660, ESP32-S3-EYE layout): its camera uses GPIO 4–13 and 15–18, PSRAM 35–37, the SD slot 38–40 and
+USB 19/20, so the ADXL345 uses pins none of those touch. The board is too wide for one breadboard: straddle the gap
+between two, so each pin row has free holes.
 
 ## Build and flash
 
@@ -32,8 +36,12 @@ ESP32 toolchain, a few hundred MB).
 cd firmware
 pio run -e esp32dev -t upload          # real sensor
 pio run -e esp32dev-fake -t upload     # board only: sends a synthetic 2,880 RPM signal
+pio run -e esp32s3 -t upload           # ESP32-S3 board (esp32s3-fake for no accelerometer)
+python flash.py                        # same, one command: installs PlatformIO, builds, flashes, opens the monitor
 pio device monitor                     # logs: window sent / dropped, advertising name
 ```
+
+On an ESP32-S3 DevKit with two USB ports, flash and read logs through the one marked **COM** / **UART**.
 
 ## Use it with the app
 
