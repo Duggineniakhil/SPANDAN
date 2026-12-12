@@ -2,7 +2,7 @@
 import { ArrowLeft, Check, Loader2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { Brand } from "../components/Shell";
+import { Brand, ThemeToggle } from "../components/Shell";
 import { ApiError, api, LANGUAGES, session, type Language } from "../lib/api";
 import { useMachine } from "../lib/machine";
 
@@ -55,7 +55,7 @@ export default function Setup() {
 
   return (
     <>
-      <header className="home-top"><Brand /></header>
+      <header className="home-top"><Brand /><ThemeToggle /></header>
       <main className="main">
         <div className="setup">
           <aside style={{ display: "grid", gap: 18 }}>

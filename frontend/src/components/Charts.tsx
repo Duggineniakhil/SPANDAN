@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
 import type { Spectrum } from "../lib/features";
-import { C, STATUS_COLOR, statusOf } from "../lib/theme";
+import { C, STATUS_COLOR, statusOf, useTheme } from "../lib/theme";
 
 export const healthColor = (h: number | null): string => STATUS_COLOR[statusOf(h)];
 
 function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, deps: unknown[]) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const theme = useTheme(); // redraw in the new palette
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
@@ -19,7 +20,7 @@ function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) =
     ctx.clearRect(0, 0, width, height);
     draw(ctx, width, height);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, theme]);
   return ref;
 }
 

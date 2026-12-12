@@ -8,10 +8,11 @@ import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { CloudArt, OwnerArt, PhoneArt, SensorArt } from "../art/Illustrations";
 import { BearingStory } from "../components/BearingStory";
+import { BreakdownStory } from "../components/BreakdownStory";
 import { LiveSignal } from "../components/LiveSignal";
 import { CountUp, Reveal, RevealText } from "../components/Motion";
 import { DemoPulse } from "../components/Pulse";
-import { Brand } from "../components/Shell";
+import { Brand, ThemeToggle } from "../components/Shell";
 import { LANGUAGES, session } from "../lib/api";
 import { MEDIA } from "../media";
 
@@ -20,14 +21,6 @@ const FLOW = [
   { title: "Notice", text: "The phone learns this machine's normal and spots early changes, even with no internet.", Art: PhoneArt },
   { title: "Plan", text: "The cloud names the fault and the days left. An AI agent gets part prices and a mechanic slot.", Art: CloudArt },
   { title: "Decide", text: "The owner hears the plan in their own language and says yes or no. Nothing happens without it.", Art: OwnerArt },
-];
-
-const STORY = [
-  { t: "Day 0, 6:10", title: "Vibration changes", text: "A small change on the grinder motor. Nobody can hear it yet." },
-  { t: "6:13", title: "The phone notices", text: "Health drops to 41%. The alert is raised on the phone, offline." },
-  { t: "6:15", title: "Outer-race wear", text: "The cloud names the fault: 4 to 8 days before it fails." },
-  { t: "6:16", title: "A plan is ready", text: "₹1,450 bearing from the nearest dealer, mechanic Ravi on Sunday at 10." },
-  { t: "7:02", title: "“ಹೌದು”", text: "The owner says yes in Kannada. Booked for the mill's day off. No lost grinding." },
 ];
 
 const RULES = [
@@ -76,6 +69,7 @@ export default function Home() {
           <a href="#bearing" className="hide-sm">Inside the bearing</a>
           <a href="#trust" className="hide-sm">Trust</a>
           <Link to="/fleet" className="hide-sm">Fleet</Link>
+          <ThemeToggle />
           <Link to={start} className="btn btn-dark">{startLabel}</Link>
         </nav>
       </header>
@@ -128,13 +122,19 @@ export default function Home() {
             Small mills run their machines until something breaks. Then the grinding stops for days while someone finds a
             mechanic and buys the part in town, at emergency prices.
           </h2>
-          <div className="stats">
+          <Reveal className="stats">
             <div className="stat"><b className="num"><CountUp to={4} />–<CountUp to={8} /><small> days</small></b><span>warning before the bearing fails</span></div>
             <div className="stat"><b className="num">₹<CountUp to={1450} /></b><span>a planned repair, not an emergency one</span></div>
             <div className="stat"><b className="num"><CountUp to={0} /><small> actions</small></b><span>taken without the owner's yes</span></div>
-          </div>
+          </Reveal>
         </section>
 
+      </main>
+
+      {/* ---------- signature: a breakdown, prevented, played by scrolling ---------- */}
+      <BreakdownStory />
+
+      <main className="home">
         {/* ---------- how ---------- */}
         <section className="section" id="how" aria-labelledby="how-h">
           <h2 id="how-h">From a change in vibration to a booked mechanic</h2>
@@ -162,34 +162,17 @@ export default function Home() {
         {/* ---------- bearing (3D) ---------- */}
         <div id="bearing"><BearingStory /></div>
 
-        {/* ---------- story ---------- */}
-        <section className="section" aria-labelledby="story">
-          <h2 id="story">One breakdown, prevented</h2>
-          <ol className="story">
-            {STORY.map((s, i) => (
-              <li key={s.t}>
-                <Reveal delay={i * 0.1}>
-                  <span className="story-time num">{s.t}</span>
-                  <h3>{s.title}</h3>
-                  <p className="muted">{s.text}</p>
-                </Reveal>
-              </li>
-            ))}
-          </ol>
-          <p className="small muted">An illustrative morning at one flour mill.</p>
-        </section>
-
         {/* ---------- control ---------- */}
         <section className="section" id="trust" aria-labelledby="trust-h">
           <h2 id="trust-h">The owner stays in charge</h2>
-          <div className="rules">
+          <Reveal className="rules">
             {RULES.map((r) => (
               <div key={r.k} className={`rule rule-${r.tone}`}>
                 <h3>{r.k}</h3>
                 <ul>{r.items.map((it) => <li key={it}>{it}</li>)}</ul>
               </div>
             ))}
-          </div>
+          </Reveal>
           <div className="promise">
             {PROMISES.map((p) => (
               <div key={p.title} className="panel">{p.icon}<h3>{p.title}</h3><p className="muted">{p.text}</p></div>
@@ -214,7 +197,7 @@ export default function Home() {
         {/* ---------- proof ---------- */}
         <section className="section" aria-labelledby="proof">
           <h2 id="proof">Tested, with honest numbers</h2>
-          <div className="proof">
+          <Reveal className="proof">
             {PROOF.map((p) => (
               <div key={p.label} className="proof-item">
                 <b className="num">{p.d ? p.n.toFixed(p.d) : <CountUp to={p.n} />}{p.suffix}</b>
@@ -222,7 +205,7 @@ export default function Home() {
                 <small className="muted">{p.src}</small>
               </div>
             ))}
-          </div>
+          </Reveal>
           <p className="small muted">Not yet tested on a working mill: that is the next step.</p>
         </section>
 

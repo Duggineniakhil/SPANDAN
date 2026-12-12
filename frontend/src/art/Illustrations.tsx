@@ -5,10 +5,10 @@
 import { C } from "../lib/theme";
 
 // Millstone: indigo ink lines on paper, wheat for the accent (was volt green on main)
-const PALETTE = { INK: C.ink, DIM: C.line, FILL: C.paper, VOLT: C.wheat, LIME: "#E8C77E", TRACK: C.line, MUTED: C.ink3 };
+const palette = () => ({ INK: C.ink, DIM: C.line, FILL: C.paper, VOLT: C.wheat, LIME: "#E8C77E", TRACK: C.line, MUTED: C.ink3 });
 
 function useArt() {
-  const p = PALETTE;
+  const p = palette();
   return {
     ...p,
     line: { stroke: p.INK, strokeWidth: 1.6, fill: p.FILL, strokeLinejoin: "round" as const },

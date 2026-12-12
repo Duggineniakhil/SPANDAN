@@ -76,10 +76,10 @@ export function Reveal({ children, delay = 0, className = "" }: { children: Reac
   return (
     <motion.div
       className={className}
-      initial={{ opacity: 0, y: 60, rotateX: 22, z: -120 }}
-      whileInView={{ opacity: 1, y: 0, rotateX: 0, z: 0 }}
+      initial={{ opacity: 0, y: 28, rotateX: 8 }}
+      whileInView={{ opacity: 1, y: 0, rotateX: 0 }}
       viewport={{ once: true, margin: "-80px" }}
-      transition={{ duration: 0.9, delay, ease: [0.22, 1, 0.36, 1] }}
+      transition={{ duration: 0.7, delay, ease: [0.22, 1, 0.36, 1] }}
       style={{ transformPerspective: 1100, transformOrigin: "50% 100%" }}
     >
       {children}

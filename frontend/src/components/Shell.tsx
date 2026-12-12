@@ -1,9 +1,11 @@
 /** App frame: side rail (desktop) or top bar + bottom tabs (phone), the sensor-silent alert and the demo drawer. */
-import { Activity, Download, Gauge, LayoutGrid, MessageSquare, Plus, SlidersHorizontal, Unplug, Wrench } from "lucide-react";
+import { Activity, Download, Gauge, LayoutGrid, MessageSquare, Moon, Plus, SlidersHorizontal, Sun, Unplug, Wrench } from "lucide-react";
+import { motion, useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import DemoDrawer, { demoSummary } from "./DemoDrawer";
 import { useMachine } from "../lib/machine";
+import { setTheme, useTheme } from "../lib/theme";
 import { useInstall } from "../pwa";
 
 export function Brand() {
@@ -14,6 +16,17 @@ export function Brand() {
       </span>
       SPANDAN
     </Link>
+  );
+}
+
+/** Light / dark switch; remembered on this device. */
+export function ThemeToggle({ label = false }: { label?: boolean }) {
+  const dark = useTheme() === "dark";
+  return (
+    <button className="btn btn-quiet theme-toggle" onClick={() => setTheme(dark ? "light" : "dark")}
+      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"} title={dark ? "Light mode" : "Dark mode"}>
+      {dark ? <Sun size={18} /> : <Moon size={18} />}{label && (dark ? " Light mode" : " Dark mode")}
+    </button>
   );
 }
 
@@ -37,6 +50,7 @@ export default function Shell() {
   const { canInstall, install } = useInstall();
   const items = useNav();
   const { pathname } = useLocation();
+  const reduce = useReducedMotion();
   useEffect(() => { window.scrollTo(0, 0); }, [pathname]); // each page starts at its top
   const summary = state ? demoSummary(state) : "";
 
@@ -60,6 +74,7 @@ export default function Shell() {
             </div>
           )}
           {canInstall && <button className="btn btn-quiet" onClick={() => void install()}><Download size={16} /> Install the app</button>}
+          <ThemeToggle label />
           <Link to="/setup" className="btn btn-quiet"><Plus size={16} /> {paired ? "Set up another machine" : "Set up a machine"}</Link>
         </div>
       </aside>
@@ -67,6 +82,7 @@ export default function Shell() {
       <header className="topbar">
         <Brand />
         <div className="topbar-actions">
+          <ThemeToggle />
           <NavLink to="/mechanic" className="btn btn-quiet" aria-label="Mechanic screen"><Wrench size={18} /></NavLink>
           {paired && gw && <button className="btn btn-quiet" onClick={() => setDemo(true)}><SlidersHorizontal size={18} /> Demo</button>}
         </div>
@@ -82,7 +98,11 @@ export default function Shell() {
             </div>
           </div>
         )}
-        <Outlet />
+        {/* each page rises in gently; no motion when the user asks for less */}
+        <motion.div key={pathname} initial={reduce ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
+          <Outlet />
+        </motion.div>
       </main>
 
       <nav className="tabbar" aria-label="Main">
