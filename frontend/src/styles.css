@@ -2828,4 +2828,36 @@ html { scroll-behavior: smooth; }
     transform: translate(-1px, -50%) rotate(45deg);
   }
 }
-@media (max-width: 900px) { .hero-product { padding-bottom: 0; } main.home:has(> .hero-product) { padding-bottom: 32px; } }
+@media (max-width: 900px) { .hero-product { padding-bottom: 0; } .hero-wrap > .home { padding-bottom: 32px; } }
+
+/* ---------- hero background: the mill video, washed in the page colour so the text stays readable ---------- */
+.hero-wrap { position: relative; overflow: hidden; isolation: isolate; }
+.hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+  filter: grayscale(1) contrast(1.05);
+}
+.hero-bg-wash {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  /* strongest behind the words, lighter on the right so the mill shows through around the product */
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--stone) 94%, transparent) 0%, color-mix(in srgb, var(--stone) 82%, transparent) 50%, color-mix(in srgb, var(--stone) 62%, transparent) 100%),
+    linear-gradient(180deg, transparent 70%, var(--stone) 100%);
+}
+.hero-wrap > .home { padding-bottom: 48px; }
+.hero-bg-credit {
+  position: absolute;
+  right: var(--gutter);
+  bottom: 10px;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+@media (max-width: 900px) {
+  .hero-bg-wash { background: color-mix(in srgb, var(--stone) 88%, transparent); }
+}

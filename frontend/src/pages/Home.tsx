@@ -12,7 +12,10 @@ import { HeroProduct } from "../components/HeroProduct";
 import { LiveSignal } from "../components/LiveSignal";
 import { CountUp, Reveal, RevealText } from "../components/Motion";
 import { Brand, ThemeToggle } from "../components/Shell";
+import { useReducedMotion } from "framer-motion";
+import { useState } from "react";
 import { LANGUAGES, session } from "../lib/api";
+import { MEDIA } from "../media";
 
 const FLOW = [
   { title: "Sense", text: "A ₹1,000 clip-on sensor on the motor sends vibration readings to a phone in the mill.", Art: SensorArt },
@@ -50,6 +53,8 @@ const MARQUEE = LANGUAGES.map((l) => l.native);
 
 export default function Home() {
   const paired = session.get() != null;
+  const reduceMotion = useReducedMotion();
+  const [videoOk, setVideoOk] = useState(true);
   const start = paired ? "/machine" : "/setup";
   const startLabel = paired ? "Open my machine" : "Set up a machine";
 
@@ -67,8 +72,17 @@ export default function Home() {
         </nav>
       </header>
 
+      {/* ---------- hero: what SPANDAN is, and the product itself, over a quiet mill video ---------- */}
+      <div className="hero-wrap">
+        {videoOk && !reduceMotion && (
+          <video className="hero-bg" autoPlay muted loop playsInline preload="metadata" aria-hidden
+            onError={() => setVideoOk(false)}>
+            <source src={MEDIA.heroVideo} type="video/mp4" onError={() => setVideoOk(false)} />
+          </video>
+        )}
+        <div className="hero-bg-wash" />
+        <span className="hero-bg-credit">{MEDIA.credits[0]}</span>
       <main className="home">
-        {/* ---------- hero: what SPANDAN is, and the product itself ---------- */}
         <section className="hero hero-product">
           <div className="hero-copy">
             <span className="hero-kicker">For small flour mills</span>
@@ -91,6 +105,7 @@ export default function Home() {
           <HeroProduct />
         </section>
       </main>
+      </div>
 
       {/* ---------- languages strip ---------- */}
       <div className="lang-strip" aria-label="Messages and voice notes in 11 languages">
@@ -218,7 +233,7 @@ export default function Home() {
           <Link to="/mechanic">Mechanic</Link>
           <Link to="/setup">Setup</Link>
         </nav>
-        <p className="small muted">Team CREED, Amrita Vishwa Vidyapeetham · Tech4Bharat 2026</p>
+        <p className="small muted">Team CREED, Amrita Vishwa Vidyapeetham · Tech4Bharat 2026 · {MEDIA.credits.join(", ")}</p>
       </footer>
     </>
   );
