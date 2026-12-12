@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "./api";
 import { BleSensor, G_PER_COUNT, WindowAssembler, crc32, encodeWindow, type SensorEvents } from "./ble";
-import { BASELINE_WINDOWS, Gateway } from "./gateway";
+import { BASELINE_WINDOWS, Gateway, LEARN_PERIOD_S, MONITOR_PERIOD_S, inputText } from "./gateway";
 import { generateWindow, makeRng } from "./signal";
 import { MemoryReadingStore } from "./store";
 
@@ -56,15 +56,17 @@ describe("gateway with the real sensor", () => {
     vi.spyOn(api, "uploadWindows").mockResolvedValue({ stored: 1, rediagnosed: false });
     vi.spyOn(api, "uploadBatch").mockImplementation(async (_m, _d, rows) => ({ accepted: rows.length, duplicates: 0, rejected: [] }));
     let events: SensorEvents | null = null;
+    const setPeriod = vi.fn(async (_s: number) => {});
     vi.spyOn(BleSensor, "pair").mockImplementation(async (_rpm, ev) => {
       events = ev;
-      return { name: "SPANDAN-1A2B", disconnect() {} } as unknown as BleSensor;
+      return { name: "SPANDAN-1A2B", disconnect() {}, setPeriod } as unknown as BleSensor;
     });
 
     const gw = new Gateway("m-ble", 2880, 1000, new MemoryReadingStore());
     await gw.connectBluetooth();
     gw.pause();
     expect(gw.state).toMatchObject({ source: "bluetooth", sensorName: "SPANDAN-1A2B", phase: "baseline" });
+    expect(setPeriod).toHaveBeenLastCalledWith(LEARN_PERIOD_S); // learns from a reading every 15 s
 
     // the timer no longer makes up readings
     await (gw as unknown as { tick(): Promise<void> }).tick();
@@ -80,6 +82,14 @@ describe("gateway with the real sensor", () => {
     }
     await vi.waitFor(() => expect(gw.state.phase).toBe("monitoring"));
     expect(gw.state.windowCount).toBe(BASELINE_WINDOWS);
+    expect(setPeriod).toHaveBeenLastCalledWith(MONITOR_PERIOD_S); // then back to one a minute
     gw.dispose();
+  });
+
+  it("names the input and how often it reads in the page header", () => {
+    expect(inputText({ source: "simulated", phase: "monitoring" }).source).toBe("simulated sensor");
+    expect(inputText({ source: "bluetooth", phase: "baseline" })).toEqual({ source: "Bluetooth sensor", cadence: "1 reading every 15 s while learning" });
+    expect(inputText({ source: "bluetooth", phase: "monitoring" }).cadence).toBe("1 reading/minute");
+    expect(inputText({ source: "microphone", phase: "baseline" }).source).toBe("phone microphone");
   });
 });

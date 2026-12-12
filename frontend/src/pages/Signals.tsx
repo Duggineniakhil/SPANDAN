@@ -18,7 +18,7 @@ const LOG_ICON: Record<LogEntry["kind"], typeof Info> = {
 
 export default function Signals() {
   return (
-    <MachineFrame kicker="Signals · simulated sensor">
+    <MachineFrame kicker="Signals" showSource>
       {({ state }) => <SignalsBody state={state} />}
     </MachineFrame>
   );

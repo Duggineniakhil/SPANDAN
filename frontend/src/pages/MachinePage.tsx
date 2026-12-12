@@ -29,7 +29,7 @@ export default function MachinePage() {
   );
 
   return (
-    <MachineFrame kicker="Machine · simulated sensor" actions={viewSwitch} banner={!ownerView}>
+    <MachineFrame kicker="Machine" showSource actions={viewSwitch} banner={!ownerView}>
       {({ machine, owner, gw, state }) => {
         if (ownerView && owner) {
           return <OwnerView machine={machine} owner={owner} state={state} onFalseAlarm={(t, pct) => gw.applyThreshold(t, pct)} />;

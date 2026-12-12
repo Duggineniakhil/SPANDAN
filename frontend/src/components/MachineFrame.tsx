@@ -8,13 +8,14 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import DemoDrawer, { demoSummary } from "./DemoDrawer";
 import { session, type Machine, type Owner } from "../lib/api";
-import type { Gateway, GatewayState } from "../lib/gateway";
+import { inputText, type Gateway, type GatewayState } from "../lib/gateway";
 import { useMachine } from "../lib/machine";
 
 export interface Ready { machine: Machine; owner: Owner | null; gw: Gateway; state: GatewayState }
 
-export default function MachineFrame({ kicker, actions, banner = true, children }: {
+export default function MachineFrame({ kicker, showSource = false, actions, banner = true, children }: {
   kicker: string;
+  showSource?: boolean;       // add where the readings come from ("Bluetooth sensor", …) to the kicker
   actions?: ReactNode;
   banner?: boolean;           // the live "unusual vibration" banner (hidden on the owner's plain-words view)
   children: (r: Ready) => ReactNode;
@@ -46,14 +47,15 @@ export default function MachineFrame({ kicker, actions, banner = true, children 
     );
   }
   if (!state || !machine || !gw) return <Connecting />;
+  const input = inputText(state);
 
   return (
     <div className="page monitor">
       <header className="monitor-head">
         <div>
-          <span className="kicker">{kicker}</span>
+          <span className="kicker">{showSource ? `${kicker} · ${input.source}` : kicker}</span>
           <h1>{machine.name}</h1>
-          <p className="muted small">{machine.motor_rpm} RPM · bearing {machine.bearing_model} · 1 reading/second (stands for 1/minute)</p>
+          <p className="muted small">{machine.motor_rpm} RPM · bearing {machine.bearing_model} · {input.cadence}</p>
         </div>
         <div className="head-actions">
           {actions}

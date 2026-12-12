@@ -140,6 +140,8 @@ export interface SensorEvents {
 export class BleSensor {
   private stopped = false;
   private assembler: WindowAssembler;
+  private control: Characteristic | null = null;
+  private periodS: number | null = null; // asked for by the app; sent again after a reconnect
   private constructor(private device: Device, rpm: number, private ev: SensorEvents) {
     this.assembler = new WindowAssembler(rpm);
     device.addEventListener("gattserverdisconnected", () => { ev.onConnection(false); void this.reconnect(); });
@@ -169,7 +171,15 @@ export class BleSensor {
     await data.startNotifications();
     const control = await service.getCharacteristic(CONTROL_UUID);
     await control.writeValue(new TextEncoder().encode("START"));
+    if (this.periodS !== null) await control.writeValue(new TextEncoder().encode(`SET_PERIOD ${this.periodS}`));
+    this.control = control;
     this.ev.onConnection(true);
+  }
+
+  /** Seconds between readings (the node accepts 15–3600). Kept and sent again if the link drops and comes back. */
+  async setPeriod(seconds: number) {
+    this.periodS = seconds;
+    await this.control?.writeValue(new TextEncoder().encode(`SET_PERIOD ${seconds}`));
   }
 
   private async reconnect() {

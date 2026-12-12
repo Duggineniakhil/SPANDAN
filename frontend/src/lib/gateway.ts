@@ -13,6 +13,18 @@ import { FS, generateWindow, type FaultType, type Window } from "./signal";
 import { RETENTION_DAYS, deviceStore, type ReadingStore } from "./store";
 
 export const BASELINE_WINDOWS = 30;
+/** The real sensor sends a reading every 15 s while learning (30 readings ≈ 7.5 min), then one a minute. */
+export const LEARN_PERIOD_S = 15;
+export const MONITOR_PERIOD_S = 60;
+
+/** Where readings come from and how often, in words for the page headers. */
+export function inputText(s: Pick<GatewayState, "source" | "phase">): { source: string; cadence: string } {
+  if (s.source === "bluetooth") {
+    return { source: "Bluetooth sensor", cadence: s.phase === "baseline" ? `1 reading every ${LEARN_PERIOD_S} s while learning` : "1 reading/minute" };
+  }
+  if (s.source === "microphone") return { source: "phone microphone", cadence: "1 reading every 2 s" };
+  return { source: "simulated sensor", cadence: "1 reading/second (stands for 1/minute)" };
+}
 const RESEND_EVERY = 5; // readings between fresh alert windows while an alert stays active
 const SYNC_EVERY = 10;
 const DEVICE_ID = "web-gateway-01";
@@ -218,7 +230,13 @@ export class Gateway {
       }
     }
     this.log("info", `Learning this machine's normal vibration (${BASELINE_WINDOWS} readings)…`);
+    this.sensorPeriod(LEARN_PERIOD_S);
     this.start();
+  }
+
+  /** Asks the Bluetooth sensor for a reading every `seconds` (no-op for the simulator and the microphone). */
+  private sensorPeriod(seconds: number) {
+    this.ble?.setPeriod(seconds).catch((e: Error) => this.log("error", `Couldn't set the sensor's reading interval: ${e.message}`));
   }
 
   start() {
@@ -408,6 +426,7 @@ export class Gateway {
         patch.phase = "monitoring";
         this.set(patch);
         this.log("ok", `Baseline learned. Alert threshold ${baseline.threshold.toFixed(2)}.`);
+        this.sensorPeriod(MONITOR_PERIOD_S);
         try {
           await api.completeBaseline(this.machineId, baseline.threshold, MODEL_VERSION);
           // A few raw healthy windows: the cloud's reference for imbalance and diagnosis (never audio).
