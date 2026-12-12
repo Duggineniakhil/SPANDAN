@@ -4,17 +4,15 @@
  * Motion is kept to a few moments: the headline, the counters, the live signal and the 3D bearing.
  */
 import { Bluetooth, Cpu, Hand, IndianRupee, Magnet, Smartphone, WifiOff } from "lucide-react";
-import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
 import { CloudArt, OwnerArt, PhoneArt, SensorArt } from "../art/Illustrations";
 import { BearingStory } from "../components/BearingStory";
 import { BreakdownStory } from "../components/BreakdownStory";
+import { HeroProduct } from "../components/HeroProduct";
 import { LiveSignal } from "../components/LiveSignal";
 import { CountUp, Reveal, RevealText } from "../components/Motion";
-import { DemoPulse } from "../components/Pulse";
 import { Brand, ThemeToggle } from "../components/Shell";
 import { LANGUAGES, session } from "../lib/api";
-import { MEDIA } from "../media";
 
 const FLOW = [
   { title: "Sense", text: "A ₹1,000 clip-on sensor on the motor sends vibration readings to a phone in the mill.", Art: SensorArt },
@@ -52,11 +50,6 @@ const MARQUEE = LANGUAGES.map((l) => l.native);
 
 export default function Home() {
   const paired = session.get() != null;
-  const [stage, setStage] = useState("Healthy bearing");
-  const [videoOk, setVideoOk] = useState(true);
-  const onPhase = useCallback((worn: number) => {
-    setStage(worn > 0.6 ? "Worn bearing: repair soon" : worn > 0.28 ? "Early wear: SPANDAN notices here" : "Healthy bearing");
-  }, []);
   const start = paired ? "/machine" : "/setup";
   const startLabel = paired ? "Open my machine" : "Set up a machine";
 
@@ -75,36 +68,27 @@ export default function Home() {
       </header>
 
       <main className="home">
-        {/* ---------- hero ---------- */}
-        <section className="hero">
-          <div className="video-hero">
-            {videoOk && (
-              <video className="video-hero-media" autoPlay muted loop playsInline poster={MEDIA.heroPoster}
-                onError={() => setVideoOk(false)} aria-hidden>
-                <source src={MEDIA.heroVideo} type="video/mp4" onError={() => setVideoOk(false)} />
-              </video>
-            )}
-            <div className="video-hero-shade" />
-            <span className="video-hero-credit">{MEDIA.credits[0]}</span>
-            <div className="video-hero-body">
-              <span className="hero-kicker">Predictive maintenance for small flour mills</span>
-              <h1><RevealText text="Hear a bearing wear out weeks before it stops the mill." /></h1>
-              <div className="readout num" aria-label="Example live reading">
-                <span>RMS 0.21 g</span><span>Kurtosis 3.04</span><span>1× 48.0 Hz</span><span>BPFO 172.1 Hz</span><b>Health 96%</b>
-              </div>
-            </div>
-          </div>
-          <div>
-            <div className="hero-pulse"><DemoPulse onPhase={onPhase} /></div>
-            <div className="hero-legend"><span>A motor's vibration</span><span>{stage}</span></div>
-          </div>
-          <div className="hero-foot">
-            <p className="lede">SPANDAN listens to a small flour mill's motor, spots trouble early, and brings the owner a repair plan with real prices. The owner decides with one word.</p>
+        {/* ---------- hero: what SPANDAN is, and the product itself ---------- */}
+        <section className="hero hero-product">
+          <div className="hero-copy">
+            <span className="hero-kicker">For small flour mills</span>
+            <h1><RevealText text="Clip it on the motor. Hear about a breakdown days before it happens." /></h1>
+            <p className="lede">
+              SPANDAN is a ₹1,000 vibration sensor and an app on the owner's phone. It hears the motor's bearing wearing
+              out, plans the repair with a real price and a mechanic, and books it only when the owner says yes, in their
+              own language.
+            </p>
+            <ul className="hero-facts">
+              <li><Magnet size={18} /> Fits on the motor in minutes, no drilling</li>
+              <li><WifiOff size={18} /> Keeps watching with no internet</li>
+              <li><Hand size={18} /> Nothing is bought without the owner's yes</li>
+            </ul>
             <div className="btn-row">
               <Link to={start} className="btn btn-primary btn-big">{startLabel}</Link>
-              <a href="#live" className="btn btn-big">Watch it work</a>
+              <a href="#how" className="btn btn-big">See how it works</a>
             </div>
           </div>
+          <HeroProduct />
         </section>
       </main>
 
@@ -234,7 +218,7 @@ export default function Home() {
           <Link to="/mechanic">Mechanic</Link>
           <Link to="/setup">Setup</Link>
         </nav>
-        <p className="small muted">Team CREED, Amrita Vishwa Vidyapeetham · Tech4Bharat 2026 · {MEDIA.credits.join(", ")}</p>
+        <p className="small muted">Team CREED, Amrita Vishwa Vidyapeetham · Tech4Bharat 2026</p>
       </footer>
     </>
   );
