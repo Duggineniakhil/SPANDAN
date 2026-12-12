@@ -1,0 +1,288 @@
+// SPANDAN sensor node: ESP32 + ADXL345 (SPI) → 10 s vibration windows over Bluetooth LE to the phone (docs/03).
+//
+// Two tasks:
+//   sampler (core 1): ADXL345 FIFO watermark interrupt → read samples → queue (or a synthetic signal when built
+//                     with SPANDAN_FAKE_SENSOR, for testing the board and the app with no accelerometer wired)
+//   loop    (core 1): every `period` seconds, if the phone is connected and said START, take one window:
+//                     pull samples from the queue, pack them into chunks (frame.h), notify each chunk, then the
+//                     end chunk with the sample count and CRC-32.
+// The phone, not the node, stores data: with no phone connected, windows are skipped.
+#include <Arduino.h>
+#include <NimBLEDevice.h>
+#include <SPI.h>
+
+#include "frame.h"
+
+#ifndef FW_VERSION
+#define FW_VERSION "0.1.0"
+#endif
+
+// ---- wiring (docs/03 §2) ----
+constexpr int PIN_CS = 5, PIN_MISO = 19, PIN_MOSI = 23, PIN_SCK = 18, PIN_INT1 = 4, PIN_LED = 2;
+constexpr uint32_t SPI_HZ = 5000000;
+
+// ---- sampling plan (docs/03 §3) ----
+constexpr uint32_t ODR_HZ = 3200;       // the app assumes 3,200 Hz (frontend/src/lib/signal.ts FS)
+constexpr uint32_t WINDOW_SECONDS = 10;
+constexpr uint32_t WINDOW_SAMPLES = ODR_HZ * WINDOW_SECONDS;
+constexpr uint32_t DEFAULT_PERIOD_S = 60;
+constexpr uint32_t HEARTBEAT_MS = 30000;
+
+// ---- BLE profile (docs/03 §4) ----
+#define SERVICE_UUID "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
+#define CONTROL_UUID "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
+#define DATA_UUID "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
+#define STATUS_UUID "6e400004-b5a3-f393-e0a9-e50e24dcca9e"
+
+struct Sample { int16_t x, y, z; };
+
+static QueueHandle_t samples;               // sampler → loop, ~1.3 s of data
+static volatile bool sampling = false;      // sampler pushes only while a window is being taken
+static volatile uint32_t sampleOverruns = 0;
+static SemaphoreHandle_t fifoReady;
+
+static NimBLECharacteristic *dataChr, *statusChr;
+static volatile bool connected = false, started = false, sendNow = false;
+static volatile uint16_t peerMtu = 23, connHandle = 0;
+static volatile uint32_t periodS = DEFAULT_PERIOD_S, identifyUntil = 0;
+static uint32_t windowId = 0, droppedChunks = 0, droppedWindows = 0;
+
+// ---------------- ADXL345 ----------------
+namespace adxl {
+constexpr uint8_t DEVID = 0x00, BW_RATE = 0x2C, POWER_CTL = 0x2D, INT_ENABLE = 0x2E, INT_MAP = 0x2F,
+                  DATA_FORMAT = 0x31, DATAX0 = 0x32, FIFO_CTL = 0x38, FIFO_STATUS = 0x39;
+SPISettings spi(SPI_HZ, MSBFIRST, SPI_MODE3);
+
+void write(uint8_t reg, uint8_t v) {
+  SPI.beginTransaction(spi);
+  digitalWrite(PIN_CS, LOW);
+  SPI.transfer(reg & 0x3F);
+  SPI.transfer(v);
+  digitalWrite(PIN_CS, HIGH);
+  SPI.endTransaction();
+}
+void read(uint8_t reg, uint8_t* out, size_t n) {
+  SPI.beginTransaction(spi);
+  digitalWrite(PIN_CS, LOW);
+  SPI.transfer(0x80 | (n > 1 ? 0x40 : 0) | (reg & 0x3F));  // read, multi-byte
+  for (size_t i = 0; i < n; i++) out[i] = SPI.transfer(0);
+  digitalWrite(PIN_CS, HIGH);
+  SPI.endTransaction();
+}
+uint8_t read8(uint8_t reg) { uint8_t v; read(reg, &v, 1); return v; }
+
+bool begin() {
+  pinMode(PIN_CS, OUTPUT);
+  digitalWrite(PIN_CS, HIGH);
+  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS);
+  if (read8(DEVID) != 0xE5) return false;
+  write(POWER_CTL, 0x00);    // standby while configuring
+  write(BW_RATE, 0x0F);      // 3,200 Hz output data rate
+  write(DATA_FORMAT, 0x0B);  // full resolution (3.9 mg/LSB), ±16 g, INT active high
+  write(FIFO_CTL, 0x90);     // stream mode, watermark at 16 samples
+  write(INT_MAP, 0x00);      // all interrupts on INT1
+  write(INT_ENABLE, 0x02);   // watermark interrupt
+  write(POWER_CTL, 0x08);    // measure
+  return true;
+}
+
+// Empties the FIFO (up to 32 entries); each read of DATAX0..DATAZ1 pops one sample.
+void drain() {
+  uint8_t entries = read8(FIFO_STATUS) & 0x3F;
+  for (uint8_t i = 0; i < entries; i++) {
+    uint8_t b[6];
+    read(DATAX0, b, 6);
+    if (!sampling) continue;
+    Sample s{(int16_t)(b[0] | b[1] << 8), (int16_t)(b[2] | b[3] << 8), (int16_t)(b[4] | b[5] << 8)};
+    if (xQueueSend(samples, &s, 0) != pdTRUE) sampleOverruns++;
+  }
+}
+}  // namespace adxl
+
+void IRAM_ATTR onFifoWatermark() {
+  BaseType_t woke = pdFALSE;
+  xSemaphoreGiveFromISR(fifoReady, &woke);
+  if (woke) portYIELD_FROM_ISR();
+}
+
+void samplerTask(void*) {
+#ifdef SPANDAN_FAKE_SENSOR
+  // No accelerometer: a 48 Hz shaft tone (2,880 RPM), its 2nd harmonic and a little noise, in ADXL345 counts.
+  TickType_t last = xTaskGetTickCount();
+  uint32_t n = 0;
+  for (;;) {
+    vTaskDelayUntil(&last, pdMS_TO_TICKS(10));  // 32 samples every 10 ms = 3,200 Hz
+    for (int i = 0; i < 32; i++, n++) {
+      if (!sampling) continue;
+      float t = (float)n / ODR_HZ;
+      float y = 0.05f * sinf(2 * PI * 48 * t) + 0.015f * sinf(2 * PI * 96 * t) + 0.004f * ((esp_random() & 0xFFFF) / 32768.0f - 1);
+      Sample s{(int16_t)(0.4f * y / 0.0039f), (int16_t)(y / 0.0039f), (int16_t)(0.3f * y / 0.0039f)};
+      if (xQueueSend(samples, &s, 0) != pdTRUE) sampleOverruns++;
+    }
+  }
+#else
+  for (;;) {
+    // the watermark interrupt fires every 5 ms; the timeout also catches a missed edge
+    xSemaphoreTake(fifoReady, pdMS_TO_TICKS(20));
+    adxl::drain();
+  }
+#endif
+}
+
+// ---------------- BLE ----------------
+static bool notifyChunk(const uint8_t* data, size_t len, void*) {
+  // The stack may be out of buffers for a moment: retry briefly, then count the chunk as lost (the phone drops
+  // the window on the gap). Waiting longer would let the sample queue overflow instead.
+  for (int tries = 0; tries < 40 && connected; tries++) {
+    if (dataChr->notify(data, len, connHandle)) return true;
+    vTaskDelay(pdMS_TO_TICKS(2));
+  }
+  droppedChunks++;
+  return false;
+}
+
+static void publishStatus() {
+  char json[200];
+  snprintf(json, sizeof json,
+           "{\"fw\":\"%s\",\"uptime\":%lu,\"odr\":%lu,\"period\":%lu,\"last_window_id\":%lu,\"dropped_chunks\":%lu,"
+           "\"dropped_windows\":%lu,\"started\":%s,\"sensor\":\"%s\"}",
+           FW_VERSION, (unsigned long)(millis() / 1000), (unsigned long)ODR_HZ, (unsigned long)periodS,
+           (unsigned long)windowId, (unsigned long)droppedChunks, (unsigned long)droppedWindows,
+           started ? "true" : "false",
+#ifdef SPANDAN_FAKE_SENSOR
+           "simulated"
+#else
+           "adxl345"
+#endif
+  );
+  statusChr->setValue((const uint8_t*)json, strlen(json));
+  if (connected) statusChr->notify(connHandle);
+}
+
+class ServerCb : public NimBLEServerCallbacks {
+  void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
+    connHandle = info.getConnHandle();
+    connected = true;
+    s->updateConnParams(info.getConnHandle(), 6, 12, 0, 400);  // 7.5–15 ms interval: enough for ~20 KB/s
+  }
+  void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override {
+    connected = false;
+    started = false;  // the phone sends START again after it reconnects
+    peerMtu = 23;
+  }
+  void onMTUChange(uint16_t mtu, NimBLEConnInfo&) override { peerMtu = mtu; }
+};
+
+class ControlCb : public NimBLECharacteristicCallbacks {
+  // Commands (ASCII): START, STOP, NOW, SET_PERIOD <s>, SET_ODR <hz>, IDENTIFY
+  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
+    std::string cmd = c->getValue();
+    if (cmd == "START") { started = true; sendNow = true; }
+    else if (cmd == "STOP") started = false;
+    else if (cmd == "NOW") sendNow = true;
+    else if (cmd.rfind("SET_PERIOD ", 0) == 0) {
+      long s = atol(cmd.c_str() + 11);
+      if (s >= 15 && s <= 3600) periodS = s;  // a 10 s window needs at least 15 s between starts
+    } else if (cmd.rfind("SET_ODR ", 0) == 0) {
+      // only 3,200 Hz for now: the app's features and fault frequencies assume it
+    } else if (cmd == "IDENTIFY") identifyUntil = millis() + 5000;
+    publishStatus();
+  }
+};
+
+static void startBle() {
+  uint8_t mac[6];
+  esp_read_mac(mac, ESP_MAC_BT);
+  char name[16];
+  snprintf(name, sizeof name, "SPANDAN-%02X%02X", mac[4], mac[5]);
+
+  NimBLEDevice::init(name);
+  NimBLEDevice::setMTU(247);
+  NimBLEDevice::setPower(9);  // dBm: the phone may sit a few metres away from the motor
+  NimBLEServer* server = NimBLEDevice::createServer();
+  server->setCallbacks(new ServerCb());
+  server->advertiseOnDisconnect(true);
+  NimBLEService* svc = server->createService(SERVICE_UUID);
+  dataChr = svc->createCharacteristic(DATA_UUID, NIMBLE_PROPERTY::NOTIFY);
+  svc->createCharacteristic(CONTROL_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR)->setCallbacks(new ControlCb());
+  statusChr = svc->createCharacteristic(STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  svc->start();
+
+  NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
+  adv->setName(name);
+  adv->addServiceUUID(SERVICE_UUID);
+  adv->enableScanResponse(true);
+  adv->start();
+  Serial.printf("Advertising as %s\n", name);
+}
+
+// ---------------- one window ----------------
+static spandan::Framer framer(notifyChunk, nullptr);
+
+static void takeWindow() {
+  const uint32_t id = ++windowId;
+  xQueueReset(samples);
+  framer.begin(id, spandan::Framer::samplesFor(peerMtu));
+  sampleOverruns = 0;
+  sampling = true;
+  uint32_t got = 0, lastData = millis();
+  while (got < WINDOW_SAMPLES && connected && started) {
+    Sample s;
+    if (xQueueReceive(samples, &s, pdMS_TO_TICKS(100)) == pdTRUE) {
+      framer.add(s.x, s.y, s.z);
+      got++;
+      lastData = millis();
+    } else if (millis() - lastData > 5000) {
+      Serial.println("Accelerometer stopped sending; restarting");
+      ESP.restart();  // watchdog for a hung sensor or SPI bus
+    }
+  }
+  sampling = false;
+  if (got < WINDOW_SAMPLES || sampleOverruns) {
+    // Incomplete (phone left, STOP, or the queue overflowed): send no end chunk; the phone drops it.
+    droppedWindows++;
+    Serial.printf("Window %lu dropped (%lu samples, %lu overruns)\n", (unsigned long)id, (unsigned long)got,
+                  (unsigned long)sampleOverruns);
+    return;
+  }
+  uint32_t lost = framer.finish();
+  Serial.printf("Window %lu sent: %lu samples, %lu chunks lost\n", (unsigned long)id, (unsigned long)got, (unsigned long)lost);
+}
+
+// ---------------- setup / loop ----------------
+void setup() {
+  Serial.begin(115200);
+  pinMode(PIN_LED, OUTPUT);
+  samples = xQueueCreate(4096, sizeof(Sample));
+  fifoReady = xSemaphoreCreateBinary();
+#ifndef SPANDAN_FAKE_SENSOR
+  while (!adxl::begin()) {  // wrong wiring: blink fast and keep trying
+    Serial.println("ADXL345 not found (check CS/SCK/MISO/MOSI wiring)");
+    for (int i = 0; i < 10; i++) { digitalWrite(PIN_LED, i & 1); delay(100); }
+  }
+  pinMode(PIN_INT1, INPUT);
+  attachInterrupt(PIN_INT1, onFifoWatermark, RISING);
+#endif
+  xTaskCreatePinnedToCore(samplerTask, "sampler", 4096, nullptr, 5, nullptr, 1);
+  startBle();
+  publishStatus();
+}
+
+void loop() {
+  static uint32_t lastWindow = 0, lastBeat = 0;
+  const uint32_t now = millis();
+
+  // LED: solid while connected, slow blink while advertising, fast blink on IDENTIFY
+  if (now < identifyUntil) digitalWrite(PIN_LED, (now / 100) & 1);
+  else digitalWrite(PIN_LED, connected ? HIGH : ((now / 1000) & 1));
+
+  if (now - lastBeat >= HEARTBEAT_MS) { lastBeat = now; publishStatus(); }
+
+  if (connected && started && (sendNow || now - lastWindow >= periodS * 1000)) {
+    sendNow = false;
+    lastWindow = now;
+    takeWindow();
+    publishStatus();
+  }
+  delay(10);
+}

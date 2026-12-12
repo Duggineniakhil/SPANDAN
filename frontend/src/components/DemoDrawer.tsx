@@ -1,86 +1,188 @@
 /**
- * Demo controls for the simulated sensor (stands in for the real motor): inject a fault, pause,
- * go offline, re-learn. Kept out of the owner's screens; opens from any app page.
+ * Demo controls for the simulated sensor (it stands in for the real motor): pause, go offline, re-learn and
+ * inject a fault. Kept in a side drawer so the monitor shows only what the owner would see.
  */
-import { motion } from "framer-motion";
-import { CloudUpload, Pause, Play, RotateCcw, Wifi, WifiOff, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Bluetooth, BluetoothOff, CloudUpload, Cpu, Mic, Pause, Play, Plug, RotateCcw, Unplug, Wifi, WifiOff, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { bluetoothSupported } from "../lib/ble";
+import { micSupported } from "../lib/mic";
+import { createPortal } from "react-dom";
+import type { Gateway, GatewayState } from "../lib/gateway";
 import { FAULT_LABELS, type FaultType } from "../lib/signal";
-import { useMachine } from "../lib/machine";
 
-const FAULTS: { id: FaultType; hint: string }[] = [
-  { id: "none", hint: "Healthy, or just repaired" },
-  { id: "bearing_outer", hint: "Needs a new bearing" },
-  { id: "imbalance", hint: "Mechanic only" },
-  { id: "looseness", hint: "Mechanic only" },
+export const DEMO_FAULTS: { id: FaultType; tag: string; hint: string }[] = [
+  { id: "none", tag: "OK", hint: "Healthy, or just repaired" },
+  { id: "bearing_outer", tag: "BRG", hint: "Needs a new bearing" },
+  { id: "imbalance", tag: "IMB", hint: "Mechanic only" },
+  { id: "looseness", tag: "LSE", hint: "Mechanic only" },
 ];
 
-export default function DemoDrawer({ onClose }: { onClose: () => void }) {
-  const { gw, state } = useMachine();
+/** Short state for the button that opens the drawer, so the presenter sees what is injected. */
+export function demoSummary(s: GatewayState): string {
+  const parts = [];
+  if (!s.running) parts.push("paused");
+  if (!s.online) parts.push("offline");
+  if (s.source === "bluetooth") parts.push(s.bleLinked ? `${s.sensorName} connected` : "sensor reconnecting");
+  if (s.source === "microphone") parts.push("microphone");
+  if (!s.sensorConnected) parts.push(s.sensorSilent ? "sensor silent" : "sensor unplugged");
+  else if (s.sensorSilent) parts.push("sensor silent");
+  if (s.fault !== "none") parts.push(FAULT_LABELS[s.fault].toLowerCase());
+  return parts.join(" · ");
+}
+
+export default function DemoDrawer({ open, gw, state, onClose }: {
+  open: boolean; gw: Gateway; state: GatewayState; onClose: () => void;
+}) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  const learning = state.phase === "baseline";
+  const real = state.source !== "simulated";
+  const [pairing, setPairing] = useState(false);
+  const [pairError, setPairError] = useState<string | null>(null);
+
+  async function pair() {
+    setPairing(true); setPairError(null);
+    try {
+      await gw.connectBluetooth();
+    } catch (e) {
+      const err = e as Error;
+      if (err.name !== "NotFoundError") setPairError(err.message); // NotFoundError = picker closed without choosing
+    } finally {
+      setPairing(false);
+    }
+  }
+
+  async function listen() {
+    setPairing(true); setPairError(null);
+    try {
+      await gw.connectMicrophone();
+    } catch (e) {
+      const err = e as Error;
+      setPairError(err.name === "NotAllowedError" ? "Microphone permission was refused." : err.message);
+    } finally {
+      setPairing(false);
+    }
+  }
+
   useEffect(() => {
+    if (!open) return;
     closeRef.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [onClose]);
-  if (!gw || !state) return null;
-  const learning = state.phase === "baseline";
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
 
-  return (
-    <>
-      <motion.div className="drawer-scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} />
-      <motion.aside className="drawer" role="dialog" aria-modal="true" aria-labelledby="demo-title"
-        initial={{ x: 40, opacity: 0 }} animate={{ x: 0, opacity: 1 }} transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}>
-        <div className="drawer-head">
-          <div>
-            <h2 id="demo-title">Demo controls</h2>
-            <p className="muted small">The sensor is simulated. Change what the motor does and watch SPANDAN react.</p>
-          </div>
-          <button ref={closeRef} className="btn btn-quiet" onClick={onClose} aria-label="Close demo controls"><X size={18} /></button>
-        </div>
-
-        <section style={{ display: "grid", gap: 10 }}>
-          <h3>Make the motor…</h3>
-          <div className="fault-grid">
-            {FAULTS.map((f) => (
-              <button key={f.id} className={`fault-btn ${state.fault === f.id ? "active" : ""}`} disabled={learning}
-                aria-pressed={state.fault === f.id} onClick={() => gw.injectFault(f.id, state.progressive)}>
-                {f.id === "none" ? "Run healthy" : FAULT_LABELS[f.id]}
-                <span>{f.hint}</span>
+  // Rendered into <body>: the page-turn transition gives each page a transform, which would trap a fixed panel under the nav.
+  return createPortal(
+    <AnimatePresence>
+      {open && (
+        <>
+          <motion.div className="demo-backdrop" onClick={onClose}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} />
+          <motion.aside className="demo-drawer" role="dialog" aria-modal="true" aria-labelledby="demo-title"
+            initial={{ x: "100%" }} animate={{ x: 0 }} exit={{ x: "100%" }}
+            transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
+            <header className="demo-head">
+              <div>
+                <span className="kicker">{state.source === "microphone" ? "Phone microphone" : real ? "Real sensor · Bluetooth" : "Simulated sensor"}</span>
+                <h2 id="demo-title">Demo controls</h2>
+              </div>
+              <button ref={closeRef} className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close demo controls">
+                <X size={18} />
               </button>
-            ))}
-          </div>
-          {learning && <p className="note">Faults unlock once the sensor has learned normal vibration.</p>}
-          <label className="switch">
-            <input type="checkbox" checked={state.progressive} onChange={(e) => gw.injectFault(state.fault, e.target.checked)} />
-            Wear gets worse over time
-          </label>
-          {state.fault !== "none" && (
-            <div style={{ display: "grid", gap: 6 }}>
-              <span className="small">Fault strength: <b className="num">{Math.round(state.severity * 100)}%</b></span>
-              <div className="learn-track"><i style={{ width: `${state.severity * 100}%`, background: "var(--bad)" }} /></div>
-            </div>
-          )}
-        </section>
+            </header>
 
-        <section style={{ display: "grid", gap: 10 }}>
-          <h3>Sensor and phone</h3>
-          <div className="btn-row">
-            <button className="btn" onClick={() => (state.running ? gw.pause() : gw.start())}>
-              {state.running ? <><Pause size={16} /> Pause sensor</> : <><Play size={16} /> Resume sensor</>}
-            </button>
-            <button className="btn" onClick={() => gw.setOnline(!state.online)} aria-pressed={!state.online}>
-              {state.online ? <><WifiOff size={16} /> Go offline</> : <><Wifi size={16} /> Go online</>}
-            </button>
-            <button className="btn" onClick={() => void gw.startBaseline()} title="For example after a repair">
-              <RotateCcw size={16} /> Re-learn normal
-            </button>
-          </div>
-          <p className="sync"><CloudUpload size={16} /> <span><b className="num">{state.synced}</b> readings uploaded</span>
-            <span><b className="num">{state.queued}</b> waiting{state.online ? "" : " (offline: kept on the phone)"}</span></p>
-        </section>
-      </motion.aside>
-    </>
+            <section className="demo-section">
+              <h3>Sensor input</h3>
+              {real ? (
+                <>
+                  <p className="small">
+                    {state.source === "microphone" ? <><Mic size={14} className="volt" /> Listening with the <b>phone microphone</b>. Only features leave the phone; no sound is recorded or uploaded.</>
+                      : state.bleLinked ? <><Bluetooth size={14} className="volt" /> <b>{state.sensorName}</b> connected over Bluetooth</>
+                      : <><BluetoothOff size={14} /> <b>{state.sensorName}</b> out of reach; reconnecting…</>}
+                    {state.droppedWindows > 0 && <span className="muted"> · {state.droppedWindows} incomplete windows discarded</span>}
+                  </p>
+                  <div className="demo-row">
+                    <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> Use simulator</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="muted small">Simulated sensor. Pair the clip-on ESP32 sensor, or lay this phone on the motor and listen with its microphone.</p>
+                  <div className="demo-row">
+                    <button className="btn btn-ghost" disabled={pairing || !bluetoothSupported()} onClick={() => void pair()}
+                      title={bluetoothSupported() ? "Opens the Bluetooth picker: choose SPANDAN-…" : "Needs Chrome on Android or a laptop, over https or localhost"}>
+                      <Bluetooth size={16} /> {pairing ? "Connecting…" : "Pair Bluetooth sensor"}
+                    </button>
+                    <button className="btn btn-ghost" disabled={pairing || !micSupported()} onClick={() => void listen()}
+                      title="Asks for the microphone. Only vibration features leave the phone, never the sound.">
+                      <Mic size={16} /> Use phone microphone
+                    </button>
+                  </div>
+                  {!bluetoothSupported() && <p className="muted small">This browser has no Bluetooth (use Chrome on Android or a laptop).</p>}
+                </>
+              )}
+              {pairError && <p className="error small">{pairError}</p>}
+            </section>
+
+            <section className="demo-section">
+              <h3>Sensor</h3>
+              <div className="demo-row">
+                <button className="btn btn-ghost" onClick={() => (state.running ? gw.pause() : gw.start())}>
+                  {state.running ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}
+                </button>
+                <button className={`btn ${state.online ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setOnline(!state.online)}>
+                  {state.online ? <><Wifi size={16} /> Online</> : <><WifiOff size={16} /> Offline</>}
+                </button>
+                <button className={`btn ${state.sensorConnected ? "btn-ghost" : "btn-warn"}`} disabled={real} onClick={() => gw.setSensorConnected(!state.sensorConnected)}
+                  title="Unplug: the phone keeps running but gets no readings; after 5 minutes it warns the owner">
+                  {state.sensorConnected ? <><Unplug size={16} /> Unplug sensor</> : <><Plug size={16} /> Plug in sensor</>}
+                </button>
+                <button className="btn btn-ghost" onClick={() => void gw.startBaseline()} title="Re-learn normal vibration, e.g. after a repair">
+                  <RotateCcw size={16} /> Re-learn
+                </button>
+              </div>
+              <div className="sync-row">
+                <CloudUpload size={16} />
+                <span><b>{state.synced}</b> uploaded</span>
+                <span><b>{state.queued}</b> waiting{!state.online && " (offline)"}</span>
+                <span title="Every reading is saved on this device before upload and kept for 30 days"><b>{state.stored}</b> on this device</span>
+                {state.duplicates > 0 && <span><b>{state.duplicates}</b> already stored</span>}
+              </div>
+            </section>
+
+            <section className="demo-section">
+              <h3>Inject a fault</h3>
+              <p className="muted small">{real ? "Off while a real input is in use: faults come from the motor itself." : "Watch the monitor react: alert, diagnosis, then a repair plan for the owner."}</p>
+              <div className="demo-faults">
+                {DEMO_FAULTS.map((f) => (
+                  <motion.button key={f.id} whileTap={{ scale: 0.97 }} disabled={learning || real}
+                    className={`fault-btn ${state.fault === f.id ? "active" : ""}`} onClick={() => gw.injectFault(f.id, state.progressive)}>
+                    <span className="fault-emoji">{f.tag}</span>
+                    <span className="demo-fault-text">
+                      {f.id === "none" ? "Healthy / repaired" : FAULT_LABELS[f.id]}
+                      <small>{f.hint}</small>
+                    </span>
+                  </motion.button>
+                ))}
+              </div>
+              <label className="toggle">
+                <input type="checkbox" checked={state.progressive} onChange={(e) => gw.injectFault(state.fault, e.target.checked)} />
+                Wear gets worse over time
+              </label>
+              {state.fault !== "none" && (
+                <div className="severity">
+                  <span>Fault severity</span>
+                  <div className="sev-track"><motion.div className="sev-fill" animate={{ width: `${state.severity * 100}%` }} /></div>
+                  <span>{Math.round(state.severity * 100)}%</span>
+                </div>
+              )}
+              {learning && <p className="hint">Faults unlock once the baseline is learned.</p>}
+            </section>
+          </motion.aside>
+        </>
+      )}
+    </AnimatePresence>,
+    document.body,
   );
 }

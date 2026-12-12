@@ -124,6 +124,32 @@ export interface Job {
   start: string;
   end: string;
   job_card: JobCard | null;
+  accepted_at?: string | null; // the mechanic confirmed the job (mechanic screen)
+}
+
+/** Sandbox mechanics (fictional) and their jobs, for the mechanic screen. Admin token, like the dashboard. */
+export interface MechanicInfo {
+  id: string;
+  name: string;
+  phone: string;
+  skills: string[];
+  rate_inr: number;
+  sandbox: boolean;
+  open_jobs: number;
+}
+
+export interface MechanicJob extends Job {
+  event_id: string;
+  machine: { name: string; motor_rpm: number | null; bearing_model: string | null };
+  owner_name: string;
+  owner_phone_last4: string;
+  owner_language: string;
+  fault_code: string | null;
+  evidence: string | null;
+  predicted_fault: string | null;
+  summary_en: string;
+  rate_inr: number | null;
+  part: { part_code: string; description: string | null; qty: number; dealer: string; price_inr: number; payment: string | null } | null;
 }
 
 export interface FalseAlarmResult {
@@ -244,6 +270,27 @@ export class ApiError extends Error {
   }
 }
 
+export const SERVER_DOWN = "Can't reach the SPANDAN server right now. This page keeps trying.";
+
+/** What the user reads for a failed call: the server's own reason for 4xx (validation, permissions), one plain
+ * sentence for network failures (status 0) and server faults (5xx) instead of "Internal Server Error". */
+export function errorText(status: number, detail?: unknown): string {
+  if (status === 0 || status >= 500) return SERVER_DOWN;
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail) && typeof detail[0]?.msg === "string") return detail[0].msg; // FastAPI validation list
+  return `Request failed (${status}).`;
+}
+
+export const REQUEST_TIMEOUT_MS = 20_000;
+
+async function send(path: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), ...init });
+  } catch {
+    throw new ApiError(0, errorText(0)); // offline, server stopped, DNS, or no answer in 20 s
+  }
+}
+
 // This browser's device token (doc 07). Without one, the dev proxy adds the admin token (setup only).
 const auth = (): Record<string, string> => {
   const token = session.get()?.token;
@@ -252,19 +299,13 @@ const auth = (): Record<string, string> => {
 
 // admin: judge dashboard routes span every owner, so they skip the device token and use the admin one.
 async function request<T>(path: string, init?: RequestInit & { admin?: boolean }): Promise<T> {
-  const res = await fetch(path, {
+  const res = await send(path, {
     ...init,
     headers: { "Content-Type": "application/json", ...(init?.admin ? {} : auth()), ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
-    let msg = res.statusText;
-    try {
-      const body = await res.json();
-      msg = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
-    } catch {
-      /* keep statusText */
-    }
-    throw new ApiError(res.status, msg);
+    const body = await res.json().catch(() => ({}));
+    throw new ApiError(res.status, errorText(res.status, body?.detail));
   }
   return res.json() as Promise<T>;
 }
@@ -303,12 +344,22 @@ export const api = {
   stats: () => request<Stats>("/api/v1/stats", { admin: true }),
   telemetry: (machineId: string, hours = 24) =>
     request<{ points: TelemetryPoint[]; downsampled: boolean; total_rows: number }>(
-      `/api/v1/machines/${machineId}/telemetry?from=${encodeURIComponent(new Date(Date.now() - hours * 3_600_000).toISOString())}&max_points=400`),
-  events: (machineId: string) => request<AnomalyEvent[]>(`/api/v1/events?machine_id=${machineId}`),
+      `/api/v1/machines/${machineId}/telemetry?from=${encodeURIComponent(new Date(Date.now() - hours * 3_600_000).toISOString())}&max_points=400`,
+      { admin: true }),
+  events: (machineId: string) => request<AnomalyEvent[]>(`/api/v1/events?machine_id=${machineId}`, { admin: true }),
+  // the same event as getEvent, read as admin: the dashboard shows every owner's machines, not just this device's
+  fleetEvent: (id: string) => request<EventDetail>(`/api/v1/events/${id}`, { admin: true }),
   audit: (machineId: string, limit = 400) => request<AuditEntry[]>(`/api/v1/audit?machine_id=${machineId}&limit=${limit}`, { admin: true }),
   // Feedback: the mechanic's job card, the owner's false alarm
-  jobCard: (jobId: string, body: { actual_fault: ActualFault; parts_replaced: string[]; notes: string; from_phone: string }) =>
-    post<{ job: Job; event_status: string; machine_state: string; diagnosis_correct: boolean | null }>(`/api/v1/jobs/${jobId}/job-card`, body),
+  // admin: sent from the mechanic screen, which may show any owner's job (the server still checks from_phone)
+  jobCard: (jobId: string, body: { actual_fault: ActualFault; parts_replaced: string[]; notes: string; from_phone: string }, admin = false) =>
+    request<{ job: Job; event_status: string; machine_state: string; diagnosis_correct: boolean | null }>(
+      `/api/v1/jobs/${jobId}/job-card`, { method: "POST", body: JSON.stringify(body), admin }),
+  // Mechanic screen (sandbox mechanics, no sign-up yet)
+  mechanics: () => request<MechanicInfo[]>("/api/v1/mechanics", { admin: true }),
+  mechanicJobs: (mechanicId: string) => request<MechanicJob[]>(`/api/v1/mechanics/${mechanicId}/jobs`, { admin: true }),
+  acceptJob: (mechanicId: string, jobId: string) =>
+    request<MechanicJob>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/accept`, { method: "POST", admin: true }),
   falseAlarm: (eventId: string, from_phone: string, note = "") =>
     post<FalseAlarmResult>(`/api/v1/alerts/${eventId}/false-alarm`, { from_phone, note }),
   // Voice (Gnani on the server): the note is an OGG/Opus file; the reply is the owner's recording.
@@ -317,9 +368,9 @@ export const api = {
     const form = new FormData();
     form.append("audio", audio, audio.type.includes("ogg") ? "reply.ogg" : "reply.webm");
     form.append("from_phone", from_phone);
-    const res = await fetch(`/api/v1/plans/${planId}/voice-reply`, { method: "POST", body: form, headers: auth() });
+    const res = await send(`/api/v1/plans/${planId}/voice-reply`, { method: "POST", body: form, headers: auth() });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, typeof body.detail === "string" ? body.detail : res.statusText);
+    if (!res.ok) throw new ApiError(res.status, errorText(res.status, body?.detail));
     return body as VoiceReply;
   },
 };

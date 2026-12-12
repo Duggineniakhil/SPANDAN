@@ -43,6 +43,8 @@ SPI clock 5 MHz. Mount the sensor with the Y axis radial (perpendicular to the s
 
 ## 4. Firmware design (PlatformIO, Arduino-ESP32 + NimBLE)
 
+Implemented in `firmware/` (see `firmware/README.md`: wiring, flashing, LED, host tests).
+
 ```
 setup(): init SPI, configure ADXL345 (BW_RATE=0x0F → 3200 Hz, DATA_FORMAT=FULL_RES|±16g, FIFO stream mode, watermark 16)
          init BLE GATT server, advertise "SPANDAN-<last4mac>"
@@ -63,8 +65,15 @@ Service UUID `6e400001-b5a3-f393-e0a9-e50e24dcca9e` (custom)
 | Characteristic | UUID suffix | Props | Content |
 |----------------|-------------|-------|---------|
 | DATA | `...0003` | Notify | Chunk: `[seq u16][window_id u32][n u16][int16 x,y,z × n]` |
-| CONTROL | `...0002` | Write | Commands: `START`, `STOP`, `SET_PERIOD <s>`, `SET_ODR <hz>`, `IDENTIFY` (blink LED) |
+| CONTROL | `...0002` | Write | Commands: `START`, `STOP`, `NOW` (window now), `SET_PERIOD <s>`, `SET_ODR <hz>`, `IDENTIFY` (blink LED) |
 | STATUS | `...0004` | Read/Notify | `{fw, uptime, odr, period, last_window_id, dropped_chunks}` |
+
+**Chunk framing (what the web app implements, `frontend/src/lib/ble.ts`).** All fields little-endian (ESP32 native).
+`seq` restarts at 0 for every window. Samples are raw ADXL345 full-resolution counts (3.9 mg/count), interleaved x, y, z.
+The window ends with an **end chunk** on DATA: `[seq u16][window_id u32][n=0 u16][count u32][crc32 u32]`, where `count`
+is the samples per axis sent and `crc32` (standard CRC-32, as in zlib) covers all sample bytes of the window in order.
+WINDOW_START is implicit: a new `window_id`. The phone keeps a window only if every `seq` arrived, `count` matches and
+the CRC matches; otherwise it drops the window and counts it. `encodeWindow()` in `ble.ts` is the reference encoder.
 
 Negotiate MTU 247 and 2M PHY where supported. Expected throughput 40–100 KB/s ⇒ a 192 KB window takes 2–5 s, well inside the 60 s period. **Measure this in Phase 1.** If throughput is too low on the target phone: send Y at 3,200 Hz and X/Z decimated to 800 Hz (≈ 96 KB), or compute an FFT on the ESP32 and send spectra.
 

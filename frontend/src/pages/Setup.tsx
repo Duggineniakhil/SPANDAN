@@ -3,22 +3,32 @@ import { ArrowLeft, Check, Loader2 } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { Brand } from "../components/Shell";
-import { api, LANGUAGES, session, type Language } from "../lib/api";
+import { ApiError, api, LANGUAGES, session, type Language } from "../lib/api";
+import { useMachine } from "../lib/machine";
 
 const STEPS = ["Owner", "Machine", "Start"];
 
 export default function Setup() {
   const nav = useNavigate();
   const [step, setStep] = useState(0);
+  const { connect } = useMachine();
   const [backendUp, setBackendUp] = useState<boolean | null>(null);
+  const [dbDown, setDbDown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [owner, setOwner] = useState({ name: "", phone: "", language: "kn" as Language, spending_limit_inr: 2000 });
   const [machine, setMachine] = useState({ name: "Main grinder motor", motor_rpm: 2880, bearing_model: "6205-2RS" });
 
   useEffect(() => {
-    api.health().then(() => setBackendUp(true)).catch(() => setBackendUp(false));
-  }, []);
+    // Re-check every 5 s until the server (and its database) answers.
+    if (backendUp) return;
+    const check = () => api.health()
+      .then(() => { setBackendUp(true); setDbDown(false); })
+      .catch((e) => { setBackendUp(false); setDbDown(e instanceof ApiError && e.status === 503); });
+    if (backendUp === null) void check();
+    const t = setInterval(check, 5000);
+    return () => clearInterval(t);
+  }, [backendUp]);
 
   async function finish() {
     setBusy(true);
@@ -29,7 +39,8 @@ export default function Setup() {
       const m = await api.createMachine({ owner_id: o.id, ...machine, sensor_id: `sim-${crypto.randomUUID().slice(0, 8)}` });
       const device = await api.addDevice(o.id, "Web app");
       session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone, token: device.token });
-      nav("/machine?start=baseline");
+      connect({ baseline: true }); // the shared sensor switches to the new machine and learns its baseline
+      nav("/machine");
     } catch (err) {
       setError((err as Error).message);
       setBusy(false);
@@ -59,7 +70,7 @@ export default function Setup() {
                 </li>
               ))}
             </ol>
-            {backendUp === false && <p className="note error">The server isn't reachable. Start the backend, then reload this page.</p>}
+            {backendUp === false && <p className="note error">{dbDown ? "The server is up but its database is down. Start Postgres; this page re-checks by itself." : "The server isn't reachable. Start the backend; this page re-checks by itself."}</p>}
           </aside>
 
           <div className="panel">

@@ -71,6 +71,13 @@ export default function RepairPanel({ cloud, owner, onRepaired, onFalseAlarm }: 
           </div>
         ) : null}
         {job?.status === "scheduled" && (
+          <p className={`small ${job.accepted_at ? "ok-text" : "muted"}`}>
+            {job.accepted_at
+              ? <><Check size={13} /> {job.mechanic} confirmed the job at {new Date(job.accepted_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}.</>
+              : <>Waiting for {job.mechanic} to confirm on the mechanic screen.</>}
+          </p>
+        )}
+        {job?.status === "scheduled" && (
           <JobCardForm job={job} predicted={event.diagnosis?.faults[0]?.fault} phone={owner.phone}
             defaultPart={plan?.plan.actions.find((a) => a.type === "buy_part")?.part_code}
             onDone={() => { onRepaired(); void refresh(); }} />

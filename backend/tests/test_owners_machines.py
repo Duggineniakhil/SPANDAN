@@ -16,6 +16,20 @@ def test_health_needs_no_token():
     assert TestClient(app).get("/health").json() == {"status": "ok"}
 
 
+def test_health_says_when_the_database_is_down(monkeypatch):
+    from sqlalchemy.exc import OperationalError
+
+    import app.main as main
+
+    class Down:
+        def connect(self):
+            raise OperationalError("SELECT 1", {}, Exception("connection refused"))
+
+    monkeypatch.setattr(main, "engine", Down())
+    r = TestClient(app).get("/health")
+    assert r.status_code == 503 and r.json() == {"status": "database_down"}
+
+
 @pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer wrong"}])
 def test_api_requires_token(headers):
     r = TestClient(app).get(f"/api/v1/owners/{uuid.uuid4()}", headers=headers)

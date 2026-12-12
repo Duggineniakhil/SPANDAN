@@ -1,16 +1,21 @@
 /** The owner's main screen: is my machine okay, and if not, what do I need to do? */
-import { ShieldCheck } from "lucide-react";
+import { RotateCw, ShieldCheck } from "lucide-react";
 import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
 import { HealthRing } from "../components/Charts";
 import { Pulse } from "../components/Pulse";
 import RepairPanel from "../components/RepairPanel";
+import ServerNote from "../components/ServerNote";
 import { BASELINE_WINDOWS } from "../lib/gateway";
 import { useMachine } from "../lib/machine";
-import { statusOf } from "../lib/theme";
+import { session } from "../lib/api";
+import { ownerStatus, type Tone } from "../lib/ownerStatus";
+import type { Status } from "../lib/theme";
 import { can3D } from "../three/support";
 
 const MotorTwin = lazy(() => import("../three/MotorTwin"));
+
+const TONE: Record<Tone, Status> = { ok: "ok", done: "ok", learning: "learning", warn: "watch", bad: "bad" };
 
 export function NotPaired() {
   return (
@@ -24,14 +29,18 @@ export function NotPaired() {
   );
 }
 
-export function LoadFailed({ error }: { error: string }) {
+/** Server down: retry (never push the owner into clearing their machine). Machine gone (404): set up again. */
+export function LoadFailed({ error }: { error: { message: string; status: number } }) {
+  const { connect } = useMachine();
+  const gone = error.status === 404;
   return (
     <div className="page">
       <div className="panel" style={{ display: "grid", gap: 14, justifyItems: "start", maxWidth: 600 }}>
-        <h1>Couldn't load your machine</h1>
-        <p className="note error">{error}</p>
-        <p className="muted">Check that the server is running. If its database was reset, set the machine up again.</p>
-        <Link to="/setup" className="btn">Set up again</Link>
+        <h1>{gone ? "This machine isn't on the server any more" : "Couldn't reach the server"}</h1>
+        <p className="muted">{gone ? "The server was probably reset. Pair the machine again to continue." : error.message}</p>
+        {gone
+          ? <button className="btn btn-primary" onClick={() => { session.clear(); location.href = "/setup"; }}>Set up again</button>
+          : <button className="btn btn-primary" onClick={() => connect()}><RotateCw size={16} /> Try again</button>}
       </div>
     </div>
   );
@@ -44,27 +53,20 @@ export default function MachinePage() {
   if (!machine || !state) return <div className="page" style={{ placeItems: "center", minHeight: "50vh" }}><div className="loader" /></div>;
 
   const learning = state.phase === "baseline";
-  const health = learning ? null : state.health;
+  const health = learning || state.sensorSilent ? null : state.health;
   const pending = cloud.event?.plans.some((p) => p.state === "pending");
-  const openAlert = state.alertActive || (cloud.event != null && ["open", "diagnosed", "planned"].includes(cloud.event.status));
-  const status = statusOf(health, learning);
-  const tone = openAlert && status === "ok" ? "watch" : status;
-
-  const [say, sub] = learning
-    ? ["Learning how your machine normally runs", "Keep it running as usual. This takes about 30 readings; after that SPANDAN watches for changes."]
-    : pending
-      ? ["A repair plan needs your answer", "Read or listen to the plan below, then approve or reject it."]
-      : openAlert
-        ? ["Unusual vibration found", cloud.event?.diagnosis
-          ? "Here is what is likely wrong and how long the machine has."
-          : "SPANDAN is working out what it is. This takes a few seconds."]
-        : ["Running normally", "SPANDAN is listening. You'll get a message if anything changes."];
+  // plain words for the owner (shared, tested logic); a plan waiting for their answer comes first
+  const st = ownerStatus(state, cloud.event);
+  const tone = TONE[st.tone];
+  const [say, sub] = pending
+    ? ["A repair plan needs your answer", "Read or listen to the plan below, then approve or reject it."]
+    : [st.title, st.detail];
 
   return (
     <div className="page">
       <section className="status-hero" aria-live="polite">
         <div>
-          <span className={`chip ${tone === "learning" || tone === "idle" ? "" : tone}`}>{machine.name}</span>
+          <span className={`chip ${tone === "learning" ? "" : tone}`}>{machine.name}</span>
           <p className="say">{say}</p>
           <p className="sub muted">{sub}</p>
         </div>
@@ -80,7 +82,7 @@ export default function MachinePage() {
         )}
       </section>
 
-      {cloud.error && <p className="note error">Can't reach the server: {cloud.error}</p>}
+      <ServerNote error={cloud.error} />
 
       {cloud.event && owner ? (
         <RepairPanel cloud={cloud} owner={owner}
@@ -90,7 +92,7 @@ export default function MachinePage() {
         <section className="panel calm">
           <span className="calm-icon"><ShieldCheck size={24} /></span>
           <div>
-            <h2>Nothing to do</h2>
+            <h2>If anything changes</h2>
             <p className="muted">If the vibration changes, SPANDAN works out what is wrong and how long it has, gets a part price and a mechanic slot, and asks you here.</p>
           </div>
         </section>

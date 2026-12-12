@@ -1,6 +1,7 @@
 """Voice eval (M2-39): owners' spoken replies → Gnani STT → intent, scored against the true answer.
 
-Clips are named `<lang>_<label>_<speaker>[_anything].<ext>`: lang kn | hi | en; label yes | no | question |
+Clips are named `<lang>_<label>_<speaker>[_anything].<ext>`: lang any app language code (en, hi, kn, ta,
+te, ml, mr, bn, gu, pa, or); label yes | no | question |
 unclear. Any common format (WhatsApp .ogg/.opus, .m4a, .mp3, .wav). They go through exactly what a real
 reply does: ffmpeg → 16 kHz WAV → Gnani STT → keyword rules / LLM → intent.
 
@@ -25,12 +26,13 @@ from pathlib import Path
 
 import numpy as np
 
+from app.locales import LANGUAGES
 from app.voice.audio import AudioError, to_stt_wav
 from app.voice.intent import classify
 from app.voice.provider import VoiceError, default_provider
 
 EXPECTED = {"yes": "approve", "no": "reject", "question": "question", "unclear": "unclear"}
-NAME = re.compile(r"^(?P<lang>kn|hi|en)_(?P<label>yes|no|question|unclear)_(?P<speaker>[A-Za-z0-9-]+)", re.I)
+NAME = re.compile(rf"^(?P<lang>{'|'.join(LANGUAGES)})_(?P<label>yes|no|question|unclear)_(?P<speaker>[A-Za-z0-9-]+)", re.I)
 AUDIO = {".ogg", ".opus", ".oga", ".m4a", ".mp3", ".wav", ".webm", ".aac", ".flac", ".amr", ".3gp"}
 
 # ---------- synthetic clips ----------

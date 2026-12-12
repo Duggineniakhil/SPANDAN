@@ -8,6 +8,7 @@ import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useSta
 import { useSearchParams } from "react-router-dom";
 import { CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { healthColor } from "../components/Charts";
+import ServerNote from "../components/ServerNote";
 import { AXIS, C, TOOLTIP } from "../lib/theme";
 import { can3D } from "../three/support";
 import {
@@ -113,7 +114,7 @@ export default function Fleet() {
         </div>
         <span className="chip ok"><RefreshCw size={13} /> Live</span>
       </header>
-      {error && <p className="note error">Can't reach the server: {error}</p>}
+      <ServerNote error={error} />
       {stats && <Kpis s={stats} />}
       {can3D() && fleet.length > 0 && (
         <section className="panel">
@@ -205,7 +206,7 @@ function MachineView({ machineId, tick, info }: { machineId: string; tick: numbe
   useEffect(() => {
     if (!current) return setDetail(null);
     let stale = false;
-    void api.getEvent(current).then((d) => !stale && setDetail(d)).catch(() => undefined);
+    void api.fleetEvent(current).then((d) => !stale && setDetail(d)).catch(() => undefined);
     return () => { stale = true; };
   }, [current, tick]);
 

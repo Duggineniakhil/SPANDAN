@@ -8,7 +8,7 @@ so the model is trained on the same signal-processing and rule code the backend 
 
 | Notebook | Kaggle data to attach | Output → copy into `ml/results/` | Tasks |
 |----------|----------------------|----------------------------------|-------|
-| `notebooks/01_cwru_diagnosis.ipynb` | [`sufian79/cwru-mat-full-dataset`](https://www.kaggle.com/datasets/sufian79/cwru-mat-full-dataset) or [`esraakhaled299/cwru-data`](https://www.kaggle.com/datasets/esraakhaled299/cwru-data) | `diagnosis-hgb-v1.joblib`, `diagnosis-hgb-v1_report.json`, `cwru_manifest.csv`, `confusion_*.png` | M2-19, M2-22, M2-23 |
+| `notebooks/01_cwru_diagnosis.ipynb` | [`sufian79/cwru-mat-full-dataset`](https://www.kaggle.com/datasets/sufian79/cwru-mat-full-dataset) or [`esraakhaled299/cwru-data`](https://www.kaggle.com/datasets/esraakhaled299/cwru-data) | `diagnosis-hgb-v3` (served), `-hgb-v1` (baseline), `-hgb-v2`, `-rf-v3`, `-hgb-v1-w5` `.joblib` + `_report.json`, `diagnosis_comparison.json` (which to serve), `cwru_manifest.csv`, `confusion_*.png` | M2-19, M2-22, M2-23 |
 | `notebooks/02_ims_indicators.ipynb` | [`vinayak123tyagi/bearing-dataset`](https://www.kaggle.com/datasets/vinayak123tyagi/bearing-dataset) (6.5 GB) | `ims_test{1,2,3}_indicators.csv` | M2-19 (input for M2-24, M2-25) |
 
 ## On Kaggle
@@ -28,6 +28,7 @@ rate, and says where each label came from (`filename` or the `cwru_number` insid
 | `spandan_ml/features.py` | Window features (doc 04 §4 statistics, band shares) + physics rule scores |
 | `spandan_ml/diagnosis.py` | Classifier (calibrated HistGradientBoosting), leave-one-load-out + grouped-by-recording evaluation, rules-only baseline, top-3 + `unknown` inference |
 | `spandan_ml/rul_eval.py` | RUL leave-one-bearing-out on the IMS indicator CSVs (runs locally): `python -m spandan_ml.rul_eval results results` → `rul_config_v1.json`, `rul_eval_report.json`, `rul_ims.png` |
+| `spandan_ml/rules_check.py` | M2-23: the live diagnosis thresholds swept on CWRU (`python -m spandan_ml.rules_check data/cwru results`, CWRU .mat files from engineering.case.edu in `ml/data/cwru`) → `rules_check_report.json` |
 | `spandan_ml/c4.py` | CWRU / IMS → C4 replay sessions (`python -m spandan_ml.c4 cwru <root> <out>`, `... ims <root> <out> --test 2 --bearing 1`), then `cd backend && python -m app.replay <out>/<session>` |
 | `spandan_ml/pipelines.py` | The two end-to-end runs (also a CLI: `python -m spandan_ml.pipelines cwru <root> <out>`) |
 | `data/voice/` | Your own voice clips for the voice eval (`kn_yes_s01.ogg` …). Personal data: `ml/data/` is gitignored; only the score report is committed |

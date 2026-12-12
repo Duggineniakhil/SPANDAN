@@ -37,7 +37,7 @@ class Settings(BaseSettings):
 
     # Diagnosis + RUL (M2-26). Paths are relative to backend/; the files come from the ML runs.
     # The model file is a pickle: only ever point this at our own trained artifact.
-    diagnosis_model_path: str = "../ml/results/diagnosis-hgb-v1.joblib"
+    diagnosis_model_path: str = "../ml/results/diagnosis-hgb-v3.joblib"  # v3 beat v1 on every split (ml/REPORT.md §1)
     rul_config_path: str = "../ml/results/rul_config_v1.json"
     default_repair_days: float = 3.0   # repair deadline when RUL has no trend yet (conservative)
     reading_interval_min: float = 1.0  # one reading per minute on the phone (the web demo runs faster)
@@ -59,6 +59,13 @@ class Settings(BaseSettings):
     voice_max_reply_bytes: int = 5_000_000
     voice_max_reply_s: float = 30     # Gnani STT limit
     voice_reask_max: int = 2          # unclear replies re-asked this many times, then tap buttons
+
+    # Owner messages by WhatsApp or SMS through Twilio. No SID = messages stay in the app only.
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_from: str = ""             # "whatsapp:+14155238886" (WhatsApp sandbox) or "+1..." for SMS
+    public_base_url: str = ""         # the URL Twilio calls (e.g. an ngrok address); it signs that URL
+    delivery_interval_s: float = 5    # how often unsent owner messages are sent (0 = off)
     ffmpeg_path: str = "ffmpeg"
 
     # Anomaly rule on the server (backup for the phone's own alert)
