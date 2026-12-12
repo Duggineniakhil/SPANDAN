@@ -2,9 +2,12 @@
 import { Hand, IndianRupee, WifiOff } from "lucide-react";
 import { useCallback, useState } from "react";
 import { Link } from "react-router-dom";
+import { BearingStory } from "../components/BearingStory";
+import { LiveSignal } from "../components/LiveSignal";
 import { DemoPulse } from "../components/Pulse";
 import { Brand } from "../components/Shell";
 import { LANGUAGES, session } from "../lib/api";
+import { MEDIA } from "../media";
 
 const FLOW = [
   { title: "Sense", text: "A ₹1,000 clip-on sensor on the motor sends vibration readings to a phone in the mill." },
@@ -22,6 +25,7 @@ const PROMISES = [
 export default function Home() {
   const paired = session.get() != null;
   const [stage, setStage] = useState("Healthy bearing");
+  const [videoOk, setVideoOk] = useState(true);
   const onPhase = useCallback((worn: number) => {
     setStage(worn > 0.6 ? "Worn bearing: repair soon" : worn > 0.28 ? "Early wear: SPANDAN notices here" : "Healthy bearing");
   }, []);
@@ -38,7 +42,17 @@ export default function Home() {
 
       <main className="home">
         <section className="hero">
-          <h1>Hear a bearing wear out weeks before it stops the mill.</h1>
+          <div className="video-hero">
+            {videoOk && (
+              <video className="video-hero-media" autoPlay muted loop playsInline poster={MEDIA.heroPoster}
+                onError={() => setVideoOk(false)} aria-hidden>
+                <source src={MEDIA.heroVideo} type="video/mp4" onError={() => setVideoOk(false)} />
+              </video>
+            )}
+            <div className="video-hero-shade" />
+            <h1>Hear a bearing wear out weeks before it stops the mill.</h1>
+            <span className="video-hero-credit">{MEDIA.credits[0]}</span>
+          </div>
           <div>
             <div className="hero-pulse"><DemoPulse onPhase={onPhase} /></div>
             <div className="hero-legend"><span>A motor's vibration</span><span>{stage}</span></div>
@@ -64,6 +78,14 @@ export default function Home() {
             ))}
           </ol>
         </section>
+
+        <section className="section" aria-labelledby="live">
+          <h2 id="live">Watch a bearing wear out</h2>
+          <p className="muted section-lede">The real detection running in your browser on a simulated bearing: healthy, then the outer race wears, then it is repaired.</p>
+          <LiveSignal />
+        </section>
+
+        <BearingStory />
 
         <section className="section" aria-labelledby="trust">
           <h2 id="trust">The owner stays in charge</h2>

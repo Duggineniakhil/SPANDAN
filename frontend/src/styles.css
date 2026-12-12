@@ -22,9 +22,10 @@
   --bad: #b23a2e;
   --bad-wash: #f6ddd9;
 
-  --display: "Bricolage Grotesque Variable", "Atkinson Hyperlegible Next Variable", system-ui, sans-serif;
+  --display: "Space Grotesk Variable", system-ui, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, monospace; /* readings and numbers, as on main */
   /* Indian scripts fall through to the system's Noto faces */
-  --text: "Atkinson Hyperlegible Next Variable", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada",
+  --text: "Space Grotesk Variable", "Noto Sans", "Noto Sans Devanagari", "Noto Sans Kannada",
     "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Malayalam", "Noto Sans Bengali", "Noto Sans Gujarati",
     "Noto Sans Gurmukhi", "Noto Sans Oriya", system-ui, sans-serif;
 
@@ -114,6 +115,7 @@ textarea {
 }
 
 .num {
+  font-family: var(--mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -507,26 +509,6 @@ textarea:focus {
 .status-hero .sub {
   margin-top: 8px;
   max-width: 56ch;
-}
-
-.health-big {
-  text-align: right;
-  align-self: start;
-}
-
-.health-big b {
-  display: block;
-  font-family: var(--display);
-  font-size: clamp(56px, 7vw, 88px);
-  font-weight: 800;
-  line-height: 0.95;
-  letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums;
-}
-
-.health-big span {
-  font-size: 14px;
-  color: var(--ink-3);
 }
 
 .status-hero .pulse-band {
@@ -1679,3 +1661,236 @@ textarea:focus {
   width: fit-content;
 }
 .why[open] summary { margin-bottom: 6px; }
+
+/* ---------- from main: video hero, health ring, live signal, bearing story, motor twin (Millstone colours) ---------- */
+.video-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--ink);
+  min-height: clamp(300px, 46vh, 460px);
+  display: flex;
+  align-items: flex-end;
+  padding: clamp(24px, 4vw, 48px);
+}
+.video-hero-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -2;
+  filter: grayscale(1) contrast(1.05);
+}
+.video-hero-shade {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  /* indigo ink over the mill, darker where the headline sits */
+  background: linear-gradient(to top, rgba(27, 34, 64, 0.92) 0%, rgba(27, 34, 64, 0.55) 55%, rgba(27, 34, 64, 0.35) 100%);
+  mix-blend-mode: multiply;
+}
+.hero .video-hero h1 {
+  color: var(--paper);
+}
+.video-hero-credit {
+  position: absolute;
+  top: 14px;
+  right: 18px;
+  font-size: 12px;
+  color: rgba(247, 248, 250, 0.6);
+}
+
+.health-ring {
+  position: relative;
+  perspective: 700px;
+  align-self: start;
+}
+.ring3d {
+  position: absolute;
+  inset: 0;
+  transform-style: preserve-3d;
+  animation: ring-sway 7s ease-in-out infinite;
+}
+.ring3d-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.ring-arc {
+  transition: stroke-dashoffset 0.9s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.6s;
+}
+.health-ring-label {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+.health-value {
+  font-size: 2.6rem;
+  font-weight: 500;
+  letter-spacing: -0.04em;
+}
+.health-caption {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+@keyframes ring-sway {
+  0%, 100% { transform: rotateX(14deg) rotateY(-12deg); }
+  50% { transform: rotateX(8deg) rotateY(12deg); }
+}
+
+.section-lede {
+  max-width: 62ch;
+  margin-top: -14px;
+}
+.live {
+  display: grid;
+  gap: 18px;
+}
+.live-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 14px 24px;
+}
+.live-health {
+  display: block;
+  font-size: clamp(48px, 6vw, 68px);
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  transition: color 0.4s;
+}
+.live-health small {
+  font-size: 0.4em;
+  margin-left: 2px;
+}
+.live-meta {
+  display: grid;
+  gap: 4px;
+  text-align: right;
+}
+.live-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+.live-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.live-chart {
+  height: 130px;
+  margin-top: 8px;
+}
+
+.bearing-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 32px;
+  align-items: center;
+}
+.bearing-lede {
+  margin-top: 12px;
+  max-width: 54ch;
+}
+.part-list {
+  list-style: none;
+  margin: 24px 0 0;
+  padding: 0;
+  border-top: 2px solid var(--ink);
+}
+.part-list li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 14px;
+  padding: 14px 6px;
+  border-bottom: 1px solid var(--line);
+  transition: background 0.2s, padding 0.25s;
+}
+.part-list li.on {
+  background: var(--wheat-wash, #f3e6cc);
+  padding-left: 14px;
+}
+.part-name {
+  font-weight: 600;
+  font-size: 1.1rem;
+}
+.part-freq {
+  color: var(--wheat);
+  font-size: 14px;
+}
+.part-note {
+  grid-column: 1 / -1;
+  font-size: 15px;
+}
+.bearing-canvas {
+  height: min(560px, 64vh);
+  min-height: 360px;
+  border-radius: var(--r-lg);
+  background: radial-gradient(ellipse at 50% 40%, #ffffff 0%, var(--stone) 72%);
+}
+.b-label {
+  opacity: 0;
+  display: grid;
+  gap: 2px;
+  padding: 6px 10px;
+  border-radius: var(--r-sm);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  box-shadow: 0 4px 14px rgba(27, 34, 64, 0.1);
+  white-space: nowrap;
+  font-size: 13px;
+  transition: border-color 0.2s;
+}
+.b-label span {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--wheat);
+}
+.b-label.on {
+  border-color: var(--wheat);
+}
+
+.twin-panel {
+  display: grid;
+  gap: 14px;
+}
+.twin-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+
+@media (max-width: 760px) {
+  .live-panels,
+  .bearing-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .live-meta {
+    text-align: left;
+  }
+  .bearing-canvas {
+    height: 380px;
+    min-height: 0;
+  }
+  .status-hero .health-ring {
+    width: 132px !important;
+    height: 132px !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ring3d { animation: none; }
+}

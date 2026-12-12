@@ -107,3 +107,33 @@ export function SpectrumChart({ spectrum, maxHz = 1600, markers = [], color = C.
   }, [spectrum, maxHz, markers]);
   return <canvas ref={ref} className="chart-canvas" aria-label="Vibration spectrum" />;
 }
+
+/** Health ring from main's monitor, in Millstone colours: the arc is stacked in CSS 3D and sways gently. */
+export function HealthRing({ health, size = 200, label }: { health: number | null; size?: number; label?: string }) {
+  const r = 42;
+  const circ = 2 * Math.PI * r;
+  const h = health ?? 0;
+  const color = healthColor(health);
+  const LAYERS = 7;
+  return (
+    <div className="health-ring" style={{ width: size, height: size }}>
+      <div className="ring3d" aria-hidden>
+        {Array.from({ length: LAYERS }, (_, i) => {
+          const front = i === LAYERS - 1;
+          return (
+            <svg key={i} viewBox="0 0 100 100" width={size} height={size} className="ring3d-layer"
+              style={{ transform: `translateZ(${(i - LAYERS + 1) * 2.2}px)`, opacity: front ? 1 : 0.12 + (0.4 * i) / LAYERS }}>
+              <circle cx="50" cy="50" r={r} fill="none" stroke={C.line} strokeWidth="6" />
+              <circle cx="50" cy="50" r={r} fill="none" stroke={color} strokeWidth="6" strokeDasharray={circ}
+                strokeDashoffset={circ * (1 - h / 100)} transform="rotate(-90 50 50)" className="ring-arc" />
+            </svg>
+          );
+        })}
+      </div>
+      <div className="health-ring-label">
+        <span className="health-value num" style={{ color }}>{health === null ? "—" : `${Math.round(h)}%`}</span>
+        <span className="health-caption">{label ?? "machine health"}</span>
+      </div>
+    </div>
+  );
+}

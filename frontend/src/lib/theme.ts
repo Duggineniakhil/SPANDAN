@@ -28,7 +28,7 @@ export const STATUS_COLOR: Record<Status, string> = {
   learning: C.ink3, idle: C.ink3, ok: C.ok, watch: C.watch, bad: C.bad,
 };
 
-export const AXIS = { fill: C.ink3, fontSize: 11, fontFamily: "Atkinson Hyperlegible Next Variable, sans-serif" };
+export const AXIS = { fill: C.ink3, fontSize: 11, fontFamily: "JetBrains Mono, monospace" };
 export const TOOLTIP = {
   background: C.paper, border: `1px solid ${C.line}`, borderRadius: 8, color: C.ink, fontSize: 13,
   boxShadow: "0 6px 20px rgba(27, 34, 64, 0.12)",

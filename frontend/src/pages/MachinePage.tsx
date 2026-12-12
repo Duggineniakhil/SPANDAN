@@ -1,11 +1,16 @@
 /** The owner's main screen: is my machine okay, and if not, what do I need to do? */
 import { ShieldCheck } from "lucide-react";
+import { lazy, Suspense } from "react";
 import { Link } from "react-router-dom";
+import { HealthRing } from "../components/Charts";
 import { Pulse } from "../components/Pulse";
 import RepairPanel from "../components/RepairPanel";
 import { BASELINE_WINDOWS } from "../lib/gateway";
 import { useMachine } from "../lib/machine";
 import { statusOf } from "../lib/theme";
+import { can3D } from "../three/support";
+
+const MotorTwin = lazy(() => import("../three/MotorTwin"));
 
 export function NotPaired() {
   return (
@@ -63,10 +68,7 @@ export default function MachinePage() {
           <p className="say">{say}</p>
           <p className="sub muted">{sub}</p>
         </div>
-        <div className="health-big" style={{ color: health === null ? "var(--ink-3)" : `var(--${tone === "learning" || tone === "idle" ? "ink" : tone})` }}>
-          <b>{health === null ? "—" : `${Math.round(health)}%`}</b>
-          <span>machine health</span>
-        </div>
+        <HealthRing health={health} size={176} label={learning ? "learning" : "machine health"} />
         <div className="pulse-band">
           <Pulse wave={state.lastWave} status={tone} label={`Live vibration of ${machine.name}: ${say}`} />
         </div>
@@ -91,6 +93,19 @@ export default function MachinePage() {
             <h2>Nothing to do</h2>
             <p className="muted">If the vibration changes, SPANDAN works out what is wrong and how long it has, gets a part price and a mechanic slot, and asks you here.</p>
           </div>
+        </section>
+      )}
+
+      {can3D() && (
+        <section className="panel twin-panel" aria-label="3D view of the motor">
+          <div className="twin-head">
+            <h2>Your motor, live</h2>
+            <span className="small muted">Drag to turn it. A fault shakes it the way that fault really shakes a motor.</span>
+          </div>
+          <Suspense fallback={<div className="twin-canvas" />}>
+            <MotorTwin health={health} fault={state.fault} severity={state.severity}
+              rpm={state.rpm} running={state.running} alert={state.alertActive} />
+          </Suspense>
         </section>
       )}
 
