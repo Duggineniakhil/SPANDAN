@@ -209,6 +209,8 @@ CREATE TABLE telegram_links (          -- one-time code behind t.me/<bot>?start=
 CREATE TABLE message_deliveries (      -- copy of an owner message on Telegram or email (Twilio uses messages.sent_at)
   id UUID PRIMARY KEY, message_id UUID REFERENCES messages(id), channel TEXT CHECK (channel IN ('telegram','email')),
   sent_at TIMESTAMPTZ NULL, external_id TEXT NULL, attempts INT DEFAULT 0, error TEXT NULL,
+  last_attempt_at TIMESTAMPTZ NULL,   -- email retry: at least 5 min between tries, 3 tries, nothing older than 24 h
+  payload JSONB NULL,                 -- email: {to, subject, html, text}, kept to resend it
   UNIQUE (message_id, channel)
 );
 

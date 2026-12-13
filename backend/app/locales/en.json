@@ -30,6 +30,7 @@
   "report_health_none": "no data",
   "report_hm": "{h} h {m} m",
   "report_subject": "SPANDAN report: {period}",
+  "report_late": "(sent late: the server was off)",
   "telegram_connected": "Connected. SPANDAN messages and reports will now come here. You can also reply yes or no to a repair plan here.",
   "telegram_help": "This chat is not connected. Open the SPANDAN app and tap Connect Telegram.",
   "telegram_code_invalid": "This link has expired or was already used. Open the SPANDAN app and tap Connect Telegram again."

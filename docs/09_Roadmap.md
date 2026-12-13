@@ -184,8 +184,9 @@ about 80 % of real failures fall inside the 10–90 range (calibration), and sho
 Daily / weekly / monthly (weekly by default): run-hours, power cuts, health trend, alerts, repairs, estimated money
 saved, in the owner's language. Goes to the app, Telegram (free bot) and email (Resend free plan); WhatsApp/SMS
 (Twilio, paid) stays optional. Owners can also close an alert with "I fixed it myself" and keep a repairs log.
-Still to do: a WhatsApp voice-note version of the report, a catch-up if the server was down on report day, a
-retry for failed emails, and real per-mill numbers for the money-saved estimate (`BREAKDOWN_COST_INR`,
+A report missed because the server was off is sent when it is back (marked late; last 7 daily / 4 weekly / 2 monthly
+periods), and a failed email is retried (3 tries, 5 min apart, within 24 h).
+Still to do: a WhatsApp voice-note version of the report, and real per-mill numbers for the money-saved estimate (`BREAKDOWN_COST_INR`,
 `BREAKDOWN_DAYS_LOST`, `MILL_DAILY_INCOME_INR`).
 
 ### 6. Features for the mill owner

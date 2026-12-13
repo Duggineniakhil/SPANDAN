@@ -337,6 +337,8 @@ class MessageDelivery(Base):
     external_id: Mapped[str | None] = mapped_column(String(64))
     attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     error: Mapped[str | None] = mapped_column(Text)
+    last_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    payload: Mapped[dict | None] = mapped_column(JSONB)  # email: {to, subject, html, text}, to resend it
 
 
 class Report(Base):
