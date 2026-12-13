@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.locales import by_key
+from app.locales import by_key, fmt_day
 from app.models import AnomalyEvent, Machine, Message, Owner, Plan
 
 IST = timezone(timedelta(hours=5, minutes=30))
@@ -29,11 +29,14 @@ DEALER_ORDER = ("Order confirmation (sandbox): {qty} x {part_code} for {owner}. 
                 "who pays ₹{price} at pickup. Ref {ref}.")
 MECHANIC_BOOKING = ("Booking confirmed (sandbox): {when} to {end} at {owner}'s mill ({machine}). "
                     "Rate ₹{rate}. Likely fault: {fault}. Ref {ref}.")
+MECHANIC_CHECK = (" Check the machine first, then tap 'Fault confirmed' or 'Different problem' on the mechanic "
+                  "screen: {part} is ordered from the dealer only after you confirm.")
 
 
-def fmt_when(iso: str | datetime) -> str:
-    dt = datetime.fromisoformat(iso) if isinstance(iso, str) else iso
-    return dt.astimezone(IST).strftime("%d/%m %H:%M")
+def fmt_when(iso: str | datetime, lang: str = "en") -> str:
+    """'15 Dec, 10:00' in IST, month name in the owner's language (ends with HH:MM: callers may slice it)."""
+    dt = (datetime.fromisoformat(iso) if isinstance(iso, str) else iso).astimezone(IST)
+    return f"{fmt_day(dt, lang)}, {dt:%H:%M}"
 
 
 def send(db: Session, *, to_kind: str, to_id: uuid.UUID, kind: str, lang: str, text: str,
@@ -64,9 +67,9 @@ def notify_owner(db: Session, owner: Owner, kind: str, *, plan: Plan | None = No
                 event_id=event_id)
 
 
-def plan_values(plan: Plan) -> dict:
+def plan_values(plan: Plan, lang: str = "en") -> dict:
     """Values for the templates, taken from the plan's own (server-built) actions."""
     acts = {a["type"]: a for a in plan.plan.get("actions", [])}
     mech = acts.get("book_mechanic", {})
-    return {"total": plan.total_cost_inr, "when": fmt_when(mech["start"]) if mech else "-",
+    return {"total": plan.total_cost_inr, "when": fmt_when(mech["start"], lang) if mech else "-",
             "mechanic": mech.get("mechanic", "-")}

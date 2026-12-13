@@ -94,7 +94,8 @@ export interface Plan {
     actions: PlanAction[];
     total_cost_inr: number;
     summary_en: string;
-    voice_script: { lang: string; text: string };
+    voice_script?: { lang: string; text: string }; // absent when the owner chose the mechanic themself
+    source?: "owner_choice";
   };
   total_cost_inr: number;
   state: "draft" | "pending" | "approved" | "rejected" | "expired" | "executed" | "cancelled";
@@ -135,6 +136,9 @@ export interface Job {
   end: string;
   job_card: JobCard | null;
   accepted_at?: string | null; // the mechanic confirmed the job (mechanic screen)
+  // The plan's part: on_hold until the mechanic checks the machine, then ordered or cancelled (null: no part)
+  part_status?: "on_hold" | "ordered" | "cancelled" | null;
+  checked_fault?: string | null; // what the mechanic found
 }
 
 /** Sandbox mechanics (fictional) and their jobs, for the mechanic screen. Admin token, like the dashboard. */
@@ -296,6 +300,9 @@ export interface PowerCut { from: string | null; to: string | null; minutes: num
 export interface RunDay { date: string; run_minutes: number; logged_minutes: number; power_cuts: PowerCut[] }
 export interface RunHours { days: RunDay[]; undated_power_cuts: number; last_record_at: string | null }
 
+/** A mechanic the owner can call when no plan could be made (server: GET /events/{id}/mechanics). */
+export interface MechanicContact { id: string; name: string; phone: string; skills: string[]; rate_inr: number; distance_km: number | null }
+
 /** Owner report (server: /owners/{id}/report…). The text is already in the owner's language. */
 export type ReportPeriod = "daily" | "weekly" | "monthly";
 export interface OwnerReport { text: string; period: ReportPeriod; start_date: string; end_date: string; [k: string]: unknown }
@@ -354,6 +361,12 @@ export const api = {
   uploadRunLog: (machineId: string, sensor_id: string, records: RunLogRow[]) =>
     post<{ accepted: number; duplicates: number }>(`/api/v1/machines/${machineId}/run-log`, { sensor_id, records }),
   runHours: (machineId: string, days = 7) => request<RunHours>(`/api/v1/machines/${machineId}/run-hours?days=${days}`),
+  mechanicsToCall: (eventId: string, limit = 3) => request<MechanicContact[]>(`/api/v1/events/${eventId}/mechanics?limit=${limit}`),
+  // No plan: the owner picked a mechanic; the server books their earliest free slot for a visit (from the owner's number)
+  bookMechanic: (eventId: string, mechanic_id: string, from_phone: string) =>
+    post<Decision>(`/api/v1/events/${eventId}/book-mechanic`, { mechanic_id, from_phone }),
+  // "Ask for a different plan": this plan is withdrawn and the agent plans again
+  replan: (planId: string, from_phone: string) => post<Plan>(`/api/v1/plans/${planId}/replan`, { from_phone }),
   ownerReport: (ownerId: string, period: ReportPeriod, current = false) =>
     request<OwnerReport>(`/api/v1/owners/${ownerId}/report?period=${period}&current=${current}`),
   sendReport: (ownerId: string, period: ReportPeriod) =>
@@ -396,6 +409,10 @@ export const api = {
   mechanicJobs: (mechanicId: string) => request<MechanicJob[]>(`/api/v1/mechanics/${mechanicId}/jobs`, { admin: true }),
   acceptJob: (mechanicId: string, jobId: string) =>
     request<MechanicJob>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/accept`, { method: "POST", admin: true }),
+  // After checking the machine: confirmed → the held part is ordered; otherwise say what it is (part cancelled)
+  inspectJob: (mechanicId: string, jobId: string, body: { confirmed: boolean; actual_fault?: ActualFault }) =>
+    request<MechanicJob>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/inspection`,
+      { method: "POST", body: JSON.stringify(body), admin: true }),
   falseAlarm: (eventId: string, from_phone: string, note = "") =>
     post<FalseAlarmResult>(`/api/v1/alerts/${eventId}/false-alarm`, { from_phone, note }),
   ownerFixed: (eventId: string, body: OwnerFixBody) =>

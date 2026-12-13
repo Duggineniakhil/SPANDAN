@@ -130,7 +130,7 @@ def test_audit_for_machine_covers_the_whole_repair(client, machine, plan_id):  #
                     json={"decision": "approve", "channel": "tap", "from_phone": "+919876543210"})
     assert r.json()["executed"] is True
     actions = {e["action"] for e in client.get("/api/v1/audit", params={"machine_id": machine["id"]}).json()}
-    assert {"tool:submit_plan", "plan_pending", "plan_approved", "mechanic_booked", "dealer_order_confirmed",
+    assert {"tool:submit_plan", "plan_pending", "plan_approved", "mechanic_booked", "part_on_hold",
             "downtime_scheduled", "plan_executed"} <= actions
     health = client.get(f"/api/v1/machines/{machine['id']}/health").json()
     assert health["open_event"]["status"] == "planned" and health["pending_plan_id"] is None

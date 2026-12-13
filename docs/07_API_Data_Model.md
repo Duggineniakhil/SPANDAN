@@ -53,12 +53,16 @@ Response: `{"accepted": 58, "duplicates": 2, "rejected": []}`. Rows with an exis
 | POST | `/events/anomaly` | Phone reports a confirmed anomaly → 201 new (diagnosed, auto-planned) or 200 existing open event. The server also opens one after 3 readings over the threshold |
 | GET | `/events?machine_id=&open_only=` | Events for a machine |
 | GET | `/events/{id}` | Event with its diagnosis and plans |
-| POST | `/events/{id}/plan` | Run the coordinator agent now (synchronous) |
+| POST | `/events/{id}/plan` | Run the coordinator agent now (synchronous). The owner's app may call it too ("Find a mechanic again"); 429 after 5 agent runs on one alert in an hour |
+| GET | `/events/{id}/mechanics?limit=3` | Mechanics with the skill this fault needs (any, if the cause is unclear), nearest then cheapest, for the owner to call or choose when there is no plan. Books nothing |
+| POST | `/events/{id}/book-mechanic` | `{ "mechanic_id", "from_phone" }`: the owner chose a mechanic (no agent plan). Rules book that mechanic's earliest free slot (≥ 1 h ahead) for a visit, no part → `{plan, executed, job_id}`. 403 wrong number, 409 alert not waiting for a plan / no free slot |
 | POST | `/sim/reset` | Recreate sandbox dealers, parts, mechanics and calendars |
 | GET | `/machines/{id}/diagnosis/latest` | Top-3 faults + RUL of the latest diagnosis (404 if none) |
 | GET | `/plans/{id}` | Plan detail |
 | GET | `/owners/{id}/plans?state=pending` | Pending plans for app |
 | POST | `/plans/{id}/decision` | `{ "decision": "approve" \| "reject", "channel": "tap" \| "voice" \| "sms", "from_phone": "+91…", "transcript": "..." }` → `{plan, executed, reason, job_id, replanning}`. 403 wrong number, 409 not pending / expired |
+| POST | `/plans/{id}/replan` | `{ "from_phone" }`: "Ask for a different plan". The pending plan is withdrawn (slot freed) and the agent plans again. 403 / 409 as above, 429 after 5 agent runs on the alert in an hour |
+| POST | `/mechanics/{id}/jobs/{job_id}/inspection` | Admin (mechanic screen). `{ "confirmed": true }` → the held part is ordered from the dealer; `{ "confirmed": false, "actual_fault": "looseness" }` → part cancelled, owner pays nothing for it. Owner told either way. 409 if no part is waiting |
 | GET | `/owners/{id}/messages` | Owner's inbox (plan, reminder, booking, expiry … in their language) |
 | POST | `/approval/sweep` | Send due reminders and expire overdue plans now (also runs on a timer) |
 | GET | `/sim/messages?to_kind=dealer\|mechanic` | Sandbox inbox of the simulated dealers / mechanics |
@@ -209,6 +213,8 @@ CREATE TABLE telegram_links (          -- one-time code behind t.me/<bot>?start=
 CREATE TABLE message_deliveries (      -- copy of an owner message on Telegram or email (Twilio uses messages.sent_at)
   id UUID PRIMARY KEY, message_id UUID REFERENCES messages(id), channel TEXT CHECK (channel IN ('telegram','email')),
   sent_at TIMESTAMPTZ NULL, external_id TEXT NULL, attempts INT DEFAULT 0, error TEXT NULL,
+  last_attempt_at TIMESTAMPTZ NULL,   -- email retry: at least 5 min between tries, 3 tries, nothing older than 24 h
+  payload JSONB NULL,                 -- email: {to, subject, html, text}, kept to resend it
   UNIQUE (message_id, channel)
 );
 

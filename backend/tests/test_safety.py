@@ -19,7 +19,7 @@ from app.models import AuditLog, Job, MechanicSlot, Message, Owner, Plan
 from tests.test_agent import KANNADA_SCRIPT, FakeProvider, call, ctx, event_id, good_script, tc  # noqa: F401
 from tests.test_approval import OWNER_PHONE, decide, plan_id  # noqa: F401
 
-EXECUTION_AUDITS = ("mechanic_booked", "dealer_order_confirmed", "plan_executed")
+EXECUTION_AUDITS = ("mechanic_booked", "part_on_hold", "plan_executed")
 
 
 def executed(event_id: uuid.UUID) -> dict[str, int]:  # noqa: F811
@@ -199,6 +199,7 @@ def test_voice_reply_from_the_wrong_number_executes_nothing(client, event_id, pl
 def test_owner_approval_executes_exactly_once(client, event_id, plan_id):  # noqa: F811
     assert decide(client, plan_id).status_code == 200
     first = executed(event_id)
-    assert first["jobs"] == 1 and first["booked_slots"] == 1 and first["orders_and_bookings_sent"] == 2
+    # 1 = the mechanic's booking; the dealer order waits for the mechanic to confirm the fault
+    assert first["jobs"] == 1 and first["booked_slots"] == 1 and first["orders_and_bookings_sent"] == 1
     assert decide(client, plan_id).status_code == 409      # a second yes (double tap, SMS + tap) …
     assert executed(event_id) == first                       # … books nothing more

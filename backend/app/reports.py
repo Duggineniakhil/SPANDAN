@@ -8,11 +8,11 @@ import asyncio
 import html
 import logging
 import uuid
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Protocol
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -20,10 +20,13 @@ from app.analytics.runlog import IST, summarize
 from app.approval.messages import send
 from app.audit import audit
 from app.config import Settings, get_settings
+from app.locales import fmt_day
 from app.locales import text as locale_text
 from app.models import AnomalyEvent, Machine, MaintenanceRecord, Message, MessageDelivery, Owner, Report, RunLogRecord, Telemetry
 
 log = logging.getLogger(__name__)
+CATCH_UP = {"daily": 7, "weekly": 4, "monthly": 2}  # how many finished periods back a late server still sends
+EMAIL_ATTEMPTS, EMAIL_GAP, EMAIL_MAX_AGE = 3, timedelta(minutes=5), timedelta(hours=24)
 NOT_A_FAULT = ("no_fault_found", "other")  # a repair for these did not stop a breakdown
 HEALTH_STEP = 5  # health moves by this many points or more = better / worse
 
@@ -151,9 +154,18 @@ def _title(report: dict, lang: str) -> str:
     return locale_text("owner", f"report_{'now' if report['current'] else 'period'}_{report['period']}", lang)
 
 
+def _span(report: dict, lang: str) -> str:
+    """'7 Dec – 13 Dec 2026' (one day: '12 Dec 2026'), month names in the owner's language."""
+    a, b = date.fromisoformat(report["start_date"]), date.fromisoformat(report["end_date"])
+    if a == b:
+        return fmt_day(b, lang, year=True)
+    return f"{fmt_day(a, lang, year=a.year != b.year)} – {fmt_day(b, lang, year=True)}"
+
+
 def render_text(report: dict, lang: str) -> str:
-    return f"{_title(report, lang)} ({report['start_date']} – {report['end_date']})\n" + \
-        "\n".join(f"{k}: {v}" for k, v in _lines(report, lang))
+    late = "\n" + locale_text("owner", "report_late", lang) if report.get("late") else ""
+    return f"{_title(report, lang)} ({_span(report, lang)})\n" + \
+        "\n".join(f"{k}: {v}" for k, v in _lines(report, lang)) + late
 
 
 def render_email(report: dict, lang: str) -> tuple[str, str, str]:
@@ -163,8 +175,9 @@ def render_email(report: dict, lang: str) -> tuple[str, str, str]:
                    f'<td style="padding:6px 12px;border-bottom:1px solid #ddd"><b>{html.escape(v)}</b></td></tr>'
                    for k, v in _lines(report, lang))
     body = (f'<div style="font-family:Arial,sans-serif;font-size:15px;color:#222"><h3>{html.escape(subject)}</h3>'
-            f'<p>{report["start_date"]} – {report["end_date"]}</p>'
-            f'<table style="border-collapse:collapse">{rows}</table></div>')
+            f'<p>{html.escape(_span(report, lang))}</p>'
+            + (f'<p>{html.escape(locale_text("owner", "report_late", lang))}</p>' if report.get("late") else "")
+            + f'<table style="border-collapse:collapse">{rows}</table></div>')
     return subject, body, render_text(report, lang)
 
 
@@ -203,61 +216,104 @@ def deliver_report(db: Session, owner: Owner, report: dict, email: EmailClient |
     channels = ["app"] + (["telegram"] if owner.telegram_chat_id else [])
     if email and owner.email:
         subject, body, text = render_email(report, owner.language)
-        row = MessageDelivery(id=uuid.uuid4(), message_id=msg.id, channel="email", attempts=1)
-        try:
-            row.external_id = email.send(owner.email, subject, body, text)
-            row.sent_at = datetime.now(UTC)
-            channels.append("email")
-        except Exception as e:  # ponytail: one try for email; add a retry like Telegram's if Resend proves flaky
-            row.error = str(e)[:300]
-            audit(db, actor="system", action="report_email_failed", entity="owner", entity_id=owner.id,
-                  details={"error": row.error})
+        row = MessageDelivery(id=uuid.uuid4(), message_id=msg.id, channel="email", attempts=0,
+                              payload={"to": owner.email, "subject": subject, "html": body, "text": text})
         db.flush()  # the message row must exist before its delivery row
         db.add(row)
+        if _try_email(db, row, email, datetime.now(UTC), owner.id):
+            channels.append("email")
     return msg, channels
 
 
-def due_report(owner: Owner, now: datetime, s: Settings) -> tuple[str, date, date] | None:
-    """The finished period this owner should get now, or None. Sent from REPORT_HOUR_IST on the first day after it."""
+def _try_email(db: Session, row: MessageDelivery, email: EmailClient, now: datetime, owner_id: uuid.UUID) -> bool:
+    """One send attempt for an email delivery row. Records the error; audits the final give-up."""
+    p = row.payload
+    row.attempts, row.last_attempt_at = row.attempts + 1, now
+    try:
+        row.external_id = email.send(p["to"], p["subject"], p["html"], p["text"])
+    except Exception as e:
+        row.error = str(e)[:300]
+        audit(db, actor="system", action="report_email_failed", entity="owner", entity_id=owner_id,
+              details={"attempt": row.attempts, "error": row.error})
+        if row.attempts >= EMAIL_ATTEMPTS:
+            audit(db, actor="system", action="report_email_gave_up", entity="owner", entity_id=owner_id,
+                  details={"attempts": row.attempts, "error": row.error})
+        return False
+    row.sent_at, row.error = now, None
+    return True
+
+
+def retry_emails(db: Session, email: EmailClient, now: datetime | None = None) -> int:
+    """Resend unsent report emails: up to EMAIL_ATTEMPTS tries, EMAIL_GAP apart, nothing older than EMAIL_MAX_AGE.
+    Returns how many went out. Commits."""
+    now = now or datetime.now(UTC)
+    rows = db.execute(select(MessageDelivery, Message.to_id).join(Message, Message.id == MessageDelivery.message_id).where(
+        MessageDelivery.channel == "email", MessageDelivery.sent_at.is_(None), MessageDelivery.payload.is_not(None),
+        MessageDelivery.attempts < EMAIL_ATTEMPTS, Message.created_at >= now - EMAIL_MAX_AGE,
+        or_(MessageDelivery.last_attempt_at.is_(None), MessageDelivery.last_attempt_at <= now - EMAIL_GAP))
+        .order_by(Message.created_at).with_for_update(of=MessageDelivery, skip_locked=True)).all()
+    sent = sum(_try_email(db, row, email, now, owner_id) for row, owner_id in rows)
+    db.commit()
+    return sent
+
+
+def due_periods(owner: Owner, now: datetime, s: Settings) -> list[tuple[str, date, date, bool]]:
+    """Finished periods (period, start, end, late) this owner may get now, oldest first, within the catch-up window.
+    A period is due from REPORT_HOUR_IST on the first day after it; late = that day has passed. A late one is never
+    older than the owner's account."""
     freq, ist = owner.report_frequency, now.astimezone(IST)
-    if freq == "off" or ist.hour < s.report_hour_ist:
-        return None
-    today = ist.date()
-    if (freq == "weekly" and today.weekday() != s.report_weekday) or (freq == "monthly" and today.day != 1):
-        return None
-    start, end = period_range(freq, today, weekday=s.report_weekday)
-    return freq, start, end
+    if freq == "off":
+        return []
+    out, ref = [], ist.date()
+    for _ in range(CATCH_UP[freq]):
+        start, end = period_range(freq, ref, weekday=s.report_weekday)
+        ref = start
+        if ist < datetime.combine(end + timedelta(days=1), time(s.report_hour_ist), tzinfo=IST):
+            continue
+        late = ist.date() > end + timedelta(days=1)
+        if late and end < owner.created_at.astimezone(IST).date():
+            continue
+        out.append((freq, start, end, late))
+    return out[::-1]
 
 
 def run_reports(db: Session, now: datetime | None = None, email: EmailClient | None = None,
                 settings: Settings | None = None) -> int:
-    """One scheduler tick. Idempotent: the reports table has one row per owner, period and start date.
-    One owner's failure never stops the others. Returns how many reports were made."""
+    """One scheduler tick. Every finished period that is due and has no report yet is made, oldest first (so a
+    server that was off catches up). Idempotent: the reports table has one row per owner, period and start date.
+    One owner's failure never stops the others. Also retries failed emails. Returns how many reports were made."""
     s, now = settings or get_settings(), now or datetime.now(UTC)
     made = 0
     for owner_id in db.scalars(select(Owner.id).where(Owner.report_frequency != "off")).all():
         try:
             owner = db.get(Owner, owner_id)
-            due = due_report(owner, now, s)
-            if due is None or not db.scalar(select(Machine.id).where(Machine.owner_id == owner.id).limit(1)):
+            if not db.scalar(select(Machine.id).where(Machine.owner_id == owner.id).limit(1)):
                 continue
-            period, start, end = due
-            if db.scalar(select(Report.id).where(Report.owner_id == owner.id, Report.period == period,
-                                                 Report.start_date == start)):
-                continue
-            report = build_report(db, owner, period, end, s)
-            msg, channels = deliver_report(db, owner, report, email)
-            db.flush()
-            db.add(Report(owner_id=owner.id, period=period, start_date=start, end_date=end, data=report,
-                          message_id=msg.id))
-            audit(db, actor="system", action="report_sent", entity="owner", entity_id=owner.id,
-                  details={"period": period, "start": start.isoformat(), "channels": channels})
-            db.commit()
-            made += 1
+            for period, start, end, late in due_periods(owner, now, s):
+                if db.scalar(select(Report.id).where(Report.owner_id == owner.id, Report.period == period,
+                                                     Report.start_date == start)):
+                    continue
+                report = build_report(db, owner, period, end, s)
+                if late:
+                    report["late"] = True
+                msg, channels = deliver_report(db, owner, report, email)
+                db.flush()
+                db.add(Report(owner_id=owner.id, period=period, start_date=start, end_date=end, data=report,
+                              message_id=msg.id))
+                audit(db, actor="system", action="report_sent", entity="owner", entity_id=owner.id,
+                      details={"period": period, "start": start.isoformat(), "channels": channels, "late": late})
+                db.commit()
+                made += 1
         except IntegrityError:  # another worker made it first
             db.rollback()
         except Exception:
             log.exception("report failed for owner %s", owner_id)
+            db.rollback()
+    if email:
+        try:
+            retry_emails(db, email, now)
+        except Exception:
+            log.exception("email retry failed")
             db.rollback()
     return made
 

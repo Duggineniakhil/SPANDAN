@@ -10,6 +10,8 @@ from datetime import UTC, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.approval.executor import order_part
+from app.approval.messages import fault_text, notify_owner
 from app.audit import audit
 from app.feedback import NO_KEY, FeedbackError, job_view
 from app.models import AnomalyEvent, Diagnosis, Job, Machine, Mechanic, Owner, Plan
@@ -76,4 +78,42 @@ def accept_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID) -> dict:
         audit(db, actor="mechanic", action="job_accepted", entity="job", entity_id=job.id,
               details={"mechanic_id": str(mechanic_id), "plan_id": str(job.plan_id)})
         db.commit()
+    return _job_detail(db, job)
+
+
+def inspect_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID, *, confirmed: bool,
+                actual_fault: str | None) -> dict:
+    """The mechanic has checked the machine. Confirmed: the held part is ordered from the dealer at the quoted
+    price. Not confirmed: the part is not ordered and the owner pays nothing for it. The owner is told either way.
+    409 if the job is done or its part was already decided (or it has none)."""
+    job = db.get(Job, job_id, with_for_update=NO_KEY)
+    if job is None or job.mechanic_id != mechanic_id:
+        raise FeedbackError(404, "No such job for this mechanic")
+    if job.status != "scheduled":
+        raise FeedbackError(409, f"The job is already '{job.status}'")
+    if job.part_status != "on_hold":
+        raise FeedbackError(409, "Nothing to confirm: this job has no part waiting" if job.part_status is None
+                            else f"The part was already {job.part_status}")
+    if not confirmed and not actual_fault:
+        raise FeedbackError(422, "Say what the problem is when it is not the predicted fault")
+    plan = db.get(Plan, job.plan_id)
+    owner = db.get(Owner, plan.owner_id)
+    mechanic = db.get(Mechanic, mechanic_id)
+    part = next(a for a in plan.plan["actions"] if a["type"] == "buy_part")
+    predicted = plan.plan.get("fault", {}).get("code")
+    if job.accepted_at is None:  # they are at the machine: the visit is evidently on
+        job.accepted_at = datetime.now(UTC)
+    if confirmed:
+        order_part(db, plan, job)
+        job.checked_fault = predicted
+        notify_owner(db, owner, "part_ordered", plan=plan, mechanic=mechanic.name, part=part["part_code"],
+                     dealer=part["dealer"], part_cost=part["price_inr"])
+    else:
+        job.part_status, job.checked_fault = "cancelled", actual_fault
+        notify_owner(db, owner, "part_not_needed", plan=plan, mechanic=mechanic.name, part=part["part_code"],
+                     fault=fault_text(actual_fault, owner.language))
+    audit(db, actor="mechanic", action="fault_checked", entity="job", entity_id=job.id,
+          details={"confirmed": confirmed, "predicted": predicted, "found": job.checked_fault,
+                   "part_status": job.part_status})
+    db.commit()
     return _job_detail(db, job)

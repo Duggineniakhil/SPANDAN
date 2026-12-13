@@ -4,11 +4,11 @@
  * checked against the mechanic's number on the server.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { CalendarClock, Check, ClipboardCheck, IndianRupee, MapPin, Package, Wrench } from "lucide-react";
+import { CalendarClock, Check, ClipboardCheck, IndianRupee, MapPin, Package, Search, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import JobCardForm, { ACTUAL_FAULTS } from "../components/JobCardForm";
 import { FAULT_NAMES, when } from "../components/RepairPanel";
-import { api, type MechanicInfo, type MechanicJob } from "../lib/api";
+import { api, type ActualFault, type MechanicInfo, type MechanicJob } from "../lib/api";
 import ServerNote from "../components/ServerNote";
 
 const POLL_MS = 4000;
@@ -101,7 +101,10 @@ export default function MechanicPage() {
                       {j.accepted_at ? (
                         <>
                           <p className="mech-accepted"><Check size={15} /> You accepted this job at {time(j.accepted_at)}. The owner can see it.</p>
-                          {me && (
+                          {me && j.part_status === "on_hold" && (
+                            <FaultCheck job={j} mechanicId={me.id} onDone={() => void refresh()} />
+                          )}
+                          {me && j.part_status !== "on_hold" && (
                             <JobCardForm job={j} predicted={j.predicted_fault ?? undefined} defaultPart={j.part?.part_code}
                               phone={me.phone} admin onDone={() => void refresh()} />
                           )}
@@ -154,7 +157,11 @@ function JobBody({ job }: { job: MechanicJob }) {
       </div>
       <ul className="mech-facts">
         <li><CalendarClock size={15} /><span><b>{when(job.start)}</b> – {time(job.end)} · machine stopped</span></li>
-        {job.part ? (
+        {job.part && job.part_status === "cancelled" ? (
+          <li><Package size={15} /><span>Part {job.part.part_code} not ordered: you found {(FAULT_NAMES[job.checked_fault ?? ""] ?? job.checked_fault ?? "another problem").toLowerCase()}</span></li>
+        ) : job.part && job.part_status === "on_hold" ? (
+          <li><Package size={15} /><span>Part <b>{job.part.qty} × {job.part.part_code}</b> from <b>{job.part.dealer}</b> ({inr(job.part.price_inr)}) is ordered only after you check the machine and confirm the fault</span></li>
+        ) : job.part ? (
           <li><Package size={15} /><span>Collect <b>{job.part.qty} × {job.part.part_code}</b>{job.part.description ? ` (${job.part.description})` : ""} from <b>{job.part.dealer}</b>; the owner pays {inr(job.part.price_inr)} at pickup</span></li>
         ) : (
           <li><Package size={15} /><span>No part needed: adjustment only</span></li>
@@ -163,5 +170,52 @@ function JobBody({ job }: { job: MechanicJob }) {
         {job.evidence && <li><Wrench size={15} /><span className="muted">Why: {job.evidence}</span></li>}
       </ul>
     </>
+  );
+}
+
+
+/** Before any part is bought: the mechanic checks the machine and confirms the sensor's guess, or says what it is. */
+function FaultCheck({ job, mechanicId, onDone }: { job: MechanicJob; mechanicId: string; onDone: () => void }) {
+  const [other, setOther] = useState(false);
+  const [found, setFound] = useState<ActualFault | "">("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const guess = job.fault_code ? FAULT_NAMES[job.fault_code] ?? job.fault_code : "the predicted fault";
+
+  async function send(confirmed: boolean) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.inspectJob(mechanicId, job.id, confirmed ? { confirmed } : { confirmed, actual_fault: found as ActualFault });
+      onDone();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="fault-check">
+      <p><Search size={15} /> Check the machine first. Is it <b>{guess.toLowerCase()}</b>?</p>
+      {!other ? (
+        <div className="plan-buttons">
+          <button className="btn btn-primary" disabled={busy} onClick={() => void send(true)}>
+            <Check size={15} /> Fault confirmed: order {job.part?.part_code ?? "the part"}
+          </button>
+          <button className="btn btn-ghost" disabled={busy} onClick={() => setOther(true)}><X size={15} /> Different problem</button>
+        </div>
+      ) : (
+        <div className="plan-buttons">
+          <select value={found} onChange={(e) => setFound(e.target.value as ActualFault)} aria-label="What you found">
+            <option value="" disabled>What did you find?</option>
+            {ACTUAL_FAULTS.filter((f) => f.id !== job.fault_code).map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+          </select>
+          <button className="btn btn-primary" disabled={busy || !found} onClick={() => void send(false)}>Save: don't order the part</button>
+          <button className="btn btn-ghost" disabled={busy} onClick={() => setOther(false)}>Back</button>
+        </div>
+      )}
+      {error && <p className="small notice">{error}</p>}
+    </div>
   );
 }

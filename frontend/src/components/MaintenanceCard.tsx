@@ -102,35 +102,44 @@ export default function MaintenanceCard({ machineId, phone, onRepaired }: { mach
     return () => { clearInterval(t); window.removeEventListener(SAVED, reload); };
   }, [load]);
 
+  const form = adding && (
+    <FixForm phone={phone} label="Save this repair" onCancel={() => setAdding(false)}
+      submit={(b) => api.logMaintenance(machineId, { ...b, relearn: true })}
+      onDone={() => { setAdding(false); void load(); onRepaired(); }} />
+  );
+
+  // No repair yet: no card, only a small link (alert fixes use "I fixed it myself" on the alert itself).
+  if (rows !== null && rows.length === 0) {
+    return (
+      <div className="maint-empty">
+        {form || <button className="link-button" onClick={() => setAdding(true)}><Wrench size={14} /> Did some maintenance (greasing, belt, bolts)? Write it down</button>}
+      </div>
+    );
+  }
+  if (rows === null) return null; // loading, or the first load failed: show nothing rather than an empty card
+
   return (
     <section className="card maint-card" aria-label="Repairs and maintenance">
       <div className="card-head">
         <h2>Repairs &amp; maintenance</h2>
         {!adding && <button className="btn btn-ghost" onClick={() => setAdding(true)}><Wrench size={15} /> Add a repair I did</button>}
       </div>
-      {adding && (
-        <FixForm phone={phone} label="Save this repair" onCancel={() => setAdding(false)}
-          submit={(b) => api.logMaintenance(machineId, { ...b, relearn: true })}
-          onDone={() => { setAdding(false); void load(); onRepaired(); }} />
-      )}
-      {error && !rows ? <p className="muted">Couldn't load the repairs. It will try again in a minute.</p>
-        : rows && rows.length === 0 ? <p className="muted">No repairs written down yet.</p>
-        : (
-          <ul className="maint-list">
-            {rows?.map((r) => (
-              <li key={r.id}>
-                <span className="maint-date">{day(r.done_at)}</span>
-                <span className="maint-who">{r.done_by === "owner" ? "You" : "Mechanic"}</span>
-                <span className="maint-what">
-                  <b>{problemName(r.problem)}</b>
-                  {r.description && <> · {r.description}</>}
-                  {r.parts.length > 0 && <span className="muted small"> · parts: {r.parts.join(", ")}</span>}
-                </span>
-                <span className="maint-cost">{r.cost_inr != null ? `₹${r.cost_inr.toLocaleString("en-IN")}` : ""}</span>
-              </li>
-            ))}
-          </ul>
-        )}
+      {form}
+      {error && <p className="muted small">Couldn't refresh the repairs. It will try again in a minute.</p>}
+      <ul className="maint-list">
+        {rows.map((r) => (
+          <li key={r.id}>
+            <span className="maint-date">{day(r.done_at)}</span>
+            <span className="maint-who">{r.done_by === "owner" ? "You" : "Mechanic"}</span>
+            <span className="maint-what">
+              <b>{problemName(r.problem)}</b>
+              {r.description && <> · {r.description}</>}
+              {r.parts.length > 0 && <span className="muted small"> · parts: {r.parts.join(", ")}</span>}
+            </span>
+            <span className="maint-cost">{r.cost_inr != null ? `₹${r.cost_inr.toLocaleString("en-IN")}` : ""}</span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

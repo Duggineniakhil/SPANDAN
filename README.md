@@ -50,7 +50,7 @@ are already in the motor's vibration weeks before the failure, but nobody is lis
 | 4. **Predict** | The cloud estimates how many days are left from the wear trend | RUL model |
 | 5. **Plan** | One AI agent compares dealer quotes, finds a mechanic slot and writes one plan for the owner | LLM agent (Lyzr; Groq and Gemini as fallbacks) |
 | 6. **Approve** | The owner hears the plan as a voice note in Kannada, Hindi or 9 other languages and says yes or no | Voice (Gnani) + rules |
-| 7. **Act** | Only after a yes: the mechanic is booked and the part ordered; the owner pays at pickup | Rules-based executor |
+| 7. **Act** | Only after a yes: the mechanic is booked; the part is ordered only after the mechanic checks the machine and confirms the fault; the owner pays at pickup | Rules-based executor |
 | 8. **Learn** | The mechanic's job card records what was really wrong, and the sensor learns the repaired machine's new normal | Feedback loop |
 
 ### End to end, in the web app
@@ -220,7 +220,7 @@ Models are trained in Kaggle notebooks (no local GPU or dataset downloads needed
 
 | Suite | Count | Command |
 |-------|-------|---------|
-| Backend (real PostgreSQL, fake LLM) | 454 | `backend/.venv/Scripts/python -m pytest backend/tests -q` |
+| Backend (real PostgreSQL, fake LLM) | 465 | `backend/.venv/Scripts/python -m pytest backend/tests -q` |
 | ML (training and evaluation code) | 23 | `backend/.venv/Scripts/python -m pytest ml -q` |
 | Web app | 58 | `cd frontend && npx vitest run && npx tsc -b` |
 | Firmware Bluetooth framing | host test | see [firmware/README.md](firmware/README.md#tests) |

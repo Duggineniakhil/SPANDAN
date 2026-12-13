@@ -36,7 +36,7 @@ def sweep(db: Session, now: datetime | None = None) -> SweepResult:
             result.expired += 1
         elif plan.reminded_at is None and now >= plan.created_at + REMIND_AFTER:
             plan.reminded_at = now
-            notify_owner(db, owner, "reminder", plan=plan, **plan_values(plan))
+            notify_owner(db, owner, "reminder", plan=plan, **plan_values(plan, owner.language))
             audit(db, actor="system", action="plan_reminder_sent", entity="plan", entity_id=plan.id,
                   details={"expires_at": plan.expires_at.isoformat() if plan.expires_at else None})
             result.reminded += 1

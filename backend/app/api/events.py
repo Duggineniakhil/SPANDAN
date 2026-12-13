@@ -1,16 +1,18 @@
 import uuid
-
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.agent.tools import FAULT_SKILL, _km
 from app.config import get_settings
 from app.db import get_db
-from app.events import OPEN_STATUSES, open_event, plan_in_background
+from app.approval.decision import DecisionError
+from app.approval.visit import book_visit
+from app.events import OPEN_STATUSES, open_event, plan_in_background, too_many_agent_runs
 from app.feedback import event_jobs
-from app.models import AnomalyEvent, Diagnosis, Machine, Plan
-from app.schemas import (AnomalyEventDetail, AnomalyEventIn, AnomalyEventOut, DiagnosisOut, JobOut, PlannerResultOut,
-                         PlanOut)
+from app.models import AnomalyEvent, Diagnosis, Machine, Mechanic, Owner, Plan
+from app.schemas import (AnomalyEventDetail, AnomalyEventIn, AnomalyEventOut, BookVisitIn, DecisionOut,
+                         DiagnosisOut, JobOut, MechanicContactOut, PlannerResultOut, PlanOut)
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -62,4 +64,43 @@ def plan_event(event_id: uuid.UUID, db: Session = Depends(get_db)) -> PlannerRes
 
     if db.get(AnomalyEvent, event_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
+    if too_many_agent_runs(db, event_id):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            "Already tried several times in the last hour. Choose a mechanic from the list, "
+                            "or try later.")
     return PlannerResultOut(**run_planner(db, event_id).__dict__)
+
+
+@router.get("/{event_id}/mechanics", response_model=list[MechanicContactOut])
+def mechanics_to_call(event_id: uuid.UUID, limit: int = Query(3, ge=1, le=10),
+                      db: Session = Depends(get_db)) -> list[MechanicContactOut]:
+    """Nearby mechanics with the skill this alert needs (any mechanic for an unclear cause), nearest first.
+    For the owner to call directly when the agent could not make a plan. Nothing is booked."""
+    event = db.get(AnomalyEvent, event_id)
+    if event is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
+    machine = db.get(Machine, event.machine_id)
+    owner = db.get(Owner, machine.owner_id)
+    diag = db.scalars(select(Diagnosis).where(Diagnosis.event_id == event.id)
+                      .order_by(Diagnosis.created_at.desc())).first()
+    fault = diag.faults[0]["fault"] if diag and diag.faults else None
+    skill = FAULT_SKILL.get(fault)  # None (unclear cause): anyone can inspect
+    rows = []
+    for m in db.scalars(select(Mechanic)):
+        if skill and skill not in m.skills:
+            continue
+        rows.append(MechanicContactOut(id=m.id, name=m.name, phone=m.phone, skills=m.skills, rate_inr=m.rate_inr,
+                                       distance_km=_km(owner.lat, owner.lng, m.lat, m.lng)))
+    rows.sort(key=lambda r: (r.distance_km is None, r.distance_km or 0, r.rate_inr))
+    return rows[:limit]
+
+
+@router.post("/{event_id}/book-mechanic", response_model=DecisionOut)
+def book_mechanic(event_id: uuid.UUID, body: BookVisitIn, db: Session = Depends(get_db)) -> DecisionOut:
+    """No plan from the agent: the owner picked a mechanic. Books their earliest free slot for an inspection
+    visit (no part). Only from the owner's registered number; 409 if the alert already has a plan."""
+    try:
+        plan, ex = book_visit(db, event_id, body.mechanic_id, from_phone=body.from_phone)
+    except DecisionError as e:
+        raise HTTPException(e.status, e.message)
+    return DecisionOut(plan=PlanOut.model_validate(plan), executed=ex.executed, reason=ex.reason, job_id=ex.job_id)

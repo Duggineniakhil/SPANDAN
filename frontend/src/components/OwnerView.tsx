@@ -4,11 +4,12 @@
  */
 import { motion } from "framer-motion";
 import { BellOff, Bot, CalendarCheck, CircleAlert, Hourglass, PhoneCall, ShieldCheck, Unplug, WifiOff, Wrench } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { HealthRing } from "./Charts";
 import { FixForm } from "./MaintenanceCard";
+import NextSteps from "./NextSteps";
 import { FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
-import { api, type EventDetail, type Machine, type Owner, type Plan, type PlanAction } from "../lib/api";
+import { api, type EventDetail, type Machine, type MechanicContact, type Owner, type Plan, type PlanAction } from "../lib/api";
 import { BASELINE_WINDOWS, type GatewayState } from "../lib/gateway";
 import ServerNote from "./ServerNote";
 
@@ -36,7 +37,7 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
     if (job?.status === "scheduled" || plan?.state === "executed") {
       const who = job?.mechanic ?? "The mechanic";
       const confirmed = job?.accepted_at ? `${who} has confirmed and comes` : `${who} comes`;
-      return { tone: "done", title: "Repair booked", detail: `${confirmed} on ${when(job?.start ?? mechanic(plan)?.start ?? "")}. You pay at pickup; nothing else to do.` };
+      return { tone: "done", title: "Mechanic visit booked", detail: `${confirmed} on ${when(job?.start ?? mechanic(plan)?.start ?? "")} to check the machine. A part is bought only if they confirm the problem.` };
     }
     if (!d) return { tone: "warn", title: "Unusual vibration", detail: "Checking what it is. You'll get a message in your language." };
     if (!name) {
@@ -44,7 +45,9 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
         detail: "The cause is not clear. Ask a mechanic to inspect the machine when you can." };
     }
     const by = d.rul_days_low != null ? ` Repair within ${span(d.rul_days_low)}.` : "";
-    return { tone: "bad", title: `Your machine needs a repair: ${name}`, detail: `It still runs, but it will get worse.${by}` };
+    // The sensor's guess, not a verdict: a mechanic confirms it on the machine before anything is bought.
+    return { tone: "bad", label: "Check needed", title: `Likely problem: ${name}`,
+      detail: `It still runs, but it may get worse. Get a mechanic to check it.${by}` };
   }
   if (state.alertActive) return { tone: "warn", title: "Unusual vibration", detail: "Checking what it is. You'll get a message in your language." };
   if (event?.status === "resolved" && job?.job_card) {
@@ -55,21 +58,50 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
 
 const mechanic = (p?: Plan) => p?.plan.actions.find((a): a is Extract<PlanAction, { type: "book_mechanic" }> => a.type === "book_mechanic");
 
-const LABEL: Record<Tone, string> = { ok: "All good", learning: "Learning", warn: "Checking", bad: "Repair needed", done: "Repair booked" };
+const LABEL: Record<Tone, string> = { ok: "All good", learning: "Learning", warn: "Checking", bad: "Check needed", done: "Visit booked" };
 const ICON: Record<Tone, typeof ShieldCheck> = { ok: ShieldCheck, learning: Hourglass, warn: CircleAlert, bad: Wrench, done: CalendarCheck };
 
 export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepaired }: {
   machine: Machine; owner: Owner; state: GatewayState; onFalseAlarm: (threshold: number, raisePct: number) => void; onRepaired: () => void;
 }) {
   const { event, messages, error, refresh } = useCloud(machine.id, owner.id);
-  const [busy, setBusy] = useState<"approve" | "reject" | "false_alarm" | null>(null);
+  const [busy, setBusy] = useState<"approve" | "reject" | "replan" | "false_alarm" | null>(null);
+  const [contact, setContact] = useState<MechanicContact | undefined>(undefined);
   const [notice, setNotice] = useState<string | null>(null);
   const [fixing, setFixing] = useState(false);
   const status = ownerStatus(state, event);
   const Icon = ICON[status.tone];
   const plan = event && OPEN.includes(event.status) ? event.plans[0] : undefined;
   const couldNotPlan = messages.find((m) => m.event_id === event?.id && (m.kind === "could_not_plan" || m.kind === "inspection"));
+  // The newest plan was rejected, expired or cancelled while the alert is still open: the owner can ask again.
+  const ended = plan != null && ["rejected", "expired", "cancelled"].includes(plan.state);
   const learning = state.phase === "baseline";
+  const mechId = mechanic(plan)?.mechanic_id;
+
+  // The plan's mechanic: phone, skills and distance, so the owner knows who is coming.
+  useEffect(() => {
+    if (!event || !mechId) { setContact(undefined); return; }
+    let alive = true;
+    api.mechanicsToCall(event.id, 10)
+      .then((list) => { if (alive) setContact(list.find((m) => m.id === mechId)); })
+      .catch(() => { if (alive) setContact(undefined); });
+    return () => { alive = false; };
+  }, [event?.id, mechId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  async function replan() {
+    if (!plan) return;
+    setBusy("replan");
+    setNotice(null);
+    try {
+      await api.replan(plan.id, owner.phone);
+      setNotice("Okay, this plan is withdrawn. A new plan is being made; it comes here with the price.");
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      setBusy(null);
+      void refresh();
+    }
+  }
 
   async function decide(decision: "approve" | "reject") {
     if (!plan) return;
@@ -112,12 +144,30 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
     step = (
       <>
         <h2 className="owner-step-title">Say yes or no to this repair</h2>
-        <PlanCard plan={plan} owner={owner} busy={busy} onDecide={decide} onVoice={() => void refresh()} failBy={null} />
+        <PlanCard plan={plan} owner={owner} busy={busy} onDecide={decide} onVoice={() => void refresh()}
+          onReplan={replan} failBy={null} contact={contact} />
       </>
     );
-  } else if (event && OPEN.includes(event.status) && couldNotPlan) {
+  } else if (plan?.state === "executed" && event?.jobs[0]?.status === "scheduled") {
     step = (
-      <div className="owner-note"><PhoneCall size={20} /><p lang={couldNotPlan.lang}>{couldNotPlan.text}</p></div>
+      <>
+        <h2 className="owner-step-title">Your booking</h2>
+        <PlanCard plan={plan} owner={owner} failBy={null} contact={contact} job={event.jobs[0]} />
+      </>
+    );
+  } else if (event && OPEN.includes(event.status) && (couldNotPlan || ended)) {
+    // No plan to say yes to: ask the agent again (not for an unclear cause: it plans only known faults),
+    // or call a nearby mechanic directly.
+    const unclear = couldNotPlan?.kind === "inspection";
+    step = (
+      <>
+        <div className="owner-note"><PhoneCall size={20} />
+          <p lang={couldNotPlan?.lang}>{ended && !couldNotPlan ? "The last plan was not used. You can ask for a new one." : couldNotPlan!.text}</p>
+        </div>
+        <NextSteps eventId={event.id} phone={owner.phone} canRetry={!unclear && event.status === "diagnosed"}
+          canBook={event.status === "diagnosed"} retryLabel={ended ? "Ask for a new plan" : "Find a plan again"}
+          onPlanned={() => void refresh()} />
+      </>
     );
   } else if (event && OPEN.includes(event.status) && event.diagnosis && !plan) {
     step = (
@@ -169,7 +219,7 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
       )}
 
       <section className="owner-messages">
-        <Inbox messages={messages.slice(0, 5)} />
+        <Inbox messages={messages} limit={5} />
       </section>
       <p className="owner-promise muted small">
         <ShieldCheck size={14} /> Nothing is bought or booked without your yes, from your own number. No reply in 48 hours and the plan simply expires.

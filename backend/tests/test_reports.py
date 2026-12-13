@@ -15,6 +15,7 @@ from app.db import SessionLocal
 from app.main import app
 from app.models import (
     AnomalyEvent,
+    AuditLog,
     MaintenanceRecord,
     Message,
     MessageDelivery,
@@ -24,7 +25,8 @@ from app.models import (
     Telemetry,
     TelegramLink,
 )
-from app.reports import ResendClient, build_report, period_range, render_email, render_text, run_reports
+from app.locales import text as locale_text
+from app.reports import ResendClient, build_report, period_range, render_email, render_text, retry_emails, run_reports
 from app.telegram import BotApi, deliver_telegram, handle_update
 from tests.test_agent import event_id  # noqa: F401  (fixture)
 from tests.test_approval import OWNER_PHONE, plan_id  # noqa: F401  (plan_id is a fixture)
@@ -269,6 +271,115 @@ def test_one_owner_failing_does_not_stop_others(owner, machine, other_machine, m
     monkeypatch.setattr(rp, "build_report", flaky)
     assert tick(MON) == 1
     assert len(report_msgs()) == 1
+
+
+# ---------- catch-up ----------
+
+LATE_KN = locale_text("owner", "report_late", "kn")
+
+
+def reports_made() -> list[Report]:
+    with SessionLocal() as db:
+        return list(db.scalars(select(Report).order_by(Report.created_at)))
+
+
+def test_on_time_report_is_not_marked_late(owner, machine):
+    assert tick(MON) == 1
+    assert LATE_KN not in report_msgs()[0].text and "late" not in reports_made()[0].data
+
+
+def test_server_off_on_report_day_still_sends_later_marked_late(owner, machine):
+    set_owner(owner, created_at=datetime(2026, 12, 1, tzinfo=UTC))
+    assert tick(MON + timedelta(days=3, hours=1)) == 1  # Thursday: Monday was missed
+    assert tick(MON + timedelta(days=3, hours=5)) == 0
+    assert LATE_KN in report_msgs()[0].text
+    assert reports_made()[0].start_date == date(2026, 11, 30) and reports_made()[0].data["late"] is True
+
+
+def test_long_outage_sends_only_the_last_four_weeks_oldest_first(owner, machine):
+    set_owner(owner, created_at=datetime(2026, 1, 1, tzinfo=UTC))
+    assert tick(at(date(2027, 1, 4), 9)) == 4  # a Monday, five weeks after MON
+    assert [r.start_date for r in reports_made()] == [date(2026, 12, 7), date(2026, 12, 14), date(2026, 12, 21),
+                                                      date(2026, 12, 28)]
+    assert [bool(r.data.get("late")) for r in reports_made()] == [True, True, True, False]  # the newest is on time
+    assert tick(at(date(2027, 1, 4), 12)) == 0  # each once
+
+
+def test_no_report_for_periods_before_the_owner_existed(owner, machine):
+    set_owner(owner, created_at=datetime(2026, 12, 8, tzinfo=UTC))
+    assert tick(at(date(2026, 12, 10), 9)) == 0  # Nov 30 - Dec 6 ended before the owner
+    assert tick(at(date(2026, 12, 15), 9)) == 1  # Dec 7 - 13 did not
+    assert [r.start_date for r in reports_made()] == [date(2026, 12, 7)]
+
+
+def test_daily_catch_up_window_is_seven_days(owner, machine):
+    set_owner(owner, report_frequency="daily", created_at=datetime(2026, 1, 1, tzinfo=UTC))
+    assert tick(MON) == 7 and reports_made()[0].start_date == date(2026, 11, 30)
+
+
+# ---------- email retry ----------
+
+class FlakyEmail(FakeEmail):
+    def __init__(self, fails: int):
+        super().__init__()
+        self.fails = fails
+
+    def send(self, to, subject, html, text):
+        if self.fails > 0:
+            self.fails -= 1
+            raise RuntimeError("resend down")
+        return super().send(to, subject, html, text)
+
+
+def delivery() -> MessageDelivery:
+    with SessionLocal() as db:
+        return db.scalars(select(MessageDelivery)).one()
+
+
+def retry(client, minutes: int, hours: int = 0) -> int:
+    with SessionLocal() as db:
+        return retry_emails(db, client, now_utc() + timedelta(minutes=minutes, hours=hours))
+
+
+def test_email_fails_twice_then_succeeds_on_third_attempt(owner, machine):
+    set_owner(owner, email="ramesh@example.com")
+    mail = FlakyEmail(2)
+    assert tick(MON, mail) == 1
+    assert delivery().attempts == 1 and delivery().sent_at is None
+    assert retry(mail, 6) == 0 and delivery().attempts == 2
+    assert retry(mail, 12) == 1
+    d = delivery()
+    assert d.attempts == 3 and d.sent_at and d.error is None and d.external_id == "em_1"
+    assert [m[0] for m in mail.sent] == ["ramesh@example.com"] and mail.sent[0][1] == d.payload["subject"]
+    assert retry(mail, 30) == 0  # sent: not again
+
+
+def test_email_gives_up_after_three_and_audits(owner, machine):
+    set_owner(owner, email="ramesh@example.com")
+    assert tick(MON, FakeEmail(fail=True)) == 1
+    bad = FakeEmail(fail=True)
+    assert retry(bad, 6) == 0 and retry(bad, 12) == 0 and retry(bad, 18) == 0
+    d = delivery()
+    assert d.attempts == 3 and d.sent_at is None and "resend down" in d.error
+    with SessionLocal() as db:
+        assert db.scalars(select(AuditLog).where(AuditLog.action == "report_email_gave_up")).one().details["attempts"] == 3
+    good = FakeEmail()
+    assert retry(good, 40) == 0 and good.sent == []
+
+
+def test_email_not_retried_before_five_minutes(owner, machine):
+    set_owner(owner, email="ramesh@example.com")
+    assert tick(MON, FakeEmail(fail=True)) == 1
+    good = FakeEmail()
+    assert retry(good, 4) == 0 and good.sent == [] and delivery().attempts == 1
+    assert retry(good, 6) == 1
+
+
+def test_email_older_than_24_hours_is_ignored(owner, machine):
+    set_owner(owner, email="ramesh@example.com")
+    assert tick(MON, FakeEmail(fail=True)) == 1
+    good = FakeEmail()
+    assert retry(good, 0, hours=25) == 0 and good.sent == [] and delivery().attempts == 1
 
 
 # ---------- Telegram out ----------

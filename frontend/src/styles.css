@@ -359,7 +359,7 @@ p { line-height: 1.6; margin: 0; }
 
 .log-card { grid-column: span 3; }
 .log { list-style: none; padding: 0; margin: 12px 0 0; max-height: 280px; overflow: auto; display: flex; flex-direction: column; }
-.log li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 0.9rem; overflow: hidden; color: var(--text-2); }
+.log li { display: flex; flex-shrink: 0; gap: 12px; align-items: flex-start; padding: 10px 2px; border-bottom: 1px solid var(--line); font-size: 0.9rem; overflow: hidden; color: var(--text-2); }
 .log li svg { flex-shrink: 0; margin-top: 3px; color: var(--dim); }
 .log-time { font-family: var(--mono); font-size: 0.72rem; color: var(--dim); flex-shrink: 0; padding-top: 2px; }
 .log-alert, .log-alert svg { color: var(--bad-ink) !important; }
@@ -767,3 +767,32 @@ p { line-height: 1.6; margin: 0; }
 /* Multi-line owner messages (weekly report) keep their lines */
 .inbox li p { white-space: pre-line; }
 .report-settings select, .report-settings input { background: var(--field); color: var(--text); border: 1px solid var(--line-2); padding: 8px 10px; font: inherit; }
+
+/* No repairs yet: a quiet link instead of an empty card */
+.monitor-grid > .maint-empty { grid-column: 1 / -1; }
+.maint-empty { padding: 4px 2px; }
+.link-button { background: none; border: 0; padding: 4px 0; color: var(--muted); font: inherit; font-size: 0.88rem;
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.link-button:hover, .link-button:focus-visible { color: var(--text); }
+
+/* Owner: no plan → ask again or call a mechanic (NextSteps) */
+.next-steps { display: grid; gap: 10px; margin: 6px 0 4px; }
+.next-steps > .btn { justify-self: start; }
+.next-steps-title { font-size: 0.95rem; font-weight: 600; margin: 6px 0 0; }
+.mech-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.mech-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px;
+  border: 1px solid var(--line); background: var(--surface-2); }
+.mech-list li.chosen { border-color: var(--volt-ink); box-shadow: inset 0 0 0 1px var(--volt-ink); }
+.mech-buttons { display: flex; gap: 8px; flex: none; }
+@media (max-width: 560px) { .mech-list li { flex-direction: column; align-items: stretch; } }
+.plan-guess { margin: 0; }
+.plan-guess svg { vertical-align: -2px; margin-right: 4px; }
+.mech-contact { display: block; }
+.mech-contact a, .mech-name a { color: inherit; }
+.plan-actions li.struck b, .plan-actions li.struck em { text-decoration: line-through; opacity: 0.6; }
+.mech-name { display: grid; gap: 2px; min-width: 0; }
+
+/* Mechanic screen: confirm the fault before the part is ordered */
+.fault-check { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface-2); }
+.fault-check p { display: flex; gap: 6px; align-items: center; margin: 0; }
+.fault-check select { background: var(--field); color: var(--text); border: 1px solid var(--line); padding: 8px 10px; }

@@ -3,11 +3,14 @@
  "native": "English",
  "locale": "en-IN",
  "script": null,
+ "months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
  "owner": {
   "reminder": "Reminder: the repair plan for {machine} is waiting for your answer. Total ₹{total}, {when}. Please reply yes or no.",
   "expired": "No reply in 48 hours, so the repair plan for {machine} was cancelled. Nothing was booked. You can ask for a new plan any time.",
   "booking_confirmed": "Booked: {mechanic} will come on {when}.{part_line} Total ₹{total}.",
-  "part_line": " Pick up {part} from {dealer} and pay ₹{part_cost} there.",
+  "part_line": " The mechanic checks the machine first: {part} from {dealer} (₹{part_cost}) is ordered only if the fault is confirmed.",
+  "part_ordered": "{mechanic} checked {machine} and confirmed the fault. {part} is ordered: pick it up from {dealer} and pay ₹{part_cost} there.",
+  "part_not_needed": "{mechanic} checked {machine}: the problem is {fault}, so {part} was not ordered. You pay nothing for it.",
   "rejected": "Okay, the repair plan for {machine} was cancelled. Nothing was booked.",
   "slot_lost": "The mechanic's slot is no longer available, so nothing was booked. We are preparing a new plan for {machine}.",
   "could_not_plan": "{machine} is vibrating unusually. We could not prepare a repair plan automatically. Please call a mechanic.",
@@ -30,6 +33,7 @@
   "report_health_none": "no data",
   "report_hm": "{h} h {m} m",
   "report_subject": "SPANDAN report: {period}",
+  "report_late": "(sent late: the server was off)",
   "telegram_connected": "Connected. SPANDAN messages and reports will now come here. You can also reply yes or no to a repair plan here.",
   "telegram_help": "This chat is not connected. Open the SPANDAN app and tap Connect Telegram.",
   "telegram_code_invalid": "This link has expired or was already used. Open the SPANDAN app and tap Connect Telegram again."

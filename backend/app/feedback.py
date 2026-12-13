@@ -49,7 +49,8 @@ def _last4(phone: str) -> str:
 def job_view(db: Session, job: Job) -> dict:
     slot = db.get(MechanicSlot, job.slot_id)
     return {"id": job.id, "plan_id": job.plan_id, "status": job.status, "mechanic": db.get(Mechanic, job.mechanic_id).name,
-            "start": slot.start_at, "end": slot.end_at, "job_card": job.job_card, "accepted_at": job.accepted_at}
+            "start": slot.start_at, "end": slot.end_at, "job_card": job.job_card, "accepted_at": job.accepted_at,
+            "part_status": job.part_status, "checked_fault": job.checked_fault}
 
 
 def event_jobs(db: Session, event_id: uuid.UUID) -> list[dict]:
@@ -114,9 +115,17 @@ def submit_job_card(db: Session, job_id: uuid.UUID, *, actual_fault: str, parts_
     audit(db, actor="system", action="baseline_started", entity="machine", entity_id=machine.id,
           details={"from_state": previous, "reason": "repair done (job card)", "job_id": str(job.id)})
 
+    # A part that was never ordered (not confirmed, or the job card came first) is not bought and not counted.
+    cost = plan.total_cost_inr
+    if job.part_status in ("on_hold", "cancelled"):
+        cost -= next(a["price_inr"] for a in plan.plan["actions"] if a["type"] == "buy_part")
+        if job.part_status == "on_hold":
+            job.part_status = "cancelled"
+            audit(db, actor="system", action="part_hold_released", entity="job", entity_id=job.id,
+                  details={"reason": "job card filed without confirming the fault"})
     db.add(MaintenanceRecord(id=uuid.uuid4(), machine_id=machine.id, event_id=event.id, done_by="mechanic",
                              problem=actual_fault, description=notes, parts=parts_replaced,
-                             cost_inr=plan.total_cost_inr, done_at=now))
+                             cost_inr=cost, done_at=now))
 
     notify_owner(db, owner, "job_done", event_id=event.id, machine=machine.name,
                  fault=fault_text(actual_fault, owner.language))

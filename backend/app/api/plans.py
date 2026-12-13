@@ -4,13 +4,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.approval.decision import DecisionError, decide
+from app.approval.decision import DecisionError, decide, withdraw_for_change
 from app.approval.sweep import sweep
 from app.config import get_settings
 from app.db import get_db
-from app.events import plan_in_background
+from app.events import plan_in_background, too_many_agent_runs
 from app.models import PLAN_STATES, Message, Owner, Plan
-from app.schemas import DecisionIn, DecisionOut, MessageOut, PlanOut, SweepOut
+from app.schemas import DecisionIn, DecisionOut, MessageOut, PlanOut, ReplanIn, SweepOut
 
 router = APIRouter(tags=["approval"])
 
@@ -39,6 +39,23 @@ def plan_decision(plan_id: uuid.UUID, body: DecisionIn, background: BackgroundTa
     return DecisionOut(plan=PlanOut.model_validate(outcome.plan), executed=ex.executed if ex else None,
                        reason=ex.reason if ex else None, job_id=ex.job_id if ex else None,
                        replanning=bool(ex and ex.replan))
+
+
+@router.post("/plans/{plan_id}/replan", response_model=PlanOut)
+def replan(plan_id: uuid.UUID, body: ReplanIn, background: BackgroundTasks, db: Session = Depends(get_db)) -> Plan:
+    """'Ask for a different plan': the owner withdraws this pending plan (its slot is freed) and the agent plans
+    again. Only from the owner's number; 409 if not pending; 429 after 5 agent runs on the alert in an hour."""
+    plan = db.get(Plan, plan_id)
+    if plan is not None and too_many_agent_runs(db, plan.event_id):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            "Already tried several times in the last hour. Say yes or no to this plan, or try later.")
+    try:
+        plan = withdraw_for_change(db, plan_id, channel="tap", from_phone=body.from_phone, request=None,
+                                   transcript="")
+    except DecisionError as e:
+        raise HTTPException(e.status, e.message)
+    background.add_task(plan_in_background, plan.event_id)
+    return plan
 
 
 @router.get("/owners/{owner_id}/plans", response_model=list[PlanOut])
