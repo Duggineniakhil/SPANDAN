@@ -8,6 +8,7 @@ import { api, type BatchResult, type TelemetryRow } from "./api";
 import { AlertRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
 import { BleSensor } from "./ble";
+import type { RunLogRow } from "./runlog";
 import { MicSensor } from "./mic";
 import { FS, generateWindow, type FaultType, type Window } from "./signal";
 import { RETENTION_DAYS, deviceStore, type ReadingStore } from "./store";
@@ -271,6 +272,7 @@ export class Gateway {
         this.set({ bleLinked: up });
         this.log(up ? "ok" : "error", up ? "Sensor connected over Bluetooth." : "Bluetooth link lost; reconnecting…");
       },
+      onRunLog: (rows) => this.uploadRunLog(ble.name, rows),
     });
     this.stopInputs();
     this.ble = ble;
@@ -278,6 +280,25 @@ export class Gateway {
     this.set({ source: "bluetooth", sensorName: ble.name, testBoard: ble.testBoard, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
     this.log("info", `Paired ${ble.name}. Learning this machine's normal vibration from the real sensor.`);
     await this.startBaseline();
+  }
+
+  /** Minute records the sensor kept while the phone was away (run-hours, power cuts). Returns the highest seq the
+   *  server stored, or null to ask again on the next connect. */
+  private async uploadRunLog(sensor: string, rows: RunLogRow[]): Promise<number | null> {
+    let kept: number | null = null;
+    try {
+      for (let i = 0; i < rows.length; i += 5000) {
+        const part = rows.slice(i, i + 5000);
+        await api.uploadRunLog(this.machineId, sensor, part);
+        kept = part[part.length - 1].seq;
+      }
+      const cuts = rows.filter((r) => r.boot_start).length;
+      this.log("info", `Sensor log: ${rows.length} minute${rows.length === 1 ? "" : "s"} uploaded` +
+        (cuts ? `, ${cuts} power-on${cuts === 1 ? "" : "s"} since last time.` : "."));
+    } catch {
+      this.log("error", "Couldn't upload the sensor's log; it stays on the sensor and goes next time.");
+    }
+    return kept;
   }
 
   /** Listen with this phone's microphone, lying on or next to the motor (asks permission; call from a tap).

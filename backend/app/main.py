@@ -8,19 +8,46 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
-from app.api import dashboard, events, feedback, machines, mechanics, owners, plans, sim, telemetry, voice
+from app.api import (
+    dashboard,
+    events,
+    feedback,
+    machines,
+    mechanics,
+    owners,
+    plans,
+    reports,
+    runlog,
+    sim,
+    sms,
+    telemetry,
+    voice,
+)
 from app.approval.sweep import sweep_loop
 from app.config import get_settings
 from app.db import engine
+from app.reports import report_loop
 from app.security import authorize
+from app.sms.delivery import delivery_loop, twilio_enabled
+from app.telegram import telegram_delivery_loop, telegram_enabled, telegram_loop
 
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    interval = get_settings().approval_sweep_interval_s
-    task = asyncio.create_task(sweep_loop(interval)) if interval > 0 else None
+    settings = get_settings()
+    tasks = []
+    if settings.approval_sweep_interval_s > 0:
+        tasks.append(asyncio.create_task(sweep_loop(settings.approval_sweep_interval_s)))
+    if settings.delivery_interval_s > 0 and twilio_enabled(settings):
+        tasks.append(asyncio.create_task(delivery_loop(settings.delivery_interval_s)))
+    if telegram_enabled(settings):
+        tasks.append(asyncio.create_task(telegram_loop(settings)))
+        if settings.delivery_interval_s > 0:
+            tasks.append(asyncio.create_task(telegram_delivery_loop(settings.delivery_interval_s)))
+    if settings.report_interval_s > 0:
+        tasks.append(asyncio.create_task(report_loop(settings.report_interval_s)))
     yield
-    if task:
+    for task in tasks:
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
@@ -39,8 +66,10 @@ async def validation_error(_: Request, exc: RequestValidationError) -> JSONRespo
 
 api = APIRouter(prefix="/api/v1", dependencies=[Depends(authorize)])
 api.include_router(owners.router)
+api.include_router(reports.router)
 api.include_router(machines.router)
 api.include_router(telemetry.router)
+api.include_router(runlog.router)
 api.include_router(events.router)
 api.include_router(plans.router)
 api.include_router(voice.router)
@@ -49,6 +78,8 @@ api.include_router(dashboard.router)
 api.include_router(sim.router)
 api.include_router(mechanics.router)
 app.include_router(api)
+# Twilio's callback carries no bearer token; it is checked by signature instead
+app.include_router(sms.router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["meta"], responses={503: {"description": "The database is not reachable"}})

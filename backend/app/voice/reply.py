@@ -11,8 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.agent.llm import Provider
-from app.approval.decision import DecisionError, DecisionOutcome, check_decidable, decide
-from app.approval.state import release_slot, reopen_event, transition
+from app.approval.decision import DecisionError, DecisionOutcome, check_decidable, decide, withdraw_for_change
 from app.audit import audit
 from app.config import get_settings
 from app.models import AuditLog
@@ -35,9 +34,10 @@ class ReplyResult:
     replan_event_id: uuid.UUID | None = None
 
 
-def _previous_unclear(db: Session, plan_id: uuid.UUID) -> int:
+def previous_unclear(db: Session, plan_id: uuid.UUID, action: str = "voice_reply") -> int:
+    """Unclear replies so far to this plan (audit action voice_reply or text_reply)."""
     return db.scalar(select(func.count()).select_from(AuditLog).where(
-        AuditLog.entity == "plan", AuditLog.entity_id == plan_id, AuditLog.action == "voice_reply",
+        AuditLog.entity == "plan", AuditLog.entity_id == plan_id, AuditLog.action == action,
         AuditLog.details["intent"].astext == "unclear")) or 0
 
 
@@ -63,7 +63,7 @@ def handle_reply(db: Session, plan_id: uuid.UUID, audio: bytes, *, from_phone: s
         raise
 
     intent = classify(transcript.text, lang, llm_providers)
-    attempt = _previous_unclear(db, plan_id) + 1
+    attempt = previous_unclear(db, plan_id) + 1
     audit(db, actor="owner", action="voice_reply", entity="plan", entity_id=plan_id,
           details={"transcript": transcript.text, "intent": intent.intent, "source": intent.source,
                    "question": intent.question, "audio_ref": ref.name, "attempt": attempt,
@@ -85,14 +85,8 @@ def handle_reply(db: Session, plan_id: uuid.UUID, audio: bytes, *, from_phone: s
         return result
 
     if intent.intent == "question":
-        # The owner wants a change: this plan is withdrawn and the agent plans again with their words.
-        plan, _ = check_decidable(db, plan_id, decision="question", channel="voice", from_phone=from_phone)
-        transition(db, plan, "cancelled", actor="owner",
-                   details={"channel": "voice", "reason": "owner asked for a change",
-                            "request": intent.question, "transcript": transcript.text})
-        release_slot(db, plan)
-        reopen_event(db, plan)
-        db.commit()
+        plan = withdraw_for_change(db, plan_id, channel="voice", from_phone=from_phone,
+                                   request=intent.question, transcript=transcript.text)
         result.action, result.replan_event_id = "replanning", plan.event_id
         return result
 

@@ -6,6 +6,7 @@ import { motion } from "framer-motion";
 import { BellOff, Bot, CalendarCheck, CircleAlert, Hourglass, PhoneCall, ShieldCheck, Unplug, WifiOff, Wrench } from "lucide-react";
 import { useState } from "react";
 import { HealthRing } from "./Charts";
+import { FixForm } from "./MaintenanceCard";
 import { FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
 import { api, type EventDetail, type Machine, type Owner, type Plan, type PlanAction } from "../lib/api";
 import { BASELINE_WINDOWS, type GatewayState } from "../lib/gateway";
@@ -57,12 +58,13 @@ const mechanic = (p?: Plan) => p?.plan.actions.find((a): a is Extract<PlanAction
 const LABEL: Record<Tone, string> = { ok: "All good", learning: "Learning", warn: "Checking", bad: "Repair needed", done: "Repair booked" };
 const ICON: Record<Tone, typeof ShieldCheck> = { ok: ShieldCheck, learning: Hourglass, warn: CircleAlert, bad: Wrench, done: CalendarCheck };
 
-export default function OwnerView({ machine, owner, state, onFalseAlarm }: {
-  machine: Machine; owner: Owner; state: GatewayState; onFalseAlarm: (threshold: number, raisePct: number) => void;
+export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepaired }: {
+  machine: Machine; owner: Owner; state: GatewayState; onFalseAlarm: (threshold: number, raisePct: number) => void; onRepaired: () => void;
 }) {
   const { event, messages, error, refresh } = useCloud(machine.id, owner.id);
   const [busy, setBusy] = useState<"approve" | "reject" | "false_alarm" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [fixing, setFixing] = useState(false);
   const status = ownerStatus(state, event);
   const Icon = ICON[status.tone];
   const plan = event && OPEN.includes(event.status) ? event.plans[0] : undefined;
@@ -150,6 +152,17 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm }: {
               title="Close this alert and make this machine's alerts a little less sensitive">
               <BellOff size={15} /> My machine is fine (false alarm)
             </button>
+          )}
+          {canFalseAlarm && !fixing && (
+            <button className="btn btn-ghost owner-fine" disabled={busy !== null} onClick={() => setFixing(true)}
+              title="You repaired it yourself: close this alert and write down what was done">
+              <Wrench size={15} /> I fixed it myself
+            </button>
+          )}
+          {canFalseAlarm && fixing && event && (
+            <FixForm phone={owner.phone} label="Save: I fixed it" onCancel={() => setFixing(false)}
+              submit={(b) => api.ownerFixed(event.id, b)}
+              onDone={() => { setFixing(false); setNotice("Saved. The alert is closed and the sensor is learning your machine again."); onRepaired(); void refresh(); }} />
           )}
           {notice && <p className="small notice">{notice}</p>}
         </section>

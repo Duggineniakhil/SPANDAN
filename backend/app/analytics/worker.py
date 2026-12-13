@@ -32,7 +32,7 @@ from app.audit import audit
 from app.config import get_settings
 from app.models import AnomalyEvent, Diagnosis, Machine, RawWindow, Telemetry
 
-CLASSIFIER_WEIGHT = 0.6
+CLASSIFIER_WEIGHT = 0.8  # re-checked on CWRU with diagnosis-ens-v3 (ml/REPORT.md §1b)
 UNKNOWN_BELOW = 0.5
 ALERT_WINDOW_MAX_AGE = timedelta(hours=2)
 FAULT_ORDER = ("bearing_outer", "bearing_inner", "bearing_ball", "imbalance", "misalignment", "looseness")

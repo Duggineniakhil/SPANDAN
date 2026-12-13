@@ -41,6 +41,12 @@ Base URL: `/api/v1`. JSON everywhere. Prototype auth: one static device token pe
 ```
 Response: `{"accepted": 58, "duplicates": 2, "rejected": []}`. Rows with an existing `row_id` are counted as duplicates (safe retry). A malformed batch → 422 and the phone retries later.
 
+### Run log (the sensor's own minute log)
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/machines/{id}/run-log` | `{sensor_id, records: [{seq, boot, uptime_s, ts\|null, rms_mg, peak_mg, running, boot_start}]}` (1-5000). Idempotent on (machine, sensor, seq) → `{accepted, duplicates}`. A resend may fill a `ts` that was null. 422 bad value or future `ts`, 404 unknown machine |
+| GET | `/machines/{id}/run-hours?days=7` | Days 1-31, IST, newest first: `{days: [{date, run_minutes, logged_minutes, power_cuts: [{from, to, minutes}]}], undated_power_cuts, last_record_at}`. Power cut = a boot record whose previous record had a lower boot number; `from` = previous `ts` + 60 s, `to` = boot `ts` (unknown end → `null`, `minutes` null). Boot records are not counted as minutes |
+
 ### Events, diagnosis, plans
 | Method | Path | Purpose |
 |--------|------|---------|
@@ -60,6 +66,19 @@ Response: `{"accepted": 58, "duplicates": 2, "rejected": []}`. Rows with an exis
 | POST | `/plans/{id}/voice-reply` | Multipart `audio` (≤ 30 s, ≤ 5 MB; WebM/OGG/M4A/MP3/WAV) + `from_phone` → `{transcript, intent, intent_source, action: approved\|rejected\|replanning\|reask\|use_buttons, attempt, question, decision, say: {lang, text, audio_url}}`. 403 wrong number (nothing sent to Gnani), 409 not pending, 413/415 bad audio, 503 STT failed (use the buttons) |
 | GET | `/voice/phrases/{lang}/{name}` | Cached fixed phrases: `reask`, `use_buttons`, `approved`, `rejected`, `replanning` |
 
+### Owner reports, Telegram and email
+Device tokens reach their own owner only (owner id in the path). Reports are fixed templates in the owner's language; "money saved" is an estimate (`BREAKDOWN_COST_INR + BREAKDOWN_DAYS_LOST x MILL_DAILY_INCOME_INR - repair cost`, 0 at least) for repairs that closed an alert with a real fault (`problem` not `no_fault_found`/`other`).
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/owners/{id}/report?period=weekly&current=false` | `period` daily/weekly/monthly. Last finished period (IST), or the running one with `current=true`. `{period, start_date, end_date, current, estimated: true, machines: [{machine_id, machine, run{minutes, days_logged, avg_minutes_per_logged_day}, power_cuts{count, known_minutes, undated}, health{first, last, min, direction better\|same\|worse (±5) \| nulls if no readings}, alerts{count, resolved, false_alarm, open}, repairs[{done_by, problem, cost_inr}], money_saved_inr}], totals{...}, text}`. Not stored |
+| POST | `/owners/{id}/report/send?period=weekly` | "Send now": the running period so far, as an owner message `kind=report` (app, then Telegram/WhatsApp from the outbox) and by email if the owner has one and Resend is set. → `{report, message_id, channels: ["app","telegram","email"]}`. Not stored as a finished report. 429 after 5 a day |
+| GET | `/owners/{id}/report-settings` | `{email, report_frequency, telegram_linked, telegram_bot, email_enabled, telegram_enabled}` |
+| PATCH | `/owners/{id}/report-settings` | `{email?: string\|null, report_frequency?: off\|daily\|weekly\|monthly}`. Bad email or frequency → 422 |
+| POST | `/owners/{id}/telegram/link` | → `{code, url: "https://t.me/<bot>?start=<code>", expires_at}` (30 min, single use). 503 if `TELEGRAM_BOT_TOKEN` is not set |
+| DELETE | `/owners/{id}/telegram` | Unlink the chat → report settings |
+
+Scheduler (`REPORT_INTERVAL_S`): from `REPORT_HOUR_IST` on the first day after a finished period (daily: every day; weekly: `REPORT_WEEKDAY`, 0 = Monday, covering the 7 days before; monthly: the 1st) it makes one report per owner (frequency not `off`, at least one machine). The `reports` unique key makes it safe to repeat. Telegram: the bot long-polls `getUpdates`; `/start <code>` links a chat; any other text from a linked chat is handled like an SMS reply from the owner's registered number (same intent rules and `decide()`); other chats get a short help reply.
+
 ### Judge dashboard
 | Method | Path | Purpose |
 |--------|------|---------|
@@ -71,6 +90,9 @@ Response: `{"accepted": 58, "duplicates": 2, "rejected": []}`. Rows with an exis
 |--------|------|---------|
 | POST | `/jobs/{id}/job-card` | `{actual_fault, parts_replaced[], notes, from_phone}` (booked mechanic's or owner's number) → `{job, event_status: "resolved", machine_state: "baseline", diagnosis_correct}`. Stores the label, resolves the alert, starts a new baseline. 403 other number, 409 already submitted. Job ids: `GET /events/{id}` → `jobs` |
 | POST | `/alerts/{id}/false-alarm` | `{from_phone, note}` (owner) → `{event, machine_state, anomaly_threshold, threshold_base, threshold_raise_pct, cancelled_plan_id}`. Withdraws a pending plan; threshold = base × (1 + 5 % × false alarms since the last baseline, max 30 %). 409 if closed or a mechanic is already booked |
+| POST | `/alerts/{id}/owner-fixed` | `{from_phone, problem: ActualFault, description ≤1000, parts[≤10 × ≤40], cost_inr ≥0}` (owner) → `{event, machine_state, record, cancelled_plan_id}`. "I fixed it myself": event resolved, draft/pending plan cancelled and slot freed, label source `owner_fix`, a `maintenance_records` row (`done_by` owner), machine goes to baseline, owner message `owner_fixed`. `problem` = `other` needs a description (422). 403 other number; 409 if closed or a mechanic is already booked |
+| POST | `/machines/{id}/maintenance` | Same body + `done_at` (optional, not in the future) + `relearn` (default true) → `MaintenanceRecord`, 201. A fix with no alert; `event_id` null. 403 other number; 409 while the machine has an open alert |
+| GET | `/machines/{id}/maintenance?limit=20` | `MaintenanceRecord[]`, newest first: `{id, machine_id, event_id, done_by, problem, description, parts, cost_inr, done_at, created_at}`. A mechanic's job card also adds a row (`done_by` mechanic, `cost_inr` = the plan's total) |
 
 ### Audit & admin
 | Method | Path | Purpose |
@@ -103,6 +125,14 @@ CREATE TABLE telemetry (
   received_at TIMESTAMPTZ DEFAULT now()
 );
 CREATE INDEX ON telemetry (machine_id, ts DESC);
+
+CREATE TABLE run_log (
+  id UUID PRIMARY KEY, machine_id UUID REFERENCES machines(id), sensor_id TEXT, seq BIGINT,
+  boot INT, uptime_s BIGINT, ts TIMESTAMPTZ NULL,   -- null = sensor had no clock yet
+  rms_mg INT, peak_mg INT, running BOOL, boot_start BOOL, received_at TIMESTAMPTZ DEFAULT now(),
+  UNIQUE (machine_id, sensor_id, seq)
+);
+CREATE INDEX ON run_log (machine_id, ts);
 
 CREATE TABLE anomaly_events (
   id UUID PRIMARY KEY, machine_id UUID REFERENCES machines(id), started_at TIMESTAMPTZ,
@@ -163,6 +193,31 @@ CREATE TABLE feedback_labels (
   id UUID PRIMARY KEY, machine_id UUID, event_id UUID NULL, label TEXT, -- fault name | false_alarm
   source TEXT, created_at TIMESTAMPTZ DEFAULT now()
 );
+
+CREATE TABLE maintenance_records (     -- owner fixes, logged repairs and job cards; cost feeds weekly reports
+  id UUID PRIMARY KEY, machine_id UUID REFERENCES machines(id), event_id UUID NULL REFERENCES anomaly_events(id),
+  done_by TEXT CHECK (done_by IN ('owner','mechanic')), problem TEXT,   -- ActualFault value
+  description TEXT, parts JSONB, cost_inr INT NULL CHECK (cost_inr >= 0),
+  done_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX ON maintenance_records (machine_id);
+
+CREATE TABLE telegram_links (          -- one-time code behind t.me/<bot>?start=<code>
+  code TEXT PRIMARY KEY, owner_id UUID REFERENCES owners(id), expires_at TIMESTAMPTZ, used_at TIMESTAMPTZ NULL
+);
+
+CREATE TABLE message_deliveries (      -- copy of an owner message on Telegram or email (Twilio uses messages.sent_at)
+  id UUID PRIMARY KEY, message_id UUID REFERENCES messages(id), channel TEXT CHECK (channel IN ('telegram','email')),
+  sent_at TIMESTAMPTZ NULL, external_id TEXT NULL, attempts INT DEFAULT 0, error TEXT NULL,
+  UNIQUE (message_id, channel)
+);
+
+CREATE TABLE reports (                 -- finished owner reports; the unique key keeps the scheduler idempotent
+  id UUID PRIMARY KEY, owner_id UUID REFERENCES owners(id), period TEXT CHECK (period IN ('daily','weekly','monthly')),
+  start_date DATE, end_date DATE, data JSONB, message_id UUID NULL REFERENCES messages(id),
+  created_at TIMESTAMPTZ DEFAULT now(), UNIQUE (owner_id, period, start_date)
+);
+-- owners also has: email TEXT NULL, telegram_chat_id BIGINT NULL UNIQUE, report_frequency TEXT DEFAULT 'weekly' (off|daily|weekly|monthly)
 
 CREATE TABLE audit_log (               -- append-only; no UPDATE/DELETE grants for the app user
   id BIGSERIAL PRIMARY KEY, ts TIMESTAMPTZ DEFAULT now(), actor TEXT,   -- system|agent|owner|mechanic|operator

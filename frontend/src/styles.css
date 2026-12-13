@@ -723,3 +723,47 @@ p { line-height: 1.6; margin: 0; }
 .retry-count { opacity: 0.65; }
 .offline-note { display: flex; gap: 10px; align-items: center; margin: 0; padding: 10px 12px; font-size: 0.9rem; color: var(--text-2); border: 1px solid var(--line-2); border-left: 3px solid var(--warn); background: color-mix(in srgb, var(--warn) 7%, transparent); }
 .offline-note svg { color: var(--warn); flex-shrink: 0; }
+
+/* Run hours (RunHoursCard) */
+.monitor-grid > .run-card { grid-column: 1 / -1; }
+.run-card { max-width: 100%; }
+.run-card .run-today { font-size: 1.05rem; margin: 0 0 8px; }
+.run-card .run-today strong { font-family: var(--mono); }
+.run-cuts { margin: 0 0 12px; padding-left: 18px; color: var(--muted); font-size: 0.9rem; }
+.run-days { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.run-days li { display: grid; grid-template-columns: 82px 1fr 84px 52px; align-items: center; gap: 10px; font-size: 0.85rem; }
+.run-day { color: var(--muted); }
+.run-bar { height: 8px; background: var(--line); position: relative; }
+.run-bar span { position: absolute; inset: 0 auto 0 0; background: var(--volt); }
+.run-val { font-family: var(--mono); text-align: right; }
+.run-cut { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
+@media (max-width: 520px) { .run-days li { grid-template-columns: 70px 1fr 72px; } .run-cut { display: none; } }
+
+/* Repairs & maintenance (MaintenanceCard) */
+.monitor-grid > .maint-card { grid-column: 1 / -1; }
+.maint-card { max-width: 100%; }
+.maint-card .card-head .btn { padding: 6px 10px; }
+.job-card textarea { background: var(--field); color: var(--text); border: 1px solid var(--line-2); padding: 8px 10px; font: inherit; resize: vertical; }
+.fix-form { margin-bottom: 12px; }
+.fix-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.maint-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.maint-list li { display: grid; grid-template-columns: 96px 70px 1fr auto; align-items: baseline; gap: 10px; font-size: 0.9rem; padding-top: 8px; border-top: 1px solid var(--line); }
+.maint-date, .maint-who { color: var(--muted); font-size: 0.85rem; }
+.maint-cost { font-family: var(--mono); }
+@media (max-width: 520px) { .maint-list li { grid-template-columns: 1fr auto; } .maint-what { grid-column: 1 / -1; order: 3; } }
+
+/* Owner report (ReportCard) */
+.monitor-grid > .report-card { grid-column: 1 / -1; }
+.report-card .card-head { flex-wrap: wrap; gap: 10px; }
+.report-text { white-space: pre-wrap; font-family: inherit; font-size: 0.95rem; line-height: 1.5; margin: 6px 0 14px;
+  padding: 14px 16px; background: var(--surface-2); border-left: 3px solid var(--volt); }
+.report-actions { margin-bottom: 16px; }
+.report-settings { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+.report-settings label, .report-channel { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.9rem; }
+.report-settings label > span:first-child, .report-channel > span:first-child, .report-channel > label { min-width: 150px; color: var(--muted); }
+.report-channel input { flex: 1 1 200px; min-width: 0; }
+.report-card .error { color: var(--bad); }
+
+/* Multi-line owner messages (weekly report) keep their lines */
+.inbox li p { white-space: pre-line; }
+.report-settings select, .report-settings input { background: var(--field); color: var(--text); border: 1px solid var(--line-2); padding: 8px 10px; font: inherit; }

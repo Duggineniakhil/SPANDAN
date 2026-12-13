@@ -6,7 +6,9 @@ Spec: `docs/03_Hardware_Firmware_Spec.md`. The web app's side is `frontend/src/l
 | File | What |
 |------|------|
 | `include/frame.h` | Chunk framing + CRC-32, plain C++ (shared by the firmware and the host test) |
-| `src/main.cpp` | ADXL345 over SPI, sampler task, BLE server, commands, status, LED, watchdog |
+| `include/runlog.h` | Run-log record (20 bytes), ring math, LOG chunking, RMS/peak helpers, plain C++ |
+| `src/main.cpp` | ADXL345 over SPI, sampler task, BLE server, commands, status, LED, watchdog, run log |
+| `test/host/runlog_test.cpp` | Host test of `runlog.h`; also writes the fixture the web app decodes |
 | `test/host/frame_test.cpp` | Host test of `frame.h`; also writes the fixture the web app decodes |
 | `platformio.ini` | `esp32dev` / `esp32s3` (real sensor) and `esp32dev-fake` / `esp32s3-fake` (no accelerometer, synthetic signal) |
 
@@ -21,11 +23,18 @@ Spec: `docs/03_Hardware_Firmware_Spec.md`. The web app's side is `frontend/src/l
 | SCL (SCLK) | GPIO 18 | GPIO 47 |
 | INT1 | GPIO 4 | GPIO 42 |
 | Status LED | on-board, GPIO 2 | on-board (IO2), GPIO 2 |
+| *Optional* DS3231 VCC / GND | 3V3 / GND | 3V3 / GND |
+| *Optional* DS3231 SDA | GPIO 21 | GPIO 1 |
+| *Optional* DS3231 SCL | GPIO 22 | GPIO 3 |
 
 Mount the sensor with the **Y axis radial** (perpendicular to the shaft). The S3 pins are for the ESP32-S3 N16R8
 camera board (OV3660, ESP32-S3-EYE layout): its camera uses GPIO 4–13 and 15–18, PSRAM 35–37, the SD slot 38–40 and
 USB 19/20, so the ADXL345 uses pins none of those touch. The board is too wide for one breadboard: straddle the gap
 between two, so each pin row has free holes.
+
+The DS3231 clock (I2C address 0x68) is optional: the node looks for it at boot and works fine without it (see
+Run log). Use a module with its own pull-ups and battery. On the S3 the pins 1 and 3 are free on the camera board;
+GPIO 3 is a boot strapping pin, harmless here (the module only pulls it high).
 
 ## Build and flash
 
@@ -61,8 +70,41 @@ ADXL345 not found (check wiring).
   CRC-32 of all sample bytes). Up to 39 samples per chunk (MTU 247); fewer if the phone negotiates a smaller MTU.
 - **CONTROL** (write, ASCII): `START`, `STOP`, `NOW` (take a window now), `SET_PERIOD <s>` (15–3600),
   `SET_ODR <hz>` (only 3200 accepted for now: the app's features assume it), `IDENTIFY` (blink 5 s).
-- **STATUS** (read/notify, JSON, every 30 s and after each window or command): `fw, uptime, odr, period,
-  last_window_id, dropped_chunks, dropped_windows, started, sensor`.
+  Run log: `TIME <unix_s>`, `LOG <from_seq>`, `SET_RUN_RMS <mg>` (5–2000, saved).
+- **STATUS** (read/notify, JSON, every 30 s and after each window, snapshot or command): `fw, uptime, odr, period,
+  last_window_id, dropped_chunks, dropped_windows, started, sensor` and the run-log fields `boot` (u16 power-on
+  count), `boot_epoch` (unix time at uptime 0 of this boot, 0 = unknown), `log_next` (next record number),
+  `log_oldest`, `run_rms` (running threshold, mg), `rtc` (true if a DS3231 was found). The JSON is about 270
+  bytes, longer than one notification at MTU 247 (244): read the characteristic for the full text.
+- **LOG** (notify, UUID `6e400005-b5a3-f393-e0a9-e50e24dcca9e`): the run log, sent after `LOG <from_seq>`:
+  `[1][n u8][n × 20-byte record]` with `n ≤ (mtu − 5) / 20` (at least 1), then the end chunk
+  `[2][0][next_seq u32][oldest_seq u32]`. Records sent: every stored seq ≥ max(from_seq, oldest_seq). If a chunk
+  cannot be sent the transfer stops with no end chunk; ask again.
+
+## Run log
+
+Every 60 s of uptime the node takes a 2 s snapshot of the radial Y axis (6,400 samples), whether or not a phone is
+connected, and writes one record: RMS (mean removed) and peak in mg, and `running` = RMS ≥ `run_rms` (default 25 mg;
+change with `SET_RUN_RMS`; check the real idle and running RMS of your motor first). The snapshot is taken by the
+main loop, so it never overlaps a 10 s phone window (a due snapshot just waits). The test board's synthetic signal
+(about 40 mg RMS) counts as running.
+
+Record, 20 bytes little-endian: `u32 seq | u16 boot | u32 uptime_s | u32 epoch | u16 rms_mg | u16 peak_mg | u8 flags | u8 0`.
+Flags: bit0 RUNNING, bit1 BOOT (first record after power-on), bit2 TIME_FROM_RTC. `epoch` is unix seconds, 0 = unknown.
+
+- **Storage**: LittleFS file `/runlog.bin`, a ring of 20,160 records (14 days, 403,200 bytes); record `seq` is at
+  offset `(seq % 20160) × 20`. The filesystem is formatted on the first mount failure (numbering restarts at 0
+  then). Nothing is ever deleted by a command; old records are overwritten after 14 days.
+- **Power cuts**: a BOOT record is written first thing at every power-on, with the new `boot` number (kept in
+  NVS with the next `seq`, namespace `spandan`). A gap in uptime plus a higher `boot` is how the server sees a cut.
+  Up to the last minute before the cut is on flash.
+- **Time without a clock**: the board has none. The app sends `TIME <unix_s>` on connect; the node keeps
+  `boot_epoch = t − uptime` for that boot, and records written after that carry `epoch = boot_epoch + uptime_s`.
+  Before the first `TIME` of a boot, `epoch` is 0; the app back-fills the records of the current boot from
+  `boot_epoch` in STATUS. Records of earlier boots never seen by a phone stay undated.
+- **DS3231 (optional)**: if one answers at 0x68 at boot (and its battery was not empty), the time is read from it, so
+  records are dated even with no phone (flag bit2). `TIME` also sets the chip. Without it, nothing changes.
+- **Not blocked by BLE**: the BLE callbacks only set flags; flash writes, NVS and I2C happen in `loop()`.
 
 Reliability: a chunk the radio can't take within ~80 ms is counted and skipped (the phone drops that window on
 the seq gap); a window cut short (phone left, `STOP`, sample queue overflow) gets no end chunk and is dropped too;
@@ -73,11 +115,14 @@ if the accelerometer sends nothing for 5 s while sampling, the board restarts.
 ```
 g++ -std=c++17 -I firmware/include firmware/test/host/frame_test.cpp -o frame_test
 ./frame_test frontend/src/lib/fixtures/esp32-window.hex
+g++ -std=c++17 -I firmware/include firmware/test/host/runlog_test.cpp -o runlog_test
+./runlog_test frontend/src/lib/fixtures/esp32-runlog.hex
 cd frontend && npx vitest run src/lib/esp32.test.ts
 ```
 
-The first checks the framing (chunk sizes, seq, CRC, lost chunks) and rewrites the fixture; the second decodes that
-fixture with the app's decoder, so firmware and app are proven to agree. Rerun both after changing `frame.h`.
+The first checks the framing (chunk sizes, seq, CRC, lost chunks) and rewrites the fixture; the second does the same
+for the run log (record bytes, ring math, LOG chunks, RMS/peak); the last decodes the fixtures with the app's
+decoder, so firmware and app are proven to agree. Rerun after changing `frame.h` or `runlog.h`.
 
 **Not yet tested on hardware**: the SPI driver, interrupt timing and real BLE throughput (~20 KB/s needed) need the
 board. Phase 1 in docs/03 says to measure throughput on the target phone first.

@@ -187,6 +187,24 @@ Flash the board (see [Hardware](#hardware)), then in Chrome open **Machine → D
 sensor**. The app learns the machine's normal from 30 readings (one every 15 s while learning), then monitors
 one reading a minute.
 
+### 4. Optional: WhatsApp / SMS
+
+With `TWILIO_*` set in `backend/.env`, every owner message (alert, plan, reminder, outcome) also goes to the
+owner's phone, and the owner can answer the plan by text ("ಹೌದು", "नहीं", "yes"...) or a WhatsApp voice note,
+under the same rules as a tap: only the registered number, only before expiry. For the free WhatsApp sandbox:
+join it from the owner's phone, run `ngrok http 8000`, put the ngrok address in `PUBLIC_BASE_URL`, and set the
+sandbox's incoming-message URL to `<PUBLIC_BASE_URL>/api/v1/webhooks/twilio`.
+
+### 5. Optional: Telegram and email reports
+
+Owners get a short daily, weekly or monthly report (run hours, power cuts, health, alerts, repairs, estimated
+money saved) in the app, and optionally on Telegram and by email. Telegram also carries every owner message and
+lets the owner answer a plan with yes or no, under the same rules as a text reply.
+- **Telegram:** create a bot with @BotFather and put its token in `TELEGRAM_BOT_TOKEN` (`backend/.env`). The
+  owner taps **Connect Telegram** in the app, which opens a one-time link to the bot.
+- **Email:** make a Resend API key and put it in `RESEND_API_KEY`. Until you verify a domain, Resend only
+  delivers to your own address.
+
 ### No hardware at all?
 
 Replay a full run to failure through the whole flow:
@@ -202,9 +220,9 @@ Models are trained in Kaggle notebooks (no local GPU or dataset downloads needed
 
 | Suite | Count | Command |
 |-------|-------|---------|
-| Backend (real PostgreSQL, fake LLM) | 389 | `backend/.venv/Scripts/python -m pytest backend/tests -q` |
+| Backend (real PostgreSQL, fake LLM) | 454 | `backend/.venv/Scripts/python -m pytest backend/tests -q` |
 | ML (training and evaluation code) | 23 | `backend/.venv/Scripts/python -m pytest ml -q` |
-| Web app | 51 | `cd frontend && npx vitest run && npx tsc -b` |
+| Web app | 58 | `cd frontend && npx vitest run && npx tsc -b` |
 | Firmware Bluetooth framing | host test | see [firmware/README.md](firmware/README.md#tests) |
 
 The backend tests need PostgreSQL running (`docker compose -f backend/docker-compose.yml up -d`).
@@ -218,7 +236,10 @@ The backend tests need PostgreSQL running (`docker compose -f backend/docker-com
 | Coordinator agent, approval engine, sandbox dealers and mechanics | ✅ Done, evaluated |
 | Voice approval (Kannada, Hindi) and 11 owner languages | ✅ Done |
 | Web gateway, judge dashboard, mechanic screen, job cards | ✅ Done |
+| WhatsApp / SMS to the owner, text and voice-note replies | ✅ Done (needs a Twilio account to go live) |
+| Owner reports (daily/weekly/monthly) by app, Telegram and email | ✅ Server done and tested (needs a bot token / Resend key to go live; app screens pending) |
 | Sensor firmware | ✅ Built and running on an ESP32-S3: Bluetooth link to the app verified, test faults reach the cloud |
+| Run log on the sensor: run-hours and power cuts, kept while the phone is away | ✅ Server and app done and tested; firmware written, host-tested, not yet built on the board |
 | Sensor with a real accelerometer | ⏳ ADXL345 on order; then a real baseline and fault on a bench motor |
 | Android app | ⏳ In progress ([sync guide](docs/11_Member1_Sync_Guide.md)) |
 

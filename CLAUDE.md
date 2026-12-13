@@ -9,10 +9,10 @@ one LLM agent drafts a repair plan → owner approves by voice (Kannada/Hindi). 
 - Commits authored by the user only. **No `Co-Authored-By: Claude` or any AI attribution.**
 
 ## Layout
-- `backend/` FastAPI + SQLAlchemy 2 + Alembic + Postgres. `app/{api,analytics,agent,approval,voice,sim}`.
+- `backend/` FastAPI + SQLAlchemy 2 + Alembic + Postgres. `app/{api,analytics,agent,approval,voice,sms,sim}`, `app/reports.py`, `app/telegram.py`.
 - `frontend/` React 19 + Vite + TS; stands in for the phone gateway.
 - `ml/` training/eval code; models trained on Kaggle; artifacts in `ml/results`.
-- `firmware/` ESP32 + ADXL345 sensor node (PlatformIO); `include/frame.h` is the BLE framing shared with a host test.
+- `firmware/` ESP32 + ADXL345 sensor node (PlatformIO); `include/frame.h` (BLE framing) and `include/runlog.h` (minute run log, power cuts) are shared with host tests.
 - `docs/` specs 01–11 (PRD, architecture, API, agent workflow, roadmap).
 - `PROJECT_GUIDE.md` the whole project end to end (start here if new).
 - Owner languages: `backend/app/locales/<code>.json` (en + 10 Indian), one file per language: messages,
@@ -38,6 +38,11 @@ cd frontend && npx vitest run && npx tsc -b
 - Auth: `API_TOKEN` = admin (onboarding, dashboard, sim, sweep). Each phone/browser gets a device token
   (`POST /owners/{id}/devices`, stored hashed, revocable) that only reaches its own owner. `app/security.py`
   resolves ids in path/query/body to an owner; routes naming no id are admin-only (default deny).
+  Exception: `POST /api/v1/webhooks/twilio` has no token; it is trusted only by Twilio's signature.
+- Owner messages reach the phone via an outbox (`app/sms/delivery.py` for Twilio, `app/telegram.py` for Telegram,
+  per-channel rows in `message_deliveries`); text replies (SMS, WhatsApp, Telegram) use the same intent rules and
+  `decide()` as voice and taps. A Telegram chat counts as the owner only after `/start <code>` from the app.
+- Reports (`app/reports.py`): money saved is an estimate from settings, always labelled "estimated".
 - Owner phone is returned masked (last 4); the web app keeps the full number in its local session.
 
 ## Style

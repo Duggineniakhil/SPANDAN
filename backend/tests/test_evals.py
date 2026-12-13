@@ -3,14 +3,23 @@ from app.evals.agent_eval import incidents, run
 from tests.test_agent import FakeProvider, good_script
 
 
+ENGLISH_SCRIPT = "Motor bearing is worn. 4 to 8 days left. Total Rs 1,950. Sunday 10:00. Yes or no?"
+
+
 def careful_script():
-    """good_script, but it stops (like a real model) when a tool says there is no part or slot."""
+    """good_script, but it stops (like a real model) when a tool says there is no part or slot, and, like a real
+    model, writes the voice script in the owner's language (good_script always writes Kannada)."""
     gen = good_script()
-    results = None
+    results, lang = None, None
     try:
         while True:
             turn = gen.send(results) if results is not None else next(gen)
+            for call in turn.tool_calls or []:
+                if call.name == "submit_plan" and lang == "en":
+                    call.args["voice_script"] = ENGLISH_SCRIPT
             results = yield turn
+            if lang is None and results and isinstance(results[0].content, dict):
+                lang = results[0].content.get("owner", {}).get("language")
             if any(r.is_error for r in results or []):
                 return
     except (KeyError, IndexError, StopIteration):
@@ -73,7 +82,8 @@ def test_voice_eval_scores_and_flags_false_approvals(tmp_path):
 
     heard = {"kn_yes_s01.wav": "ಹೌದು", "kn_no_s01.ogg": "ಬೇಡ", "hi_yes_s02.wav": "हाँ जी",
              "hi_no_s02_noisy.wav": "हाँ",  # misheard "no" as "yes": a false approval
-             "kn_question_s03.wav": "ಹೌದು ಆದರೆ ಸೋಮವಾರ ಬೆಳಿಗ್ಗೆ ಬರಲಿ", "notes.txt": None, "bad_name.wav": None}
+             "kn_question_s03.wav": "ಹೌದು ಆದರೆ ಸೋಮವಾರ ಬೆಳಿಗ್ಗೆ ಬರಲಿ", "ta_yes_s04.m4a": "ஆம்",  # every app language
+             "notes.txt": None, "bad_name.wav": None, "xx_yes_s05.wav": None}
     for name in heard:
         (tmp_path / name).write_bytes(tone_wav(1.0))
     assert [c[0].name for c in clips(tmp_path)] == sorted(n for n, t in heard.items() if t)
@@ -84,9 +94,10 @@ def test_voice_eval_scores_and_flags_false_approvals(tmp_path):
             return Transcript(heard[filename])
 
     rep = evaluate(tmp_path, provider=ByFile(), llm_providers=[IntentLLM("question", "Monday morning")], log=lambda s: None)
-    assert rep["yes_no"] == {"n": 4, "correct": 3, "accuracy": 0.75}
+    assert rep["yes_no"] == {"n": 5, "correct": 4, "accuracy": 0.8}
     assert rep["false_approvals"] == ["hi_no_s02_noisy.wav"]
     assert rep["by_group"]["noisy"]["correct"] == 0 and rep["by_group"]["kn"]["accuracy"] == 1.0
+    assert rep["by_group"]["ta"]["accuracy"] == 1.0
     assert rep["requests"] == {"n": 1, "correct": 1, "accuracy": 1.0}
     noisy = add_noise(tone_wav(1.0), snr_db=10, seed=1)
     assert len(noisy) == len(tone_wav(1.0)) and noisy != tone_wav(1.0)

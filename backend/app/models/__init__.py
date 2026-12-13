@@ -4,12 +4,13 @@ Location is stored as lat/lng floats instead of PostGIS GEOGRAPHY to keep the
 prototype free of the PostGIS extension.
 """
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -18,6 +19,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
@@ -32,6 +34,9 @@ JOB_STATUSES = ("scheduled", "done", "no_show")
 AUDIT_ACTORS = ("system", "agent", "owner", "mechanic", "operator", "device")
 MESSAGE_RECIPIENTS = ("owner", "dealer", "mechanic")
 RAW_WINDOW_KINDS = ("baseline", "alert")
+REPORT_FREQUENCIES = ("off", "daily", "weekly", "monthly")
+REPORT_PERIODS = ("daily", "weekly", "monthly")
+DELIVERY_CHANNELS = ("telegram", "email")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -52,7 +57,8 @@ class Base(DeclarativeBase):
 
 class Owner(Base):
     __tablename__ = "owners"
-    __table_args__ = (CheckConstraint(_in("language", LANGUAGES), name="language_valid"),)
+    __table_args__ = (CheckConstraint(_in("language", LANGUAGES), name="language_valid"),
+                      CheckConstraint(_in("report_frequency", REPORT_FREQUENCIES), name="report_frequency_valid"))
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     name: Mapped[str] = mapped_column(String(120))
@@ -62,6 +68,9 @@ class Owner(Base):
     idle_windows: Mapped[list] = mapped_column(JSONB, default=list)
     lat: Mapped[float | None] = mapped_column(Float)
     lng: Mapped[float | None] = mapped_column(Float)
+    email: Mapped[str | None] = mapped_column(String(254))
+    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    report_frequency: Mapped[str] = mapped_column(String(8), default="weekly", server_default="weekly")
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -112,6 +121,28 @@ class Telemetry(Base):
     health_index: Mapped[float | None] = mapped_column(Float)
     rpm_estimate: Mapped[float | None] = mapped_column(Float)
     model_version: Mapped[str | None] = mapped_column(String(60))
+    received_at: Mapped[datetime] = _created_at()
+
+
+class RunLogRecord(Base):
+    """One minute logged by the sensor itself (motor running or not). Uploaded when the phone reconnects."""
+    __tablename__ = "run_log"
+    __table_args__ = (
+        UniqueConstraint("machine_id", "sensor_id", "seq", name="uq_run_log_seq"),
+        Index("ix_run_log_machine_ts", "machine_id", "ts"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    machine_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("machines.id"))
+    sensor_id: Mapped[str] = mapped_column(String(64))
+    seq: Mapped[int] = mapped_column(BigInteger)
+    boot: Mapped[int] = mapped_column(Integer)
+    uptime_s: Mapped[int] = mapped_column(BigInteger)
+    ts: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # null = sensor had no clock yet
+    rms_mg: Mapped[int] = mapped_column(Integer)
+    peak_mg: Mapped[int] = mapped_column(Integer)
+    running: Mapped[bool] = mapped_column(Boolean)
+    boot_start: Mapped[bool] = mapped_column(Boolean)
     received_at: Mapped[datetime] = _created_at()
 
 
@@ -262,6 +293,68 @@ class FeedbackLabel(Base):
     created_at: Mapped[datetime] = _created_at()
 
 
+class MaintenanceRecord(Base):
+    """A repair or service: by the owner (with or without an alert) or by a mechanic's job card."""
+
+    __tablename__ = "maintenance_records"
+    __table_args__ = (
+        CheckConstraint(_in("done_by", ("owner", "mechanic")), name="done_by_valid"),
+        CheckConstraint("cost_inr IS NULL OR cost_inr >= 0", name="cost_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    machine_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("machines.id"), index=True)
+    event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("anomaly_events.id"))
+    done_by: Mapped[str] = mapped_column(String(10))
+    problem: Mapped[str] = mapped_column(String(40))  # ActualFault value
+    description: Mapped[str] = mapped_column(Text, default="")
+    parts: Mapped[list] = mapped_column(JSONB, default=list)
+    cost_inr: Mapped[int | None] = mapped_column(Integer)
+    done_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+
+
+class TelegramLink(Base):
+    """One-time code the owner opens in Telegram (t.me/<bot>?start=<code>) to connect their chat."""
+    __tablename__ = "telegram_links"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MessageDelivery(Base):
+    """A copy of an owner message on Telegram or email (WhatsApp/SMS keep using Message.sent_at)."""
+    __tablename__ = "message_deliveries"
+    __table_args__ = (UniqueConstraint("message_id", "channel", name="uq_delivery_message_channel"),
+                      CheckConstraint(_in("channel", DELIVERY_CHANNELS), name="channel_valid"))
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id"), index=True)
+    channel: Mapped[str] = mapped_column(String(10))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    external_id: Mapped[str | None] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class Report(Base):
+    """A finished daily/weekly/monthly report. The unique key makes the scheduler idempotent."""
+    __tablename__ = "reports"
+    __table_args__ = (UniqueConstraint("owner_id", "period", "start_date", name="uq_report_owner_period_start"),
+                      CheckConstraint(_in("period", REPORT_PERIODS), name="period_valid"))
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id"), index=True)
+    period: Mapped[str] = mapped_column(String(8))
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    data: Mapped[dict] = mapped_column(JSONB)
+    message_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("messages.id"))
+    created_at: Mapped[datetime] = _created_at()
+
+
 class AuditLog(Base):
     """Append-only. A database trigger (see migration) blocks UPDATE and DELETE."""
 
@@ -301,6 +394,10 @@ class Message(Base):
     channel: Mapped[str] = mapped_column(String(10), default="app")
     created_at: Mapped[datetime] = _created_at()
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Copy on the owner's phone (WhatsApp/SMS): when it went out, the provider's id, tries so far
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    external_id: Mapped[str | None] = mapped_column(String(64))
+    send_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class RawWindow(Base):

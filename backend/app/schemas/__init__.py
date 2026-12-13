@@ -1,4 +1,5 @@
 """Request/response schemas (contract C2, doc 07 §1)."""
+import re
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal
@@ -147,6 +148,29 @@ class TelemetryBatchResult(BaseModel):
     rejected: list[RejectedRow]
 
 
+# ---------- Run log (sensor's own minute log) ----------
+
+class RunLogRow(StrictModel):
+    seq: int = Field(ge=0, le=2**40)
+    boot: int = Field(ge=0, le=65535)
+    uptime_s: int = Field(ge=0, le=2**40)
+    ts: AwareDatetime | None = None
+    rms_mg: int = Field(ge=0, le=65535)
+    peak_mg: int = Field(ge=0, le=65535)
+    running: bool
+    boot_start: bool = False
+
+
+class RunLogBatch(StrictModel):
+    sensor_id: str = Field(min_length=1, max_length=64)
+    records: list[RunLogRow] = Field(min_length=1, max_length=5000)
+
+
+class RunLogResult(BaseModel):
+    accepted: int
+    duplicates: int
+
+
 # ---------- Anomaly events ----------
 
 class AnomalyEventIn(StrictModel):
@@ -284,6 +308,53 @@ class FalseAlarmOut(BaseModel):
     anomaly_threshold: float | None
     threshold_base: float | None
     threshold_raise_pct: float  # vs the baseline's threshold; the phone applies the same value
+    cancelled_plan_id: uuid.UUID | None = None
+
+
+class OwnerFixedIn(StrictModel):
+    from_phone: str = Field(min_length=10, max_length=20, description="Owner's registered number")
+    problem: ActualFault = Field(description="What the problem was")
+    description: str = Field(default="", max_length=1000, description="What the owner did")
+    parts: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(default=[], max_length=10)
+    cost_inr: int | None = Field(default=None, ge=0, le=10_000_000)
+
+    @model_validator(mode="after")
+    def _other_needs_words(self):
+        if self.problem == "other" and not self.description.strip():
+            raise ValueError("Please say what the problem was")
+        return self
+
+
+class MaintenanceIn(OwnerFixedIn):
+    done_at: AwareDatetime | None = Field(default=None, description="When it was done; not in the future")
+    relearn: bool = Field(default=True, description="Learn the machine's normal vibration again")
+
+    @field_validator("done_at")
+    @classmethod
+    def _not_future(cls, v):
+        if v is not None and v > datetime.now(v.tzinfo):
+            raise ValueError("done_at cannot be in the future")
+        return v
+
+
+class MaintenanceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    machine_id: uuid.UUID
+    event_id: uuid.UUID | None
+    done_by: Literal["owner", "mechanic"]
+    problem: str
+    description: str
+    parts: list[str]
+    cost_inr: int | None
+    done_at: datetime
+    created_at: datetime
+
+
+class OwnerFixedOut(BaseModel):
+    event: AnomalyEventOut
+    machine_state: str  # "baseline": the phone must learn normal again
+    record: MaintenanceOut
     cancelled_plan_id: uuid.UUID | None = None
 
 
@@ -462,3 +533,33 @@ class StatsOut(BaseModel):
     alert_to_plan_median_s: float | None  # event opened → first plan waiting for the owner
     voice_decisions: int
     tap_decisions: int
+
+
+# ---------- Owner reports, Telegram, email ----------
+
+class ReportSettingsIn(StrictModel):
+    email: str | None = Field(default=None, max_length=254, description="null removes it")
+    report_frequency: Literal["off", "daily", "weekly", "monthly"] | None = None
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str | None) -> str | None:
+        v = (v or "").strip() or None
+        if v and not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", v):
+            raise ValueError("not a valid email address")
+        return v
+
+
+class ReportSettingsOut(BaseModel):
+    email: str | None
+    report_frequency: str
+    telegram_linked: bool
+    telegram_bot: str | None
+    email_enabled: bool
+    telegram_enabled: bool
+
+
+class TelegramLinkOut(BaseModel):
+    code: str
+    url: str
+    expires_at: datetime

@@ -1,0 +1,73 @@
+/** Daily run-hours and power cuts, from the minute log the sensor keeps on itself (also while the phone is away). */
+import { useEffect, useState } from "react";
+import { api, type PowerCut, type RunHours } from "../lib/api";
+
+const POLL_MS = 60_000;
+const IST = "Asia/Kolkata";
+
+const hm = (min: number) => (min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, "0")} m`);
+const clock = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: IST, hour: "2-digit", minute: "2-digit" }) : "?";
+const dayName = (date: string, i: number) =>
+  i === 0 ? "Today" : i === 1 ? "Yesterday"
+    : new Date(`${date}T00:00:00+05:30`).toLocaleDateString("en-IN", { timeZone: IST, weekday: "short", day: "numeric" });
+
+function cutText(c: PowerCut) {
+  const span = `${clock(c.from)}–${clock(c.to)}`;
+  return c.minutes === null ? `${span} (time not fully known)` : `${span} · ${hm(c.minutes)}`;
+}
+
+export default function RunHoursCard({ machineId }: { machineId: string }) {
+  const [data, setData] = useState<RunHours | null>(null);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    const load = () => api.runHours(machineId, 7)
+      .then((d) => { if (alive) { setData(d); setError(false); } })
+      .catch(() => { if (alive) setError(true); });
+    void load();
+    const t = setInterval(load, POLL_MS);
+    return () => { alive = false; clearInterval(t); };
+  }, [machineId]);
+
+  const days = data?.days ?? [];
+  const logged = days.some((d) => d.logged_minutes > 0);
+  const today = days[0];
+  const most = Math.max(60, ...days.map((d) => d.run_minutes));
+
+  return (
+    <section className="card run-card" aria-label="Run hours and power cuts">
+      <div className="card-head">
+        <h2>Run hours</h2>
+        <span className="muted small">from the sensor's own log</span>
+      </div>
+      {error && !data ? <p className="muted">Couldn't load the run log. It will try again in a minute.</p>
+        : !logged ? <p className="muted">No log yet. Pair the Bluetooth sensor: it records every minute, even when this phone is away, and sends the log when it reconnects.</p>
+        : (
+          <>
+            <p className="run-today">
+              <strong>{hm(today.run_minutes)}</strong> running today
+              {today.power_cuts.length > 0 && <> · <strong>{today.power_cuts.length}</strong> power cut{today.power_cuts.length > 1 ? "s" : ""}</>}
+            </p>
+            {today.power_cuts.length > 0 && (
+              <ul className="run-cuts">{today.power_cuts.map((c, i) => <li key={i}>Power off {cutText(c)}</li>)}</ul>
+            )}
+            <ol className="run-days">
+              {days.map((d, i) => (
+                <li key={d.date} title={`${d.date}: ran ${hm(d.run_minutes)}, ${d.power_cuts.length} power cut(s)`}>
+                  <span className="run-day">{dayName(d.date, i)}</span>
+                  <span className="run-bar"><span style={{ width: `${(d.run_minutes / most) * 100}%` }} /></span>
+                  <span className="run-val">{d.logged_minutes ? hm(d.run_minutes) : "no log"}</span>
+                  <span className="run-cut">{d.power_cuts.length ? `${d.power_cuts.length} cut${d.power_cuts.length > 1 ? "s" : ""}` : ""}</span>
+                </li>
+              ))}
+            </ol>
+            {data!.undated_power_cuts > 0 && (
+              <p className="muted small">{data!.undated_power_cuts} more power cut{data!.undated_power_cuts > 1 ? "s" : ""} happened while the phone was away; their time isn't known.</p>
+            )}
+          </>
+        )}
+    </section>
+  );
+}

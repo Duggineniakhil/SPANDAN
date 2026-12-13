@@ -1,3 +1,5 @@
+import type { RunLogRow } from "./runlog";
+
 // Owner languages (backend/app/locales/*.json): English and 10 Indian languages, in the app's order
 export const LANGUAGES = [
   { code: "en", native: "English", name: "English" },
@@ -106,6 +108,14 @@ export interface Plan {
 export type ActualFault =
   | "bearing_outer" | "bearing_inner" | "bearing_ball" | "imbalance" | "misalignment" | "looseness"
   | "no_fault_found" | "other";
+
+export interface OwnerFixBody {
+  from_phone: string; problem: ActualFault; description: string; parts: string[]; cost_inr: number | null;
+}
+export interface MaintenanceRecord {
+  id: string; machine_id: string; event_id: string | null; done_by: "owner" | "mechanic"; problem: string;
+  description: string; parts: string[]; cost_inr: number | null; done_at: string; created_at: string;
+}
 
 export interface JobCard {
   actual_fault: ActualFault;
@@ -281,6 +291,19 @@ export function errorText(status: number, detail?: unknown): string {
   return `Request failed (${status}).`;
 }
 
+/** Daily run-hours and power cuts from the sensor's minute log (server: GET /machines/{id}/run-hours). */
+export interface PowerCut { from: string | null; to: string | null; minutes: number | null }
+export interface RunDay { date: string; run_minutes: number; logged_minutes: number; power_cuts: PowerCut[] }
+export interface RunHours { days: RunDay[]; undated_power_cuts: number; last_record_at: string | null }
+
+/** Owner report (server: /owners/{id}/report…). The text is already in the owner's language. */
+export type ReportPeriod = "daily" | "weekly" | "monthly";
+export interface OwnerReport { text: string; period: ReportPeriod; start_date: string; end_date: string; [k: string]: unknown }
+export interface ReportSettings {
+  email: string | null; report_frequency: "off" | ReportPeriod; telegram_linked: boolean; telegram_bot: string | null;
+  email_enabled: boolean; telegram_enabled: boolean;
+}
+
 export const REQUEST_TIMEOUT_MS = 20_000;
 
 async function send(path: string, init: RequestInit): Promise<Response> {
@@ -328,6 +351,19 @@ export const api = {
     post<Machine>(`/api/v1/machines/${id}/baseline/complete`, { anomaly_threshold, model_version }),
   uploadBatch: (machine_id: string, device_id: string, rows: TelemetryRow[]) =>
     post<BatchResult>("/api/v1/telemetry/batch", { machine_id, device_id, rows }),
+  uploadRunLog: (machineId: string, sensor_id: string, records: RunLogRow[]) =>
+    post<{ accepted: number; duplicates: number }>(`/api/v1/machines/${machineId}/run-log`, { sensor_id, records }),
+  runHours: (machineId: string, days = 7) => request<RunHours>(`/api/v1/machines/${machineId}/run-hours?days=${days}`),
+  ownerReport: (ownerId: string, period: ReportPeriod, current = false) =>
+    request<OwnerReport>(`/api/v1/owners/${ownerId}/report?period=${period}&current=${current}`),
+  sendReport: (ownerId: string, period: ReportPeriod) =>
+    post<{ report: OwnerReport; message_id: string; channels: string[] }>(`/api/v1/owners/${ownerId}/report/send?period=${period}`),
+  reportSettings: (ownerId: string) => request<ReportSettings>(`/api/v1/owners/${ownerId}/report-settings`),
+  saveReportSettings: (ownerId: string, body: Partial<Pick<ReportSettings, "email" | "report_frequency">>) =>
+    request<ReportSettings>(`/api/v1/owners/${ownerId}/report-settings`, { method: "PATCH", body: JSON.stringify(body) }),
+  telegramLink: (ownerId: string) =>
+    post<{ code: string; url: string; expires_at: string }>(`/api/v1/owners/${ownerId}/telegram/link`),
+  telegramUnlink: (ownerId: string) => request<unknown>(`/api/v1/owners/${ownerId}/telegram`, { method: "DELETE" }),
   uploadWindows: (machineId: string, kind: "baseline" | "alert", fs: number, rpm: number, windows: number[][]) =>
     post<{ stored: number; rediagnosed: boolean }>(`/api/v1/machines/${machineId}/windows`, { kind, ts: new Date().toISOString(), fs, rpm, windows }),
   // Cloud side: events, diagnosis, plans, approval (Member 2 backend)
@@ -362,6 +398,11 @@ export const api = {
     request<MechanicJob>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/accept`, { method: "POST", admin: true }),
   falseAlarm: (eventId: string, from_phone: string, note = "") =>
     post<FalseAlarmResult>(`/api/v1/alerts/${eventId}/false-alarm`, { from_phone, note }),
+  ownerFixed: (eventId: string, body: OwnerFixBody) =>
+    post<{ event: { status: string }; machine_state: string; record: MaintenanceRecord }>(`/api/v1/alerts/${eventId}/owner-fixed`, body),
+  logMaintenance: (machineId: string, body: OwnerFixBody & { relearn?: boolean }) =>
+    post<MaintenanceRecord>(`/api/v1/machines/${machineId}/maintenance`, body),
+  maintenance: (machineId: string, limit = 20) => request<MaintenanceRecord[]>(`/api/v1/machines/${machineId}/maintenance?limit=${limit}`),
   // Voice (Gnani on the server): the note is an OGG/Opus file; the reply is the owner's recording.
   voiceNoteUrl: (planId: string) => `/api/v1/plans/${planId}/voice-note`,
   voiceReply: async (planId: string, audio: Blob, from_phone: string): Promise<VoiceReply> => {
