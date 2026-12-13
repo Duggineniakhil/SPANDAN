@@ -215,7 +215,7 @@ export default function RepairPanel({ machineId, owner, onRepaired, onFalseAlarm
             )}
             {notice && <p className="small notice">{notice}</p>}
           </div>
-          <Inbox messages={messages.slice(0, 6)} />
+          <Inbox messages={messages} limit={6} />
         </div>
       )}
     </section>
@@ -335,16 +335,23 @@ function JobDone({ job }: { job: Job }) {
   );
 }
 
-export function Inbox({ messages }: { messages: Message[] }) {
+/** '13 Dec, 17:52' (month name, not 13/12). */
+const sentAt = (iso: string) => new Date(iso).toLocaleString("en-IN",
+  { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+
+/** Owner's messages on the machine page. Reports are left out here: they have their own card (ReportCard),
+ *  and they still reach the owner's phone and the Messages page. */
+export function Inbox({ messages, limit }: { messages: Message[]; limit: number }) {
+  const shown = messages.filter((m) => m.kind !== "report").slice(0, limit);
   return (
     <div className="inbox-col">
       <span className="kicker">Owner's messages</span>
-      {messages.length === 0 ? <p className="muted small">Nothing yet.</p> : (
+      {shown.length === 0 ? <p className="muted small">Nothing yet.</p> : (
         <ul className="inbox">
           <AnimatePresence initial={false}>
-            {messages.map((m) => (
+            {shown.map((m) => (
               <motion.li key={m.id} layout initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }}>
-                <span className="mono dim">{MESSAGE_LABEL[m.kind] ?? m.kind} · {new Date(m.created_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}</span>
+                <span className="mono dim">{MESSAGE_LABEL[m.kind] ?? m.kind} · {sentAt(m.created_at)}</span>
                 <p lang={m.lang}>{m.text}</p>
               </motion.li>
             ))}

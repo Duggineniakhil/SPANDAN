@@ -90,9 +90,6 @@ export default function MachinePage() {
                 onFalseAlarm={(t, pct) => gw.applyThreshold(t, pct)} />
             )}
 
-            <RunHoursCard machineId={machine.id} />
-            {owner && <MaintenanceCard machineId={machine.id} phone={owner.phone} onRepaired={() => void gw.afterRepair()} />}
-            {owner && <ReportCard ownerId={owner.id} />}
           </div>
         );
       }}

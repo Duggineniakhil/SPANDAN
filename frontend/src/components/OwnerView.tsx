@@ -169,7 +169,7 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
       )}
 
       <section className="owner-messages">
-        <Inbox messages={messages.slice(0, 5)} />
+        <Inbox messages={messages} limit={5} />
       </section>
       <p className="owner-promise muted small">
         <ShieldCheck size={14} /> Nothing is bought or booked without your yes, from your own number. No reply in 48 hours and the plan simply expires.
