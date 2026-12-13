@@ -7,6 +7,7 @@ import { BellOff, Bot, CalendarCheck, CircleAlert, Hourglass, PhoneCall, ShieldC
 import { useState } from "react";
 import { HealthRing } from "./Charts";
 import { FixForm } from "./MaintenanceCard";
+import NextSteps from "./NextSteps";
 import { FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
 import { api, type EventDetail, type Machine, type Owner, type Plan, type PlanAction } from "../lib/api";
 import { BASELINE_WINDOWS, type GatewayState } from "../lib/gateway";
@@ -69,6 +70,8 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
   const Icon = ICON[status.tone];
   const plan = event && OPEN.includes(event.status) ? event.plans[0] : undefined;
   const couldNotPlan = messages.find((m) => m.event_id === event?.id && (m.kind === "could_not_plan" || m.kind === "inspection"));
+  // The newest plan was rejected, expired or cancelled while the alert is still open: the owner can ask again.
+  const ended = plan != null && ["rejected", "expired", "cancelled"].includes(plan.state);
   const learning = state.phase === "baseline";
 
   async function decide(decision: "approve" | "reject") {
@@ -115,9 +118,18 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
         <PlanCard plan={plan} owner={owner} busy={busy} onDecide={decide} onVoice={() => void refresh()} failBy={null} />
       </>
     );
-  } else if (event && OPEN.includes(event.status) && couldNotPlan) {
+  } else if (event && OPEN.includes(event.status) && (couldNotPlan || ended)) {
+    // No plan to say yes to: ask the agent again (not for an unclear cause: it plans only known faults),
+    // or call a nearby mechanic directly.
+    const unclear = couldNotPlan?.kind === "inspection";
     step = (
-      <div className="owner-note"><PhoneCall size={20} /><p lang={couldNotPlan.lang}>{couldNotPlan.text}</p></div>
+      <>
+        <div className="owner-note"><PhoneCall size={20} />
+          <p lang={couldNotPlan?.lang}>{ended && !couldNotPlan ? "The last plan was not used. You can ask for a new one." : couldNotPlan!.text}</p>
+        </div>
+        <NextSteps eventId={event.id} canRetry={!unclear && event.status === "diagnosed"}
+          retryLabel={ended ? "Ask for a new plan" : "Find a mechanic again"} onPlanned={() => void refresh()} />
+      </>
     );
   } else if (event && OPEN.includes(event.status) && event.diagnosis && !plan) {
     step = (

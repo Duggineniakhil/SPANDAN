@@ -358,6 +358,15 @@ class OwnerFixedOut(BaseModel):
     cancelled_plan_id: uuid.UUID | None = None
 
 
+class MechanicContactOut(BaseModel):
+    """A mechanic the owner can call themselves when no plan could be made (sandbox mechanics are fictional)."""
+    name: str
+    phone: str
+    skills: list[str]
+    rate_inr: int
+    distance_km: float | None
+
+
 class PlannerResultOut(BaseModel):
     status: Literal["planned", "failed", "skipped"]
     plan_id: uuid.UUID | None = None

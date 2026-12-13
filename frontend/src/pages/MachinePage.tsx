@@ -85,9 +85,7 @@ export default function MachinePage() {
             )}
 
             {owner && (
-              <RepairPanel machineId={machine.id} owner={owner}
-                onRepaired={() => void gw.afterRepair()}
-                onFalseAlarm={(t, pct) => gw.applyThreshold(t, pct)} />
+              <RepairPanel machineId={machine.id} owner={owner} />
             )}
 
           </div>

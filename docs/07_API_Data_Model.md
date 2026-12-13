@@ -53,7 +53,8 @@ Response: `{"accepted": 58, "duplicates": 2, "rejected": []}`. Rows with an exis
 | POST | `/events/anomaly` | Phone reports a confirmed anomaly → 201 new (diagnosed, auto-planned) or 200 existing open event. The server also opens one after 3 readings over the threshold |
 | GET | `/events?machine_id=&open_only=` | Events for a machine |
 | GET | `/events/{id}` | Event with its diagnosis and plans |
-| POST | `/events/{id}/plan` | Run the coordinator agent now (synchronous) |
+| POST | `/events/{id}/plan` | Run the coordinator agent now (synchronous). The owner's app may call it too ("Find a mechanic again"); 429 after 5 agent runs on one alert in an hour |
+| GET | `/events/{id}/mechanics?limit=3` | Mechanics with the skill this fault needs (any, if the cause is unclear), nearest then cheapest, for the owner to call when there is no plan. Books nothing |
 | POST | `/sim/reset` | Recreate sandbox dealers, parts, mechanics and calendars |
 | GET | `/machines/{id}/diagnosis/latest` | Top-3 faults + RUL of the latest diagnosis (404 if none) |
 | GET | `/plans/{id}` | Plan detail |

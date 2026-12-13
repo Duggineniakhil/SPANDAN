@@ -4,10 +4,9 @@
  * Polls the backend; decisions are sent with the owner's registered number (the server checks it).
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { BellOff, Bot, CalendarClock, Check, ClipboardCheck, MessageSquare, Package, RefreshCw, ShieldCheck, Stethoscope, Wrench, X } from "lucide-react";
+import { BellOff, Bot, CalendarClock, Check, ClipboardCheck, MessageSquare, Package, ShieldCheck, Stethoscope, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import JobCardForm, { ACTUAL_FAULTS } from "./JobCardForm";
-import { FixForm } from "./MaintenanceCard";
+import { ACTUAL_FAULTS } from "./JobCardForm";
 import { Tilt } from "./Tilt";
 import VoicePanel from "./VoicePanel";
 import { api, type EventDetail, type Health, type Job, type Message, type Owner, type Plan, type PlanAction } from "../lib/api";
@@ -79,81 +78,30 @@ export function useCloud(machineId: string, ownerId: string) {
 
 export const OPEN = ["open", "diagnosed", "planned"];
 
-export default function RepairPanel({ machineId, owner, onRepaired, onFalseAlarm }: {
-  machineId: string; owner: Owner; onRepaired: () => void; onFalseAlarm: (threshold: number, raisePct: number) => void;
-}) {
-  const { event, messages, error, refresh } = useCloud(machineId, owner.id);
-  const [busy, setBusy] = useState<"approve" | "reject" | "plan" | "false_alarm" | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [fixing, setFixing] = useState(false);
+/** Technical view of the open alert: diagnosis, days left, the agent's plan and the job, as data. Read-only:
+ *  every owner action (approve, reject, false alarm, I fixed it, ask again, call a mechanic) is on the Owner tab,
+ *  and the mechanic files the job card on the Mechanic page. */
+export default function RepairPanel({ machineId, owner }: { machineId: string; owner: Owner }) {
+  const { event, messages, error } = useCloud(machineId, owner.id);
 
   const plan: Plan | undefined = event?.plans[0];
   const eventMessages = messages.filter((m) => m.event_id === event?.id);
   const couldNotPlan = eventMessages.find((m) => m.kind === "could_not_plan" || m.kind === "inspection");
-
-  async function decide(decision: "approve" | "reject") {
-    if (!plan) return;
-    setBusy(decision);
-    setNotice(null);
-    try {
-      const r = await api.decide(plan.id, decision, owner.phone);
-      setNotice(r.executed === false ? `Not booked: ${r.reason}.${r.replanning ? " A new plan is being prepared." : ""}` : null);
-    } catch (e) {
-      setNotice((e as Error).message);
-    } finally {
-      setBusy(null);
-      void refresh();
-    }
-  }
-
   const job = event?.jobs[0];
   const isOpen = event != null && OPEN.includes(event.status);
-  // Nobody booked yet: the owner can still say the alert was wrong (M1-26).
-  const canFalseAlarm = isOpen && !event?.plans.some((p) => p.state === "approved" || p.state === "executed");
-
-  async function falseAlarm() {
-    if (!event) return;
-    setBusy("false_alarm");
-    setNotice(null);
-    try {
-      const r = await api.falseAlarm(event.id, owner.phone);
-      if (r.anomaly_threshold != null) onFalseAlarm(r.anomaly_threshold, r.threshold_raise_pct);
-      setNotice(`Marked as a false alarm. This machine's alert threshold is now ${r.threshold_raise_pct}% higher.`);
-    } catch (e) {
-      setNotice((e as Error).message);
-    } finally {
-      setBusy(null);
-      void refresh();
-    }
-  }
-
-  async function replan() {
-    if (!event) return;
-    setBusy("plan");
-    setNotice("The coordinator agent is planning (can take up to a minute)…");
-    try {
-      const r = await api.planEvent(event.id);
-      setNotice(r.status === "planned" ? null : `No plan: ${r.reason}`);
-    } catch (e) {
-      setNotice((e as Error).message);
-    } finally {
-      setBusy(null);
-      void refresh();
-    }
-  }
 
   return (
     <section className="card repair-card wide">
       <div className="card-head">
         <h2><Stethoscope size={18} /> Cloud diagnosis &amp; repair plan</h2>
-        <span className="muted small">owner's app view · {owner.language.toUpperCase()}</span>
+        <span className="muted small">read-only · owner decides on the Owner tab</span>
       </div>
       <ServerNote error={error} />
 
       {!event ? (
         <div className="repair-empty">
           <ShieldCheck size={22} />
-          <p>No open alerts. Inject a fault: when the alert fires, the cloud diagnoses it, the agent plans the repair, and the plan appears here for the owner to approve.</p>
+          <p>No open alerts. Inject a fault from Demo controls: when the alert fires, the cloud diagnoses it, the agent plans the repair, and the owner decides on the Owner tab.</p>
         </div>
       ) : (
         <div className="repair-grid">
@@ -161,59 +109,32 @@ export default function RepairPanel({ machineId, owner, onRepaired, onFalseAlarm
           <div className="plan-col">
             <AnimatePresence mode="wait">
               {plan ? (
-                <PlanCard key={plan.id + plan.state} plan={plan} owner={owner} busy={busy} onDecide={decide} onVoice={() => void refresh()}
+                <PlanCard key={plan.id + plan.state} plan={plan} owner={owner}
                   failBy={event.diagnosis?.rul_status === "ok" && event.diagnosis.rul_days_low != null
                     ? Date.now() + event.diagnosis.rul_days_low * 86_400_000 : null} />
               ) : couldNotPlan ? (
                 <motion.div key="noplan" className="plan-waiting" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-                  <p>{couldNotPlan.text}</p>
+                  <p><b>No plan.</b> {couldNotPlan.text}</p>
+                  <p className="muted small">The owner can ask the agent again or call a nearby mechanic from the Owner tab.</p>
                 </motion.div>
-              ) : (
+              ) : isOpen ? (
                 <motion.div key="wait" className="plan-waiting" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
                   <Bot className="spin-slow" size={22} />
                   <p>The coordinator agent is asking dealers for quotes and finding a mechanic slot…</p>
                 </motion.div>
-              )}
+              ) : null}
             </AnimatePresence>
             {job?.status === "scheduled" && (
               <p className={`small ${job.accepted_at ? "ok-text" : "muted"}`}>
                 {job.accepted_at
-                  ? <><Check size={13} /> {job.mechanic} confirmed the job at {new Date(job.accepted_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}.</>
-                  : <>Waiting for {job.mechanic} to confirm on the mechanic screen.</>}
+                  ? <><Check size={13} /> {job.mechanic} confirmed the job at {new Date(job.accepted_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}. The job card is filed on the Mechanic page.</>
+                  : <>Waiting for {job.mechanic} to confirm on the Mechanic page.</>}
               </p>
-            )}
-            {job?.status === "scheduled" && (
-              <JobCardForm job={job} predicted={event.diagnosis?.faults[0]?.fault} phone={owner.phone}
-                defaultPart={plan?.plan.actions.find((a) => a.type === "buy_part")?.part_code}
-                onDone={() => { onRepaired(); void refresh(); }} />
             )}
             {job?.job_card && <JobDone job={job} />}
             {event.status === "false_alarm" && (
               <p className="small muted"><BellOff size={14} /> Marked as a false alarm by the owner. Nothing was booked.</p>
             )}
-            {canFalseAlarm && (
-              <button className="btn btn-ghost" disabled={busy !== null} onClick={falseAlarm}
-                title="The machine is fine: close this alert and make this machine's alerts a little less sensitive">
-                <BellOff size={15} /> False alarm
-              </button>
-            )}
-            {canFalseAlarm && !fixing && (
-              <button className="btn btn-ghost" disabled={busy !== null} onClick={() => setFixing(true)}
-                title="You repaired it yourself: close this alert and write down what was done">
-                <Wrench size={15} /> I fixed it myself
-              </button>
-            )}
-            {canFalseAlarm && fixing && event && (
-              <FixForm phone={owner.phone} label="Save: I fixed it" onCancel={() => setFixing(false)}
-                submit={(b) => api.ownerFixed(event.id, b)}
-                onDone={() => { setFixing(false); setNotice("Saved. The alert is closed and the sensor is learning the machine's normal vibration again."); onRepaired(); void refresh(); }} />
-            )}
-            {event.status === "diagnosed" && (!plan || ["rejected", "expired", "cancelled"].includes(plan.state)) && (
-              <button className="btn btn-ghost" disabled={busy !== null} onClick={replan}>
-                <RefreshCw size={15} className={busy === "plan" ? "spin" : ""} /> {plan ? "Ask for a new plan" : "Plan now"}
-              </button>
-            )}
-            {notice && <p className="small notice">{notice}</p>}
           </div>
           <Inbox messages={messages} limit={6} />
         </div>
@@ -262,8 +183,9 @@ function Diagnosis({ event }: { event: EventDetail }) {
   );
 }
 
-export function PlanCard({ plan, owner, busy, onDecide, onVoice, failBy }: {
-  plan: Plan; owner: Owner; busy: string | null; onDecide: (d: "approve" | "reject") => void; onVoice: () => void;
+/** The agent's plan. With onDecide/onVoice (Owner tab) it has the owner's buttons; without them it is read-only. */
+export function PlanCard({ plan, owner, busy = null, onDecide, onVoice, failBy }: {
+  plan: Plan; owner: Owner; busy?: string | null; onDecide?: (d: "approve" | "reject") => void; onVoice?: () => void;
   failBy: number | null;
 }) {
   const p = plan.plan;
@@ -300,7 +222,9 @@ export function PlanCard({ plan, owner, busy, onDecide, onVoice, failBy }: {
       {tooLate && (
         <p className="late-warn small">The latest wear trend says it may fail before this slot. Ask for a new plan or call a mechanic sooner.</p>
       )}
-      {pending ? (
+      {pending && !onDecide ? (
+        <p className="muted small">Waiting for the owner's yes or no (Owner tab, voice, SMS or Telegram). No reply in 48 h → the plan expires.</p>
+      ) : pending && onDecide && onVoice ? (
         <>
           <VoicePanel planId={plan.id} phone={owner.phone} lang={plan.voice_script?.lang ?? owner.language} onDone={onVoice} />
           <div className="plan-buttons">

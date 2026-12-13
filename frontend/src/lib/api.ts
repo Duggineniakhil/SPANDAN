@@ -296,6 +296,9 @@ export interface PowerCut { from: string | null; to: string | null; minutes: num
 export interface RunDay { date: string; run_minutes: number; logged_minutes: number; power_cuts: PowerCut[] }
 export interface RunHours { days: RunDay[]; undated_power_cuts: number; last_record_at: string | null }
 
+/** A mechanic the owner can call when no plan could be made (server: GET /events/{id}/mechanics). */
+export interface MechanicContact { name: string; phone: string; skills: string[]; rate_inr: number; distance_km: number | null }
+
 /** Owner report (server: /owners/{id}/report…). The text is already in the owner's language. */
 export type ReportPeriod = "daily" | "weekly" | "monthly";
 export interface OwnerReport { text: string; period: ReportPeriod; start_date: string; end_date: string; [k: string]: unknown }
@@ -354,6 +357,7 @@ export const api = {
   uploadRunLog: (machineId: string, sensor_id: string, records: RunLogRow[]) =>
     post<{ accepted: number; duplicates: number }>(`/api/v1/machines/${machineId}/run-log`, { sensor_id, records }),
   runHours: (machineId: string, days = 7) => request<RunHours>(`/api/v1/machines/${machineId}/run-hours?days=${days}`),
+  mechanicsToCall: (eventId: string) => request<MechanicContact[]>(`/api/v1/events/${eventId}/mechanics`),
   ownerReport: (ownerId: string, period: ReportPeriod, current = false) =>
     request<OwnerReport>(`/api/v1/owners/${ownerId}/report?period=${period}&current=${current}`),
   sendReport: (ownerId: string, period: ReportPeriod) =>

@@ -22,11 +22,29 @@ The dev server proxies `/api` to the backend and adds the bearer token, so the t
 |------|-------------|
 | `/` | Landing page: background video, animated headline, illustrated how-it-works, example story, safety rules |
 | `/setup` | Registers owner + machine in the backend, then starts baseline learning |
-| `/machine` | The machine. **Owner** view (`?view=owner`): one plain answer (running normally / learning / repair needed / booked), the plan to approve or reject, false alarm, messages. **Technical** view: health ring, digital twin, and the cloud panel (diagnosis + days left, the agent's plan with Approve/Reject, job card) |
+| `/machine` | The machine, in two tabs. **All actions are on the Owner tab only**; the Technical tab is read-only (see below) |
 | `/signals` | What the sensor measures: anomaly score vs threshold, waveform, spectrum, envelope spectrum (BPFO), 3D waterfall, the phone's event log |
 | `/messages` | Everything the owner was sent, in their language, grouped by day; plan messages link to the plan |
 | `/mechanic` | Mechanic screen (sandbox mechanics, no sign-up yet): pick a mechanic, see the jobs booked after the owner's yes (machine, fault, time, part to collect, pay), **Accept**, then file the job card. The owner sees the confirmation |
 | `/fleet` | Judge dashboard: every machine, headline numbers, health chart, diagnosis, alert timeline, audit log |
+
+### Machine page: what goes on which tab
+
+**Owner tab** = the owner's phone. Every action lives here, top to bottom:
+1. Status: health ring + one plain answer (running normally / learning / repair needed / booked) and sensor or internet warnings.
+2. What to do now (only when there is something):
+   - a plan → say yes or no (voice or buttons);
+   - no plan (the agent couldn't make one, or the last plan was rejected/expired) → "Find a mechanic again"
+     (re-runs the agent, max 5 runs per alert per hour) and up to 3 nearby mechanics with the right skill,
+     each with a Call button (nothing is booked from here; unclear cause → only the mechanics, no retry);
+   - always while nothing is booked: "My machine is fine (false alarm)" and "I fixed it myself".
+3. Owner's messages (last 5; reports are not listed here).
+4. Run hours, repairs & maintenance, report.
+
+**Technical tab** = how it works, for us and the judges. No buttons:
+health ring, numbers (anomaly score, threshold, speed, readings), digital twin, and the cloud panel
+(fault probabilities, evidence, days left, model versions, the agent's plan as data, job status, messages).
+The mechanic's job card is filed on the Mechanic page; demo actions (inject a fault, re-learn) are in Demo controls.
 
 The simulated sensor runs in `MachineProvider` (`src/lib/machine.tsx`), above the routes, so it keeps reading and
 uploading while you move between pages. **Demo controls** (on Machine, Signals and Messages) open a side drawer:

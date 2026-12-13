@@ -223,7 +223,7 @@ accepted_at) · `feedback_labels` (job cards, false alarms) · `messages` (owner
 | Owners | `POST /owners`, `GET /owners/{id}`, `POST/GET /owners/{id}/devices`, `DELETE /owners/{id}/devices/{device_id}` |
 | Machines | `POST/GET /machines`, `GET /machines/{id}`, `POST /machines/{id}/baseline/start|complete`, `POST /machines/{id}/windows` |
 | Telemetry | `POST /telemetry/batch` (idempotent; future skew ≤10 min, age ≤60 days, ≤1000 rows) |
-| Events | `POST /events/anomaly`, `GET /events`, `GET /events/{id}`, `POST /events/{id}/plan` |
+| Events | `POST /events/anomaly`, `GET /events`, `GET /events/{id}`, `POST /events/{id}/plan`, `GET /events/{id}/mechanics` |
 | Plans | `GET /plans/{id}`, `POST /plans/{id}/decision`, `GET /owners/{id}/plans`, `GET /owners/{id}/messages`, `POST /approval/sweep` |
 | Voice | `GET /plans/{id}/voice-note`, `POST /plans/{id}/voice-reply`, `GET /voice/phrases/{lang}/{name}` |
 | Feedback | `POST /jobs/{id}/job-card`, `POST /alerts/{event_id}/false-alarm` |
