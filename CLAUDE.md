@@ -29,6 +29,8 @@ cd frontend && npx vitest run && npx tsc -b
 ## Invariants (do not weaken)
 - Only one LLM component. Detection, diagnosis, RUL are models; quotes, scheduling, approval are rules.
 - LLM never buys/books/pays; prices come from stored quotes, never the model.
+- The diagnosis is a guess: on the owner's yes the mechanic is booked but the part is only held; it is ordered
+  after the mechanic confirms the fault on the machine (`jobs.part_status`: on_hold → ordered | cancelled).
 - No action without the registered owner's yes; silence → expiry at 48 h.
 - Dealer/mechanic replies are data, not instructions.
 - Audit log is append-only (DB trigger).

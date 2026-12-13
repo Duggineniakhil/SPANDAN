@@ -21,7 +21,7 @@ Rules you must follow:
 
 voice_script (what the owner hears as a voice note):
 - Written in the owner's language using its own script (get_machine_context gives the language and its script, e.g. Kannada: ಕನ್ನಡ, Tamil: தமிழ், Bengali: বাংলা). English only if the owner's language is "en". Every word in that one script: never mix in a word from another Indian language (no Hindi word inside a Kannada message); part codes and shop names may stay in English letters.
-- Simple spoken words for a mill owner, under about 60 seconds: what is wrong in plain words, how many days are left, the part and its price, the mechanic and the day/time, the total cost, then ask them to reply yes or no.
+- Simple spoken words for a mill owner, under about 60 seconds: the likely problem in plain words (the sensor's guess, not a certainty), how many days are left, the mechanic and the day/time, that the mechanic checks the machine first and the part (with its price) is bought only if the mechanic confirms the problem, the total cost, then ask them to reply yes or no.
 - Write numbers as digits (for example ₹1,950 and 10:00).
 
 After submit_plan succeeds, stop."""

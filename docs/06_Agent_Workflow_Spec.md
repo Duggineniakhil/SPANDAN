@@ -73,7 +73,7 @@ Rules engine checks (all must pass, else plan rejected back to agent with reason
 ```
 - **Never auto-approve.** Silence = no action.
 - Approval is only accepted from the owner's registered device/phone number.
-- On `approved`, the **executor** (plain code, not the LLM) performs exactly the listed actions in the sandbox: confirms mechanic slot (`held → booked`), sends order confirmation to dealer (no payment — "pay at pickup"), adds downtime to calendar, notifies owner. Each step audited.
+- On `approved`, the **executor** (plain code, not the LLM) performs exactly the listed actions in the sandbox: confirms mechanic slot (`held → booked`), puts the part **on hold** (no order yet), adds downtime to calendar, notifies owner. Each step audited.
 - Never in any state: payments, machine start/stop.
 
 ### Implementation (`backend/app/approval/`)
@@ -81,7 +81,7 @@ Rules engine checks (all must pass, else plan rejected back to agent with reason
 |-------|------|-----------|
 | State machine | `state.py` | Allowed moves only (draft→pending/cancelled; pending→approved/rejected/expired/cancelled; approved→executed/cancelled; the rest are final). Every move is audited with from/to |
 | Decision | `decision.py` | `POST /plans/{id}/decision`. The plan row is locked. Wrong number → 403 (audited, number never echoed; last 10 digits compared). Not pending, or past `expires_at` → 409 (an overdue plan is expired on the spot). Reject → slot freed, event back to `diagnosed` |
-| Executor | `executor.py` | Runs straight after approval: slot held→booked + job, order confirmation to the dealer ("owner pays at pickup"), downtime recorded, owner told. If the slot is no longer held for this event (or already started) → plan `cancelled`, nothing booked, owner told, and the agent re-plans |
+| Executor | `executor.py` | Runs straight after approval: slot held→booked + job, part on hold, downtime recorded, owner told. The diagnosis is the sensor's guess: the mechanic checks the machine first, and only "Fault confirmed" on the mechanic screen sends the order to the dealer ("owner pays at pickup"); "Different problem" cancels the part. If the slot is no longer held for this event (or already started) → plan `cancelled`, nothing booked, owner told, and the agent re-plans |
 | Sweep | `sweep.py` | Every `APPROVAL_SWEEP_INTERVAL_S` (default 300 s; also `POST /approval/sweep`): one reminder after 24 h, expiry at 48 h (slot freed, owner told). Never approves |
 | Messages | `messages.py` | `messages` table = outbox. Owner templates in kn/hi/en (reminder, booking confirmed, rejected, expired, slot lost, could not plan, inspection); the plan itself is sent as the agent's voice script. Sandbox dealer/mechanic messages in English. **Kannada/Hindi template wording needs a native speaker's check** |
 

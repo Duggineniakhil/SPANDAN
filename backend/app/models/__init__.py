@@ -31,6 +31,7 @@ EVENT_STATUSES = ("open", "diagnosed", "planned", "resolved", "false_alarm")
 PLAN_STATES = ("draft", "pending", "approved", "rejected", "expired", "executed", "cancelled")
 SLOT_STATUSES = ("free", "held", "booked")
 JOB_STATUSES = ("scheduled", "done", "no_show")
+PART_STATUSES = ("on_hold", "ordered", "cancelled")  # the plan's part: held until the mechanic confirms the fault
 AUDIT_ACTORS = ("system", "agent", "owner", "mechanic", "operator", "device")
 MESSAGE_RECIPIENTS = ("owner", "dealer", "mechanic")
 RAW_WINDOW_KINDS = ("baseline", "alert")
@@ -271,7 +272,8 @@ class Plan(Base):
 
 class Job(Base):
     __tablename__ = "jobs"
-    __table_args__ = (CheckConstraint(_in("status", JOB_STATUSES), name="status_valid"),)
+    __table_args__ = (CheckConstraint(_in("status", JOB_STATUSES), name="status_valid"),
+                      CheckConstraint(_in("part_status", PART_STATUSES), name="part_status_valid"))
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id"), index=True)
@@ -280,6 +282,9 @@ class Job(Base):
     status: Mapped[str] = mapped_column(String(10), default="scheduled")
     job_card: Mapped[dict | None] = mapped_column(JSONB)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the mechanic confirmed the job
+    # None: the plan has no part. on_hold until the mechanic checks the machine; then ordered or cancelled.
+    part_status: Mapped[str | None] = mapped_column(String(10))
+    checked_fault: Mapped[str | None] = mapped_column(String(40))  # what the mechanic found on inspection
 
 
 class FeedbackLabel(Base):

@@ -30,6 +30,17 @@ describe("owner status (plain words for the owner screen)", () => {
     expect(s.detail).toContain("Repair within 3 days");
   });
 
+  it("calls the fault the sensor's guess, for a mechanic to check, not a verdict", () => {
+    const s = ownerStatus(phone({ alertActive: true }), event());
+    expect(s.title).toBe("Likely problem: bearing outer-race wear");
+    expect(s.detail).toContain("Get a mechanic to check it");
+    const booked = ownerStatus(phone(), event({
+      status: "planned",
+      jobs: [{ id: "j", plan_id: "p", status: "scheduled", mechanic: "Suresh", start: "2026-12-05T08:30:00Z", end: "2026-12-05T10:30:00Z", job_card: null }],
+    }));
+    expect(booked.detail).toContain("A part is bought only if they confirm the problem");
+  });
+
   it("asks for an inspection when the cause is unclear, never guesses", () => {
     const s = ownerStatus(phone(), event({ diagnosis: { ...event().diagnosis!, faults: [{ fault: "unknown", confidence: 0, evidence: "" }] } }));
     expect(s.tone).toBe("warn");

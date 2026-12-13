@@ -1,17 +1,19 @@
 """Anomaly events: opened by the phone or by the server rule, then diagnosed and handed to the agent."""
 import logging
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.analytics.worker import diagnose_event
 from app.audit import audit
 from app.config import get_settings
-from app.models import AnomalyEvent, Diagnosis, Machine, Plan, Telemetry
+from app.models import AnomalyEvent, AuditLog, Diagnosis, Machine, Plan, Telemetry
 
 log = logging.getLogger(__name__)
+PLAN_RUNS_MAX = 5  # agent runs per alert per hour (automatic, "find a plan again", "ask for a different plan")
+PLAN_RUNS_WINDOW = timedelta(hours=1)
 
 OPEN_STATUSES = ("open", "diagnosed", "planned")
 
@@ -97,3 +99,12 @@ def plan_in_background(event_id: uuid.UUID, owner_request: str | None = None) ->
         from app.voice.notes import prepare_note_in_background
 
         prepare_note_in_background(result.plan_id)
+
+
+def too_many_agent_runs(db: Session, event_id: uuid.UUID) -> bool:
+    """The owner can ask again from the app: cap the agent's runs so taps can't burn LLM credits."""
+    since = datetime.now(timezone.utc) - PLAN_RUNS_WINDOW
+    runs = db.scalar(select(func.count()).select_from(AuditLog).where(
+        AuditLog.entity_id == event_id, AuditLog.action.in_(("agent_started", "agent_unavailable", "agent_skipped")),
+        AuditLog.ts >= since)) or 0
+    return runs >= PLAN_RUNS_MAX

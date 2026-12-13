@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.db import get_db
 from app.feedback import FeedbackError
-from app.mechanics import accept_job, mechanic_jobs, mechanic_list
-from app.schemas import MechanicJobOut, MechanicOut
+from app.mechanics import accept_job, inspect_job, mechanic_jobs, mechanic_list
+from app.schemas import InspectionIn, MechanicJobOut, MechanicOut
 from app.security import Principal, authorize
 
 router = APIRouter(tags=["mechanics"])
@@ -40,5 +40,15 @@ def accept(mechanic_id: uuid.UUID, job_id: uuid.UUID, db: Session = Depends(get_
     approved; accepting again keeps the first time."""
     try:
         return accept_job(db, mechanic_id, job_id)
+    except FeedbackError as e:
+        raise HTTPException(e.status, e.message)
+
+
+@router.post("/mechanics/{mechanic_id}/jobs/{job_id}/inspection", response_model=MechanicJobOut,
+             dependencies=[Depends(_admin)])
+def inspection(mechanic_id: uuid.UUID, job_id: uuid.UUID, body: InspectionIn, db: Session = Depends(get_db)) -> dict:
+    """After checking the machine: 'Fault confirmed' orders the held part; 'Different problem' cancels it."""
+    try:
+        return inspect_job(db, mechanic_id, job_id, confirmed=body.confirmed, actual_fault=body.actual_fault)
     except FeedbackError as e:
         raise HTTPException(e.status, e.message)

@@ -1,22 +1,20 @@
 import uuid
-from datetime import UTC, datetime, timedelta
-
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agent.tools import FAULT_SKILL, _km
 from app.config import get_settings
 from app.db import get_db
-from app.events import OPEN_STATUSES, open_event, plan_in_background
+from app.approval.decision import DecisionError
+from app.approval.visit import book_visit
+from app.events import OPEN_STATUSES, open_event, plan_in_background, too_many_agent_runs
 from app.feedback import event_jobs
-from app.models import AnomalyEvent, AuditLog, Diagnosis, Machine, Mechanic, Owner, Plan
-from app.schemas import (AnomalyEventDetail, AnomalyEventIn, AnomalyEventOut, DiagnosisOut, JobOut,
-                         MechanicContactOut, PlannerResultOut, PlanOut)
+from app.models import AnomalyEvent, Diagnosis, Machine, Mechanic, Owner, Plan
+from app.schemas import (AnomalyEventDetail, AnomalyEventIn, AnomalyEventOut, BookVisitIn, DecisionOut,
+                         DiagnosisOut, JobOut, MechanicContactOut, PlannerResultOut, PlanOut)
 
 router = APIRouter(prefix="/events", tags=["events"])
-PLAN_RUNS_MAX = 5            # agent runs per alert per hour (automatic + owner's "find a mechanic again")
-PLAN_RUNS_WINDOW = timedelta(hours=1)
 
 
 @router.post("/anomaly", response_model=AnomalyEventOut)
@@ -66,14 +64,10 @@ def plan_event(event_id: uuid.UUID, db: Session = Depends(get_db)) -> PlannerRes
 
     if db.get(AnomalyEvent, event_id) is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
-    # The owner can ask again from the app: cap the agent's runs so taps can't burn LLM credits.
-    since = datetime.now(UTC) - PLAN_RUNS_WINDOW
-    runs = db.scalar(select(func.count()).select_from(AuditLog).where(
-        AuditLog.entity_id == event_id, AuditLog.action.in_(("agent_started", "agent_unavailable", "agent_skipped")),
-        AuditLog.ts >= since)) or 0
-    if runs >= PLAN_RUNS_MAX:
+    if too_many_agent_runs(db, event_id):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
-                            "Already tried several times in the last hour. Call a mechanic from the list, or try later.")
+                            "Already tried several times in the last hour. Choose a mechanic from the list, "
+                            "or try later.")
     return PlannerResultOut(**run_planner(db, event_id).__dict__)
 
 
@@ -95,7 +89,18 @@ def mechanics_to_call(event_id: uuid.UUID, limit: int = Query(3, ge=1, le=10),
     for m in db.scalars(select(Mechanic)):
         if skill and skill not in m.skills:
             continue
-        rows.append(MechanicContactOut(name=m.name, phone=m.phone, skills=m.skills, rate_inr=m.rate_inr,
+        rows.append(MechanicContactOut(id=m.id, name=m.name, phone=m.phone, skills=m.skills, rate_inr=m.rate_inr,
                                        distance_km=_km(owner.lat, owner.lng, m.lat, m.lng)))
     rows.sort(key=lambda r: (r.distance_km is None, r.distance_km or 0, r.rate_inr))
     return rows[:limit]
+
+
+@router.post("/{event_id}/book-mechanic", response_model=DecisionOut)
+def book_mechanic(event_id: uuid.UUID, body: BookVisitIn, db: Session = Depends(get_db)) -> DecisionOut:
+    """No plan from the agent: the owner picked a mechanic. Books their earliest free slot for an inspection
+    visit (no part). Only from the owner's registered number; 409 if the alert already has a plan."""
+    try:
+        plan, ex = book_visit(db, event_id, body.mechanic_id, from_phone=body.from_phone)
+    except DecisionError as e:
+        raise HTTPException(e.status, e.message)
+    return DecisionOut(plan=PlanOut.model_validate(plan), executed=ex.executed, reason=ex.reason, job_id=ex.job_id)

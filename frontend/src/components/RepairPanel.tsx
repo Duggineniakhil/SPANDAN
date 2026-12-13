@@ -4,12 +4,12 @@
  * Polls the backend; decisions are sent with the owner's registered number (the server checks it).
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { BellOff, Bot, CalendarClock, Check, ClipboardCheck, MessageSquare, Package, ShieldCheck, Stethoscope, Wrench, X } from "lucide-react";
+import { BellOff, Bot, CalendarClock, Check, ClipboardCheck, MessageSquare, Package, Phone, RefreshCw, ShieldCheck, Stethoscope, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ACTUAL_FAULTS } from "./JobCardForm";
 import { Tilt } from "./Tilt";
 import VoicePanel from "./VoicePanel";
-import { api, type EventDetail, type Health, type Job, type Message, type Owner, type Plan, type PlanAction } from "../lib/api";
+import { api, type EventDetail, type Health, type Job, type MechanicContact, type Message, type Owner, type Plan, type PlanAction } from "../lib/api";
 import ServerNote from "./ServerNote";
 
 const POLL_MS = 3000;
@@ -28,6 +28,7 @@ export const MESSAGE_LABEL: Record<string, string> = {
   plan_ready: "Repair plan", reminder: "Reminder", booking_confirmed: "Booked", rejected: "Plan cancelled",
   expired: "Plan expired", slot_lost: "Slot lost", could_not_plan: "Couldn't plan", inspection: "Inspection",
   job_done: "Repair done", false_alarm: "False alarm", owner_fixed: "Fixed by you",
+  part_ordered: "Part ordered", part_not_needed: "Part not needed",
 };
 
 export const when = (iso: string) =>
@@ -109,7 +110,7 @@ export default function RepairPanel({ machineId, owner }: { machineId: string; o
           <div className="plan-col">
             <AnimatePresence mode="wait">
               {plan ? (
-                <PlanCard key={plan.id + plan.state} plan={plan} owner={owner}
+                <PlanCard key={plan.id + plan.state} plan={plan} owner={owner} job={job}
                   failBy={event.diagnosis?.rul_status === "ok" && event.diagnosis.rul_days_low != null
                     ? Date.now() + event.diagnosis.rul_days_low * 86_400_000 : null} />
               ) : couldNotPlan ? (
@@ -183,10 +184,12 @@ function Diagnosis({ event }: { event: EventDetail }) {
   );
 }
 
-/** The agent's plan. With onDecide/onVoice (Owner tab) it has the owner's buttons; without them it is read-only. */
-export function PlanCard({ plan, owner, busy = null, onDecide, onVoice, failBy }: {
+/** The plan. With onDecide/onVoice (Owner tab) it has the owner's buttons; without them it is read-only.
+ *  The fault is the sensor's guess: the mechanic checks the machine first, and the part is ordered only if
+ *  they confirm it (job.part_status). `contact` adds the mechanic's phone, skills and distance. */
+export function PlanCard({ plan, owner, busy = null, onDecide, onVoice, onReplan, failBy, contact, job }: {
   plan: Plan; owner: Owner; busy?: string | null; onDecide?: (d: "approve" | "reject") => void; onVoice?: () => void;
-  failBy: number | null;
+  onReplan?: () => void; failBy: number | null; contact?: MechanicContact; job?: Job;
 }) {
   const p = plan.plan;
   const part = p.actions.find((a): a is Extract<PlanAction, { type: "buy_part" }> => a.type === "buy_part");
@@ -198,29 +201,58 @@ export function PlanCard({ plan, owner, busy = null, onDecide, onVoice, failBy }
     draft: "Draft", pending: "Waiting for the owner", approved: "Approved", executed: "Booked",
     rejected: "Rejected by the owner", expired: "Expired (no reply)", cancelled: "Cancelled",
   };
+  const guess = p.fault.code && p.fault.code !== "unknown" ? FAULT_NAMES[p.fault.code] ?? p.fault.code : null;
+  const partNote = !part ? null
+    : job?.part_status === "ordered" ? <span className="ok-text">ordered: the mechanic confirmed the fault · pay at pickup</span>
+    : job?.part_status === "cancelled" ? <span>not ordered{job.checked_fault ? `: the mechanic found ${(FAULT_NAMES[job.checked_fault] ?? job.checked_fault).toLowerCase()}` : ""} · nothing to pay for it</span>
+    : <span>bought only if the mechanic confirms the problem · pay at pickup</span>;
   return (
     <Tilt className="plan-tilt" max={4} lift={10}>
       <motion.div className={`plan-card state-${plan.state}`} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
       <div className="plan-head">
-        <span className="kicker">Repair plan</span>
+        <span className="kicker">{p.source === "owner_choice" ? "Mechanic visit you chose" : "Repair plan"}</span>
         <span className={`plan-state ${plan.state}`}>{plan.state === "executed" && <Check size={13} />} {stateLabel[plan.state]}</span>
       </div>
-      <ul className="plan-actions">
-        {part && (
-          <li><Package size={16} /><div><b>{part.description}</b><span className="muted small">{part.qty} × {part.part_code} from {part.dealer} · pay at pickup</span></div><em>{inr(part.price_inr)}</em></li>
-        )}
-        {mech && (
-          <li><Wrench size={16} /><div><b>{mech.mechanic}</b><span className="muted small">{when(mech.start)} – {new Date(mech.end).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })} · machine stopped{mech.outside_idle_hours && <b> · during working hours (no idle-time slot before the deadline)</b>}</span></div><em>{inr(mech.rate_inr)}</em></li>
-        )}
-      </ul>
-      <div className="plan-total"><span>Total</span><b>{inr(plan.total_cost_inr)}</b><span className="muted small">limit {inr(owner.spending_limit_inr)}</span></div>
+      <p className="plan-guess small">
+        <Stethoscope size={14} /> {guess ? <>Likely problem: <b>{guess.toLowerCase()}</b> (the sensor's guess).</> : <>Cause not clear yet.</>}
+        {" "}The mechanic checks the machine first.
+      </p>
       {plan.voice_script && (
         <blockquote className="voice" lang={plan.voice_script.lang}>
           <MessageSquare size={14} /> {plan.voice_script.text}
         </blockquote>
       )}
+      <ul className="plan-actions">
+        {mech && (
+          <li><Wrench size={16} /><div>
+            <b>{mech.mechanic}</b>
+            <span className="muted small">{when(mech.start)} – {new Date(mech.end).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })} · machine stopped{mech.outside_idle_hours && <b> · during working hours (no idle-time slot before the deadline)</b>}</span>
+            {contact && (
+              <span className="muted small mech-contact">
+                <a href={`tel:${contact.phone}`}><Phone size={12} /> {contact.phone}</a>
+                {" · "}{contact.skills.join(", ")}{contact.distance_km != null ? ` · ${contact.distance_km} km` : ""}
+              </span>
+            )}
+            {job?.status === "scheduled" && (
+              <span className={`small ${job.accepted_at ? "ok-text" : "muted"}`}>
+                {job.accepted_at ? <><Check size={12} /> Confirmed the visit</> : <>Waiting for the mechanic to confirm the visit</>}
+              </span>
+            )}
+          </div><em>{inr(mech.rate_inr)}</em></li>
+        )}
+        {part && (
+          <li className={job?.part_status === "cancelled" ? "struck" : ""}><Package size={16} /><div>
+            <b>{part.description}</b>
+            <span className="muted small">{part.qty} × {part.part_code} from {part.dealer}</span>
+            <span className="small">{partNote}</span>
+          </div><em>{inr(part.price_inr)}</em></li>
+        )}
+      </ul>
+      <div className="plan-total"><span>Total{part && job?.part_status !== "ordered" && job?.part_status !== "cancelled" ? " (with the part, if needed)" : ""}</span>
+        <b>{inr(job?.part_status === "cancelled" && part ? plan.total_cost_inr - part.price_inr : plan.total_cost_inr)}</b>
+        <span className="muted small">limit {inr(owner.spending_limit_inr)}</span></div>
       {tooLate && (
-        <p className="late-warn small">The latest wear trend says it may fail before this slot. Ask for a new plan or call a mechanic sooner.</p>
+        <p className="late-warn small">The latest wear trend says it may fail before this slot. Ask for a different plan or call a mechanic sooner.</p>
       )}
       {pending && !onDecide ? (
         <p className="muted small">Waiting for the owner's yes or no (Owner tab, voice, SMS or Telegram). No reply in 48 h → the plan expires.</p>
@@ -228,13 +260,17 @@ export function PlanCard({ plan, owner, busy = null, onDecide, onVoice, failBy }
         <>
           <VoicePanel planId={plan.id} phone={owner.phone} lang={plan.voice_script?.lang ?? owner.language} onDone={onVoice} />
           <div className="plan-buttons">
-            <button className="btn btn-primary" disabled={busy !== null} onClick={() => onDecide("approve")}><Check size={16} /> Approve</button>
-            <button className="btn btn-ghost" disabled={busy !== null} onClick={() => onDecide("reject")}><X size={16} /> Reject</button>
+            <button className="btn btn-primary" disabled={busy !== null} onClick={() => onDecide("approve")}><Check size={16} /> Yes, book the visit</button>
+            <button className="btn btn-ghost" disabled={busy !== null} onClick={() => onDecide("reject")}><X size={16} /> No</button>
+            {onReplan && (
+              <button className="btn btn-ghost" disabled={busy !== null} onClick={onReplan}
+                title="Another day, another mechanic or a cheaper part: this plan is withdrawn and a new one is made">
+                <RefreshCw size={15} className={busy === "replan" ? "spin" : ""} /> Ask for a different plan
+              </button>
+            )}
           </div>
-          <p className="muted small">Sent from the owner's number {maskPhone(owner.phone)}; any other number is refused. No reply in 48 h → the plan expires; nothing is ever approved automatically.</p>
+          <p className="muted small">Only your number {maskPhone(owner.phone)} can say yes. No reply in 48 h and the plan expires; nothing is booked on its own.</p>
         </>
-      ) : plan.state === "executed" ? (
-        <p className="small">Mechanic booked, dealer order confirmed, downtime scheduled. The system never pays: the owner pays at pickup.</p>
       ) : null}
       </motion.div>
     </Tilt>

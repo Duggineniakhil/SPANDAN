@@ -227,7 +227,7 @@ accepted_at) · `feedback_labels` (job cards, false alarms) · `messages` (owner
 | Plans | `GET /plans/{id}`, `POST /plans/{id}/decision`, `GET /owners/{id}/plans`, `GET /owners/{id}/messages`, `POST /approval/sweep` |
 | Voice | `GET /plans/{id}/voice-note`, `POST /plans/{id}/voice-reply`, `GET /voice/phrases/{lang}/{name}` |
 | Feedback | `POST /jobs/{id}/job-card`, `POST /alerts/{event_id}/false-alarm` |
-| Mechanics | `GET /mechanics`, `GET /mechanics/{id}/jobs`, `POST /mechanics/{id}/jobs/{job_id}/accept` |
+| Mechanics | `GET /mechanics`, `GET /mechanics/{id}/jobs`, `POST /mechanics/{id}/jobs/{job_id}/accept`, `POST /mechanics/{id}/jobs/{job_id}/inspection` |
 | Dashboard | `GET /machines/{id}/telemetry|health|diagnosis/latest`, `GET /audit`, `GET /fleet`, `GET /stats` |
 | Sandbox | `POST /sim/reset`, `GET /sim/messages` (only if `SANDBOX_ENABLED`) |
 

@@ -93,11 +93,12 @@ function SignalsBody({ state }: { state: GatewayState }) {
       <section className="card log-card">
         <h2>Events on the phone</h2>
         <ul className="log">
+          {/* Rows keep their height (flex-shrink: 0 in .log li); no height animation, which also left half-grown rows */}
           <AnimatePresence initial={false}>
             {state.log.map((e) => {
               const Icon = LOG_ICON[e.kind];
               return (
-                <motion.li key={e.id} className={`log-${e.kind}`} layout initial={{ opacity: 0, x: -20, height: 0 }} animate={{ opacity: 1, x: 0, height: "auto" }} exit={{ opacity: 0 }}>
+                <motion.li key={e.id} className={`log-${e.kind}`} initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}>
                   <Icon size={15} />
                   <span className="log-time">{e.at.toLocaleTimeString()}</span>
                   <span>{e.text}</span>

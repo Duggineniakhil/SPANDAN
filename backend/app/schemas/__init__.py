@@ -235,6 +235,8 @@ class JobOut(BaseModel):
     end: datetime
     job_card: dict | None = None
     accepted_at: datetime | None = None  # when the mechanic confirmed it (mechanic screen)
+    part_status: str | None = None  # on_hold until the mechanic confirms the fault; then ordered or cancelled
+    checked_fault: str | None = None  # what the mechanic found on inspection
 
 
 class MechanicOut(BaseModel):
@@ -288,6 +290,11 @@ class JobCardIn(StrictModel):
     notes: str = Field(default="", max_length=1000)
     from_phone: str = Field(min_length=10, max_length=20,
                             description="The booked mechanic's or the owner's number (the form runs on the owner's phone)")
+
+
+class InspectionIn(StrictModel):
+    confirmed: bool = Field(description="The mechanic checked the machine and the predicted fault is real")
+    actual_fault: ActualFault | None = Field(default=None, description="What it is instead, when not confirmed")
 
 
 class JobCardOut(BaseModel):
@@ -359,7 +366,8 @@ class OwnerFixedOut(BaseModel):
 
 
 class MechanicContactOut(BaseModel):
-    """A mechanic the owner can call themselves when no plan could be made (sandbox mechanics are fictional)."""
+    """A mechanic the owner can call or book when no plan could be made (sandbox mechanics are fictional)."""
+    id: uuid.UUID
     name: str
     phone: str
     skills: list[str]
@@ -382,6 +390,15 @@ class DecisionIn(StrictModel):
     channel: Literal["tap", "voice", "sms"]
     from_phone: str = Field(min_length=10, max_length=20, description="Number the reply came from")
     transcript: str | None = Field(default=None, max_length=2000, description="Voice reply transcript, if any")
+
+
+class BookVisitIn(StrictModel):
+    mechanic_id: uuid.UUID
+    from_phone: str = Field(min_length=10, max_length=20, description="The owner's registered number")
+
+
+class ReplanIn(StrictModel):
+    from_phone: str = Field(min_length=10, max_length=20, description="The owner's registered number")
 
 
 class DecisionOut(BaseModel):

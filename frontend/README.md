@@ -33,10 +33,13 @@ The dev server proxies `/api` to the backend and adds the bearer token, so the t
 **Owner tab** = the owner's phone. Every action lives here, top to bottom:
 1. Status: health ring + one plain answer (running normally / learning / repair needed / booked) and sensor or internet warnings.
 2. What to do now (only when there is something):
-   - a plan → say yes or no (voice or buttons);
-   - no plan (the agent couldn't make one, or the last plan was rejected/expired) → "Find a mechanic again"
-     (re-runs the agent, max 5 runs per alert per hour) and up to 3 nearby mechanics with the right skill,
-     each with a Call button (nothing is booked from here; unclear cause → only the mechanics, no retry);
+   - a plan → "Yes, book the visit", "No" or "Ask for a different plan" (voice or buttons). The fault is shown as
+     the *likely* problem; the mechanic (name, phone, skills, distance) checks first and the part is bought only
+     if they confirm it. After booking, the same card shows the visit and the part's status (waiting / ordered /
+     not needed);
+   - no plan (the agent couldn't make one, or the last plan was rejected/expired) → "Find a plan again"
+     (re-runs the agent, max 5 runs per alert per hour) and up to 3 nearby mechanics with the right skill:
+     Call, or Choose → "Book <name>'s earliest free visit" (unclear cause → no retry, mechanics only);
    - always while nothing is booked: "My machine is fine (false alarm)" and "I fixed it myself".
 3. Owner's messages (last 5; reports are not listed here).
 4. Run hours, repairs & maintenance, report.
@@ -44,7 +47,7 @@ The dev server proxies `/api` to the backend and adds the bearer token, so the t
 **Technical tab** = how it works, for us and the judges. No buttons:
 health ring, numbers (anomaly score, threshold, speed, readings), digital twin, and the cloud panel
 (fault probabilities, evidence, days left, model versions, the agent's plan as data, job status, messages).
-The mechanic's job card is filed on the Mechanic page; demo actions (inject a fault, re-learn) are in Demo controls.
+The mechanic confirms the fault ("Fault confirmed: order the part" / "Different problem") and files the job card on the Mechanic page; demo actions (inject a fault, re-learn) are in Demo controls.
 
 The simulated sensor runs in `MachineProvider` (`src/lib/machine.tsx`), above the routes, so it keeps reading and
 uploading while you move between pages. **Demo controls** (on Machine, Signals and Messages) open a side drawer:

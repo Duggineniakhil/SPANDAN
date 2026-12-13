@@ -72,16 +72,18 @@ def test_approval_executes_every_action_in_sandbox(client, owner, plan_id):
         job = db.get(Job, uuid.UUID(body["job_id"]))
         assert job.status == "scheduled" and job.slot_id == slot.id
         actions = db.scalars(select(AuditLog.action).order_by(AuditLog.id)).all()
-        steps = ["plan_approved", "mechanic_booked", "dealer_order_confirmed", "downtime_scheduled", "plan_executed"]
+        # the part waits for the mechanic to confirm the fault (test_part_check.py): nothing ordered yet
+        assert job.part_status == "on_hold"
+        steps = ["plan_approved", "mechanic_booked", "part_on_hold", "downtime_scheduled", "plan_executed"]
         assert [a for a in actions if a in steps] == steps
     kinds = {m["kind"]: m for m in owner_messages(client, owner)}
     confirmed = kinds["booking_confirmed"]
     assert confirmed["lang"] == "kn" and str(body["plan"]["total_cost_inr"]) in confirmed["text"]
-    assert "ಪಾವತಿಸಿ" in confirmed["text"]  # pay at pickup; the system never pays
+    assert "ಖಚಿತವಾದರೆ ಮಾತ್ರ" in confirmed["text"]  # the part is ordered only if the mechanic confirms
     dealer = client.get("/api/v1/sim/messages", params={"to_kind": "dealer"}).json()
     mech = client.get("/api/v1/sim/messages", params={"to_kind": "mechanic"}).json()
-    assert len(dealer) == 1 and "pays ₹1180 at pickup" in dealer[0]["text"]
-    assert len(mech) == 1 and mech[0]["kind"] == "booking"
+    assert dealer == []
+    assert len(mech) == 1 and mech[0]["kind"] == "booking" and "Fault confirmed" in mech[0]["text"]
 
 
 def test_cannot_decide_twice(client, plan_id):

@@ -29,6 +29,8 @@ DEALER_ORDER = ("Order confirmation (sandbox): {qty} x {part_code} for {owner}. 
                 "who pays ₹{price} at pickup. Ref {ref}.")
 MECHANIC_BOOKING = ("Booking confirmed (sandbox): {when} to {end} at {owner}'s mill ({machine}). "
                     "Rate ₹{rate}. Likely fault: {fault}. Ref {ref}.")
+MECHANIC_CHECK = (" Check the machine first, then tap 'Fault confirmed' or 'Different problem' on the mechanic "
+                  "screen: {part} is ordered from the dealer only after you confirm.")
 
 
 def fmt_when(iso: str | datetime, lang: str = "en") -> str:
