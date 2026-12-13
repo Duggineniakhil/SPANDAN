@@ -106,27 +106,26 @@ once there are longer recordings, e.g. from our own sensor. Files: `diagnosis-hg
 
 ### 1b. Live diagnosis thresholds on real faults (M2-23)
 
-*Measured with `diagnosis-hgb-v1`'s out-of-fold probabilities; the server now serves a newer classifier, so rerun `rules_check.py` with it before changing W.*
-
 The thresholds the server uses were first set on the simulator. `spandan_ml/rules_check.py` replays the live
-decision on the 595 CWRU windows: rule score per fault, combined with the classifier as
+decision on the 595 CWRU windows: rule score per fault, combined with the served classifier (`diagnosis-ens-v3`) as
 `1 − (1 − rule)(1 − W·p)`, then `unknown` below the cut-off. Classifier probabilities are out of fold (leave one
 motor load out), so no window is scored by a model that saw it. One 2 s window at a time; the server averages
 several alert windows, so live numbers should be a little better. Report: `rules_check_report.json`.
 
 | Setting | Fault named right | Wrong bearing fault named | `unknown` (inspection) | Healthy given a fault | Ball faults right |
 |---------|------------------|---------------------------|------------------------|-----------------------|-------------------|
-| Rules alone, STANDS_OUT 0.30 | 58.6 % | 3.3 % | 38.1 % | 0 % | 3.7 % |
-| **Live now: W 0.6, unknown < 0.5** | **65.4 %** | **4.8 %** | **29.8 %** | **0 %** | **9.3 %** |
-| W 0.8, unknown < 0.5 | 73.2 % | 8.5 % | 18.3 % | 0 % | 33.3 % |
-| W 1.0, unknown < 0.5 | 81.9 % | 11.1 % | 7.0 % | 0 % | 52.8 % |
+| Rules alone, STANDS_OUT 0.30 | 58.6 % | 3.3 % | 38.1 % | 0.0 % | 3.7 % |
+| Before: W 0.6, unknown < 0.5 | 73.9 % | 3.7 % | 22.4 % | 0.0 % | 31.5 % |
+| **Live now: W 0.8, unknown < 0.5** | **85.4 %** | **5.9 %** | **8.7 %** | **0.0 %** | **71.3 %** |
+| W 1.0, unknown < 0.5 | 90.2 % | 7.8 % | 2.0 % | 0.0 % | 79.6 % |
 
-**Findings.** The simulator claims hold for healthy data (no healthy CWRU window got a fault name at any of these
-settings) but not for mild faults: 0.007″ and 0.014″ faults are often `unknown`, and ball faults are almost never
-named by the current setting. Trusting the classifier more (higher W) names far more real faults; the price is
-more wrong bearing faults (inner vs outer vs ball). All three mean the same repair (replace the bearing), so a wrong
-bearing name costs less than `unknown`, which sends the owner to an inspection with no plan. The settings were
-not changed by this check: picking the trade-off is a product decision.
+**Decision (13 Dec 2026): W 0.6 → 0.8.** With the ensemble, W 0.8 names 85.4 % of real fault windows
+right (was 73.9 %), sends 8.7 % to `unknown` (was 22.4 %) and more than doubles
+ball faults named right, while no healthy window gets a fault name. The cost is a few more wrong bearing names
+(inner vs outer vs ball); all three mean the same repair (replace the bearing), so that costs the owner far less
+than `unknown`, which sends them to an inspection with no plan. W 1.0 adds little and leans fully on a model
+trained on lab data, so 0.8 keeps the physics rules in the decision. The first run (12 Dec, with `diagnosis-hgb-v1`)
+gave 65.4 % → 73.2 % for the same change; rerun this check whenever the served classifier changes.
 
 ## 2. Days left (RUL)
 

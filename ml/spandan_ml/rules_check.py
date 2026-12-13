@@ -25,18 +25,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 from app.analytics import worker  # noqa: E402
 from app.analytics.rules import STANDS_OUT  # noqa: E402
 from spandan_ml import cwru  # noqa: E402
-from spandan_ml.diagnosis import build_dataset, make_model  # noqa: E402
+from spandan_ml.diagnosis import SERVED, VERSIONS, build_dataset, make_model  # noqa: E402
 from spandan_ml.pipelines import _cwru_rows  # noqa: E402
 
 FAULTS = ("bearing_inner", "bearing_outer", "bearing_ball")
 
 
-def out_of_fold_proba(ds) -> tuple[np.ndarray, list[str]]:
-    """P(class) per window from models that never saw the window's motor load."""
+def out_of_fold_proba(ds, version: str = SERVED) -> tuple[np.ndarray, list[str]]:
+    """P(class) per window from models (the served kind) that never saw the window's motor load."""
     classes = sorted(set(ds.y))
     proba = np.zeros((len(ds.y), len(classes)))
+    cfg = VERSIONS[version]
     for tr, te in LeaveOneGroupOut().split(ds.X, ds.y, ds.load):
-        m = make_model(ds.recording[tr], ds.X[tr], ds.y[tr]).fit(ds.X[tr], ds.y[tr])
+        m = make_model(ds.recording[tr], ds.X[tr], ds.y[tr], balanced=cfg["balanced"],
+                       kind=cfg["model"]).fit(ds.X[tr], ds.y[tr])
         cols = [classes.index(c) for c in m.classes_]
         proba[np.ix_(te, cols)] = m.predict_proba(ds.X[te])
     return proba, classes
@@ -75,15 +77,15 @@ def live_pred(ds, proba, classes, weight: float, unknown_below: float) -> np.nda
     return np.where(comb.max(1) >= unknown_below, np.array(FAULTS)[best], "unknown")
 
 
-def run(root: str, out_dir: str, n_jobs: int = -1) -> dict:
+def run(root: str, out_dir: str, n_jobs: int = -1, version: str = SERVED) -> dict:
     t0 = time.time()
     recs = [r for r in cwru.discover(root) if r.fs == 12000 or r.label == "normal"]  # as the model was trained
     rows = [row for chunk in Parallel(n_jobs=n_jobs)(delayed(_cwru_rows)(r, 2.0, 1.0, 40) for r in recs)
             for row in chunk]
-    ds = build_dataset(rows)
+    ds = build_dataset(rows, version)
     sizes = np.array([r["fault_size"] or "-" for r in rows])
     y = np.array(ds.y)
-    proba, classes = out_of_fold_proba(ds)
+    proba, classes = out_of_fold_proba(ds, version)
 
     rules = {f"{t:.2f}": summarise(y, rules_pred(ds, t), sizes) for t in np.round(np.arange(0.05, 0.65, 0.05), 2)}
     live = {}
@@ -93,6 +95,7 @@ def run(root: str, out_dir: str, n_jobs: int = -1) -> dict:
     current = f"W={worker.CLASSIFIER_WEIGHT:.1f} unknown<{worker.UNKNOWN_BELOW:.1f}"
     report = {
         "dataset": f"CWRU drive end, {len(recs)} recordings, {len(rows)} windows of 2 s at 3.2 kHz",
+        "classifier": version,
         "classifier_probabilities": "out of fold: leave one motor load out",
         "current": {"STANDS_OUT": STANDS_OUT, "CLASSIFIER_WEIGHT": worker.CLASSIFIER_WEIGHT,
                     "UNKNOWN_BELOW": worker.UNKNOWN_BELOW},
@@ -113,5 +116,6 @@ if __name__ == "__main__":
     ap.add_argument("root")
     ap.add_argument("out")
     ap.add_argument("--jobs", type=int, default=-1)
+    ap.add_argument("--version", default=SERVED, choices=sorted(VERSIONS))
     a = ap.parse_args()
-    run(a.root, a.out, a.jobs)
+    run(a.root, a.out, a.jobs, a.version)
