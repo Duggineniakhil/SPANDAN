@@ -3,14 +3,23 @@ from app.evals.agent_eval import incidents, run
 from tests.test_agent import FakeProvider, good_script
 
 
+ENGLISH_SCRIPT = "Motor bearing is worn. 4 to 8 days left. Total Rs 1,950. Sunday 10:00. Yes or no?"
+
+
 def careful_script():
-    """good_script, but it stops (like a real model) when a tool says there is no part or slot."""
+    """good_script, but it stops (like a real model) when a tool says there is no part or slot, and, like a real
+    model, writes the voice script in the owner's language (good_script always writes Kannada)."""
     gen = good_script()
-    results = None
+    results, lang = None, None
     try:
         while True:
             turn = gen.send(results) if results is not None else next(gen)
+            for call in turn.tool_calls or []:
+                if call.name == "submit_plan" and lang == "en":
+                    call.args["voice_script"] = ENGLISH_SCRIPT
             results = yield turn
+            if lang is None and results and isinstance(results[0].content, dict):
+                lang = results[0].content.get("owner", {}).get("language")
             if any(r.is_error for r in results or []):
                 return
     except (KeyError, IndexError, StopIteration):
