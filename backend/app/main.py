@@ -8,7 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
 
-from app.api import dashboard, events, feedback, machines, mechanics, owners, plans, sim, sms, telemetry, voice
+from app.api import dashboard, events, feedback, machines, mechanics, owners, plans, runlog, sim, sms, telemetry, voice
 from app.approval.sweep import sweep_loop
 from app.config import get_settings
 from app.db import engine
@@ -46,6 +46,7 @@ api = APIRouter(prefix="/api/v1", dependencies=[Depends(authorize)])
 api.include_router(owners.router)
 api.include_router(machines.router)
 api.include_router(telemetry.router)
+api.include_router(runlog.router)
 api.include_router(events.router)
 api.include_router(plans.router)
 api.include_router(voice.router)

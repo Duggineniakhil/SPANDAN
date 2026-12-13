@@ -147,6 +147,29 @@ class TelemetryBatchResult(BaseModel):
     rejected: list[RejectedRow]
 
 
+# ---------- Run log (sensor's own minute log) ----------
+
+class RunLogRow(StrictModel):
+    seq: int = Field(ge=0, le=2**40)
+    boot: int = Field(ge=0, le=65535)
+    uptime_s: int = Field(ge=0, le=2**40)
+    ts: AwareDatetime | None = None
+    rms_mg: int = Field(ge=0, le=65535)
+    peak_mg: int = Field(ge=0, le=65535)
+    running: bool
+    boot_start: bool = False
+
+
+class RunLogBatch(StrictModel):
+    sensor_id: str = Field(min_length=1, max_length=64)
+    records: list[RunLogRow] = Field(min_length=1, max_length=5000)
+
+
+class RunLogResult(BaseModel):
+    accepted: int
+    duplicates: int
+
+
 # ---------- Anomaly events ----------
 
 class AnomalyEventIn(StrictModel):

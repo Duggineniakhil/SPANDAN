@@ -40,6 +40,8 @@ Tests use the `spandan_test` database and wipe it between tests.
 | POST | `/api/v1/machines/{id}/windows` | Up to 3 raw windows (`baseline` or `alert`) for diagnosis |
 | POST | `/api/v1/telemetry/batch` | Idempotent by `row_id`; returns `{accepted, duplicates, rejected}` |
 | GET | `/api/v1/machines/{id}/telemetry?from&to&features&max_points` | Chart series; long ranges bucketed (max score, min health) |
+| POST | `/api/v1/machines/{id}/run-log` | Sensor's minute log, idempotent by (sensor, seq); returns `{accepted, duplicates}` |
+| GET | `/api/v1/machines/{id}/run-hours?days=7` | Run minutes per IST day, power cuts, last record time |
 | GET | `/api/v1/machines/{id}/health` | Latest reading, state, open event, pending plan |
 | GET | `/api/v1/machines/{id}/diagnosis/latest` | Latest top faults + RUL |
 | GET | `/api/v1/audit?machine_id&from&to&actor&limit` | Audit trail, newest first |

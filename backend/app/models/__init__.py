@@ -18,6 +18,7 @@ from sqlalchemy import (
     LargeBinary,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
@@ -112,6 +113,28 @@ class Telemetry(Base):
     health_index: Mapped[float | None] = mapped_column(Float)
     rpm_estimate: Mapped[float | None] = mapped_column(Float)
     model_version: Mapped[str | None] = mapped_column(String(60))
+    received_at: Mapped[datetime] = _created_at()
+
+
+class RunLogRecord(Base):
+    """One minute logged by the sensor itself (motor running or not). Uploaded when the phone reconnects."""
+    __tablename__ = "run_log"
+    __table_args__ = (
+        UniqueConstraint("machine_id", "sensor_id", "seq", name="uq_run_log_seq"),
+        Index("ix_run_log_machine_ts", "machine_id", "ts"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    machine_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("machines.id"))
+    sensor_id: Mapped[str] = mapped_column(String(64))
+    seq: Mapped[int] = mapped_column(BigInteger)
+    boot: Mapped[int] = mapped_column(Integer)
+    uptime_s: Mapped[int] = mapped_column(BigInteger)
+    ts: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # null = sensor had no clock yet
+    rms_mg: Mapped[int] = mapped_column(Integer)
+    peak_mg: Mapped[int] = mapped_column(Integer)
+    running: Mapped[bool] = mapped_column(Boolean)
+    boot_start: Mapped[bool] = mapped_column(Boolean)
     received_at: Mapped[datetime] = _created_at()
 
 

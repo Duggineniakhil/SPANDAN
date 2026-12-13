@@ -41,6 +41,12 @@ Base URL: `/api/v1`. JSON everywhere. Prototype auth: one static device token pe
 ```
 Response: `{"accepted": 58, "duplicates": 2, "rejected": []}`. Rows with an existing `row_id` are counted as duplicates (safe retry). A malformed batch → 422 and the phone retries later.
 
+### Run log (the sensor's own minute log)
+| Method | Path | Purpose |
+|--------|------|---------|
+| POST | `/machines/{id}/run-log` | `{sensor_id, records: [{seq, boot, uptime_s, ts\|null, rms_mg, peak_mg, running, boot_start}]}` (1-5000). Idempotent on (machine, sensor, seq) → `{accepted, duplicates}`. A resend may fill a `ts` that was null. 422 bad value or future `ts`, 404 unknown machine |
+| GET | `/machines/{id}/run-hours?days=7` | Days 1-31, IST, newest first: `{days: [{date, run_minutes, logged_minutes, power_cuts: [{from, to, minutes}]}], undated_power_cuts, last_record_at}`. Power cut = a boot record whose previous record had a lower boot number; `from` = previous `ts` + 60 s, `to` = boot `ts` (unknown end → `null`, `minutes` null). Boot records are not counted as minutes |
+
 ### Events, diagnosis, plans
 | Method | Path | Purpose |
 |--------|------|---------|
@@ -103,6 +109,14 @@ CREATE TABLE telemetry (
   received_at TIMESTAMPTZ DEFAULT now()
 );
 CREATE INDEX ON telemetry (machine_id, ts DESC);
+
+CREATE TABLE run_log (
+  id UUID PRIMARY KEY, machine_id UUID REFERENCES machines(id), sensor_id TEXT, seq BIGINT,
+  boot INT, uptime_s BIGINT, ts TIMESTAMPTZ NULL,   -- null = sensor had no clock yet
+  rms_mg INT, peak_mg INT, running BOOL, boot_start BOOL, received_at TIMESTAMPTZ DEFAULT now(),
+  UNIQUE (machine_id, sensor_id, seq)
+);
+CREATE INDEX ON run_log (machine_id, ts);
 
 CREATE TABLE anomaly_events (
   id UUID PRIMARY KEY, machine_id UUID REFERENCES machines(id), started_at TIMESTAMPTZ,

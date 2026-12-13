@@ -6,13 +6,21 @@
 //   loop    (core 1): every `period` seconds, if the phone is connected and said START, take one window:
 //                     pull samples from the queue, pack them into chunks (frame.h), notify each chunk, then the
 //                     end chunk with the sample count and CRC-32.
-// The phone, not the node, stores data: with no phone connected, windows are skipped.
+// The phone, not the node, stores the windows: with no phone connected, windows are skipped.
+// Run log (runlog.h): independent of the phone, every 60 s the loop takes a 2 s snapshot of the Y axis and writes
+// one 20-byte record (running yes/no, RMS, peak) to a LittleFS ring; a BOOT record is written at every power-on.
+// The phone pulls the records it has not seen with the LOG command.
 #include <Arduino.h>
 #include <NimBLEDevice.h>
+#include <LittleFS.h>
+#include <Preferences.h>
 #include <SPI.h>
+#include <Wire.h>
+#include <esp_timer.h>
 #include <esp_mac.h>  // esp_read_mac (its own header since ESP-IDF 5 / Arduino-ESP32 3)
 
 #include "frame.h"
+#include "runlog.h"
 
 #ifndef FW_VERSION
 #define FW_VERSION "0.1.0"
@@ -26,6 +34,13 @@ constexpr int PIN_CS = 21, PIN_MOSI = 14, PIN_SCK = 47, PIN_MISO = 41, PIN_INT1 
 #else
 constexpr int PIN_CS = 5, PIN_MISO = 19, PIN_MOSI = 23, PIN_SCK = 18, PIN_INT1 = 4, PIN_LED = 2;
 #endif
+// Optional DS3231 clock (I2C 0x68): pins free on both boards (S3: not camera 4-13/15-18, PSRAM, SD, USB, ADXL, LED).
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+constexpr int PIN_SDA = 1, PIN_SCL = 3;
+#else
+constexpr int PIN_SDA = 21, PIN_SCL = 22;
+#endif
+constexpr uint8_t RTC_ADDR = 0x68;
 constexpr uint32_t SPI_HZ = 5000000;
 
 // ---- sampling plan (docs/03 §3) ----
@@ -35,11 +50,18 @@ constexpr uint32_t WINDOW_SAMPLES = ODR_HZ * WINDOW_SECONDS;
 constexpr uint32_t DEFAULT_PERIOD_S = 60;
 constexpr uint32_t HEARTBEAT_MS = 30000;
 
+// ---- run log ----
+constexpr uint32_t LOG_PERIOD_S = 60;
+constexpr uint32_t SNAP_SAMPLES = ODR_HZ * 2;  // 2 s snapshot
+constexpr uint16_t DEFAULT_RUN_RMS = 25;       // mg: RMS at or above this = motor running
+constexpr const char* LOG_FILE = "/runlog.bin";
+
 // ---- BLE profile (docs/03 §4) ----
 #define SERVICE_UUID "6e400001-b5a3-f393-e0a9-e50e24dcca9e"
 #define CONTROL_UUID "6e400002-b5a3-f393-e0a9-e50e24dcca9e"
 #define DATA_UUID "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
 #define STATUS_UUID "6e400004-b5a3-f393-e0a9-e50e24dcca9e"
+#define LOG_UUID "6e400005-b5a3-f393-e0a9-e50e24dcca9e"
 
 struct Sample { int16_t x, y, z; };
 
@@ -48,10 +70,20 @@ static volatile bool sampling = false;      // sampler pushes only while a windo
 static volatile uint32_t sampleOverruns = 0;
 static SemaphoreHandle_t fifoReady;
 
-static NimBLECharacteristic *dataChr, *statusChr;
+static NimBLECharacteristic *dataChr, *statusChr, *logChr;
 static volatile bool connected = false, started = false, sendNow = false;
 static volatile uint16_t peerMtu = 23, connHandle = 0;
 static volatile uint32_t periodS = DEFAULT_PERIOD_S, identifyUntil = 0;
+// run log state. The BLE callback only sets values and flags; flash and I2C work happens in loop().
+static Preferences prefs;
+static uint16_t bootNo = 0;
+static uint32_t nextSeq = 0;
+static volatile uint16_t runRms = DEFAULT_RUN_RMS;
+static volatile uint32_t bootEpoch = 0;  // unix time at uptime 0 of this boot; 0 = unknown
+static volatile bool timeFromRtc = false, rtcPresent = false;
+static volatile bool timeDirty = false, runRmsDirty = false, logReq = false;
+static volatile uint32_t logFrom = 0;
+static uint32_t uptimeS() { return (uint32_t)(esp_timer_get_time() / 1000000); }  // 64-bit clock: no 49-day wrap
 static uint32_t windowId = 0, droppedChunks = 0, droppedWindows = 0;
 
 #ifdef SPANDAN_FAKE_SENSOR
@@ -180,23 +212,84 @@ void samplerTask(void*) {
 #endif
 }
 
+// ---------------- DS3231 (optional) ----------------
+static uint8_t bcd(uint8_t v) { return (v >> 4) * 10 + (v & 15); }
+static uint8_t toBcd(int v) { return ((v / 10) << 4) | (v % 10); }
+
+static bool rtcRead(uint32_t& t) {  // false = no chip, or its oscillator stopped (battery was empty): time is junk
+  uint8_t b[16];
+  Wire.beginTransmission(RTC_ADDR);
+  Wire.write(0);
+  if (Wire.endTransmission(false) != 0 || Wire.requestFrom(RTC_ADDR, (uint8_t)16) != 16) return false;
+  for (auto& v : b) v = Wire.read();
+  if (b[15] & 0x80) return false;  // OSF flag
+  t = spandan::unixFromCivil(2000 + bcd(b[6]), bcd(b[5] & 0x1F), bcd(b[4]), bcd(b[2] & 0x3F), bcd(b[1]), bcd(b[0] & 0x7F));
+  return true;  // 24 h mode assumed: the chip is only ever set by rtcWrite below
+}
+
+static void rtcWrite(uint32_t t) {
+  int y, mo, d, h, mi, s;
+  spandan::civilFromUnix(t, y, mo, d, h, mi, s);
+  Wire.beginTransmission(RTC_ADDR);
+  Wire.write(0);
+  const uint8_t b[7] = {toBcd(s), toBcd(mi), toBcd(h), 1, toBcd(d), toBcd(mo), toBcd(y - 2000)};
+  Wire.write(b, 7);
+  Wire.endTransmission();
+  Wire.beginTransmission(RTC_ADDR);  // clear the oscillator-stopped flag
+  Wire.write(0x0F);
+  Wire.write((uint8_t)0);
+  Wire.endTransmission();
+}
+
+// ---------------- run log storage ----------------
+static void logFlags(spandan::Record& r, bool running, bool boot) {
+  r.flags = (running ? spandan::kFlagRunning : 0) | (boot ? spandan::kFlagBoot : 0) | (timeFromRtc ? spandan::kFlagRtc : 0);
+}
+
+// Writes record number nextSeq at its ring slot, then saves the next number. Called from loop()/setup() only.
+static void logAppend(uint32_t uptime, uint16_t rms, uint16_t peak, bool running, bool boot) {
+  spandan::Record r;
+  r.seq = nextSeq;
+  r.boot = bootNo;
+  r.uptime_s = uptime;
+  r.epoch = bootEpoch ? bootEpoch + uptime : 0;
+  r.rms_mg = rms;
+  r.peak_mg = peak;
+  logFlags(r, running, boot);
+  uint8_t b[spandan::kRecSize];
+  spandan::encodeRecord(r, b);
+  File f = LittleFS.open(LOG_FILE, "r+");
+  if (!f || !f.seek(spandan::ringOffset(r.seq)) || f.write(b, sizeof b) != sizeof b) {
+    Serial.println("run log write failed");  // seq is not advanced: the next record reuses the slot
+    if (f) f.close();
+    return;
+  }
+  f.close();
+  nextSeq++;
+  prefs.putUInt("seq", nextSeq);  // once a minute
+  Serial.printf("log #%lu boot %u up %lus rms %u mg peak %u mg%s\n", (unsigned long)r.seq, r.boot, (unsigned long)uptime,
+                rms, peak, running ? " RUNNING" : "");
+}
+
 // ---------------- BLE ----------------
-static bool notifyChunk(const uint8_t* data, size_t len, void*) {
+static bool notifyOn(NimBLECharacteristic* chr, const uint8_t* data, size_t len) {
   // The stack may be out of buffers for a moment: retry briefly, then count the chunk as lost (the phone drops
   // the window on the gap). Waiting longer would let the sample queue overflow instead.
   for (int tries = 0; tries < 40 && connected; tries++) {
-    if (dataChr->notify(data, len, connHandle)) return true;
+    if (chr->notify(data, len, connHandle)) return true;
     vTaskDelay(pdMS_TO_TICKS(2));
   }
   droppedChunks++;
   return false;
 }
+static bool notifyChunk(const uint8_t* data, size_t len, void*) { return notifyOn(dataChr, data, len); }
 
 static void publishStatus() {
-  char json[256];
+  char json[400];
   snprintf(json, sizeof json,
            "{\"fw\":\"%s\",\"uptime\":%lu,\"odr\":%lu,\"period\":%lu,\"last_window_id\":%lu,\"dropped_chunks\":%lu,"
-           "\"dropped_windows\":%lu,\"started\":%s,\"sensor\":\"%s\",\"fault\":\"%s\"}",
+           "\"dropped_windows\":%lu,\"started\":%s,\"sensor\":\"%s\",\"fault\":\"%s\","
+           "\"boot\":%u,\"boot_epoch\":%lu,\"log_next\":%lu,\"log_oldest\":%lu,\"run_rms\":%u,\"rtc\":%s}",
            FW_VERSION, (unsigned long)(millis() / 1000), (unsigned long)ODR_HZ, (unsigned long)periodS,
            (unsigned long)windowId, (unsigned long)droppedChunks, (unsigned long)droppedWindows,
            started ? "true" : "false",
@@ -205,7 +298,9 @@ static void publishStatus() {
 #else
            "adxl345", "none"
 #endif
-  );
+           ,
+           (unsigned)bootNo, (unsigned long)bootEpoch, (unsigned long)nextSeq, (unsigned long)spandan::oldestSeq(nextSeq),
+           (unsigned)runRms, rtcPresent ? "true" : "false");
   statusChr->setValue((const uint8_t*)json, strlen(json));
   if (connected) statusChr->notify(connHandle);
 }
@@ -225,7 +320,8 @@ class ServerCb : public NimBLEServerCallbacks {
 };
 
 class ControlCb : public NimBLECharacteristicCallbacks {
-  // Commands (ASCII): START, STOP, NOW, SET_PERIOD <s>, SET_ODR <hz>, IDENTIFY, FAULT <name> <0..1> (test board)
+  // Commands (ASCII): START, STOP, NOW, SET_PERIOD <s>, SET_ODR <hz>, IDENTIFY, FAULT <name> <0..1> (test board),
+  // TIME <unix_s>, LOG <from_seq>, SET_RUN_RMS <mg> (run log; the flash work is done by loop(), not here)
   void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
     std::string cmd = c->getValue();
     if (cmd == "START") { started = true; sendNow = true; }
@@ -242,6 +338,20 @@ class ControlCb : public NimBLECharacteristicCallbacks {
       for (uint8_t i = 0; i < 4; i++)
         if (!strcmp(name, FAULT_NAMES[i])) { fakeSeverity = i ? constrain(sev, 0.0f, 1.0f) : 0; fakeFault = i; }
 #endif
+    } else if (cmd.rfind("TIME ", 0) == 0) {
+      const unsigned long long t = strtoull(cmd.c_str() + 5, nullptr, 10);
+      if (t > 1577836800ULL && t < 4102444800ULL && t > uptimeS()) {  // 2020..2100
+        bootEpoch = (uint32_t)t - uptimeS();
+        timeFromRtc = false;
+        timeDirty = true;
+      }
+    } else if (cmd.rfind("LOG ", 0) == 0) {
+      const long long from = atoll(cmd.c_str() + 4);
+      logFrom = from < 0 ? 0 : (uint32_t)from;
+      logReq = true;
+    } else if (cmd.rfind("SET_RUN_RMS ", 0) == 0) {
+      const long v = atol(cmd.c_str() + 12);
+      if (v >= 5 && v <= 2000) { runRms = v; runRmsDirty = true; }
     } else if (cmd.rfind("SET_ODR ", 0) == 0) {
       // only 3,200 Hz for now: the app's features and fault frequencies assume it
     } else if (cmd == "IDENTIFY") identifyUntil = millis() + 5000;
@@ -265,6 +375,7 @@ static void startBle() {
   dataChr = svc->createCharacteristic(DATA_UUID, NIMBLE_PROPERTY::NOTIFY);
   svc->createCharacteristic(CONTROL_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR)->setCallbacks(new ControlCb());
   statusChr = svc->createCharacteristic(STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
+  logChr = svc->createCharacteristic(LOG_UUID, NIMBLE_PROPERTY::NOTIFY);
   svc->start();
 
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
@@ -308,10 +419,85 @@ static void takeWindow() {
   Serial.printf("Window %lu sent: %lu samples, %lu chunks lost\n", (unsigned long)id, (unsigned long)got, (unsigned long)lost);
 }
 
+// ---------------- run log: snapshot and transfer ----------------
+// 2 s of the radial Y axis, taken by loop() so it can never overlap takeWindow(). Works with the fake signal too.
+static void takeSnapshot() {
+  spandan::Stats st;
+  xQueueReset(samples);
+  sampling = true;
+  uint32_t got = 0, lastData = millis();
+  const uint32_t at = uptimeS();
+  while (got < SNAP_SAMPLES) {
+    Sample s;
+    if (xQueueReceive(samples, &s, pdMS_TO_TICKS(100)) == pdTRUE) {
+      st.add(s.y);
+      got++;
+      lastData = millis();
+    } else if (millis() - lastData > 5000) {
+      Serial.println("Accelerometer stopped sending; restarting");
+      ESP.restart();
+    }
+  }
+  sampling = false;
+  const uint16_t rms = st.rmsMg();
+  logAppend(at, rms, st.peakMg(), rms >= runRms, false);
+}
+
+// Sends every stored record with seq >= from: record chunks, then the end chunk. A chunk that cannot be sent
+// stops the transfer with no end chunk (the phone asks again from its last saved seq). Never deletes anything.
+static void sendLog(uint32_t from) {
+  const uint32_t next = nextSeq, oldest = spandan::oldestSeq(next);
+  uint8_t buf[2 + spandan::kMaxRecsPerChunk * spandan::kRecSize];
+  uint8_t recs[spandan::kMaxRecsPerChunk * spandan::kRecSize];
+  const size_t per = spandan::recordsPerChunk(peerMtu);
+  File f = LittleFS.open(LOG_FILE, "r");
+  for (uint32_t s = from < oldest ? oldest : from; s < next && f && connected;) {
+    // up to `per` records, but not across the ring's wrap point (the file is contiguous only up to there)
+    size_t n = next - s < per ? next - s : per;
+    const size_t toWrap = spandan::kRunlogCap - s % spandan::kRunlogCap;
+    if (n > toWrap) n = toWrap;
+    if (!f.seek(spandan::ringOffset(s)) || f.read(recs, n * spandan::kRecSize) != n * spandan::kRecSize) {
+      Serial.println("run log read failed");
+      return;
+    }
+    if (!notifyOn(logChr, buf, spandan::encodeRecordChunk(buf, recs, n))) return;
+    s += n;
+  }
+  if (f) f.close();
+  if (!connected) return;
+  notifyOn(logChr, buf, spandan::encodeEndChunk(buf, next, oldest));
+}
+
 // ---------------- setup / loop ----------------
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_LED, OUTPUT);
+
+  // run log first: boot counter, then the BOOT record, before the sensor or the radio can fail
+  prefs.begin("spandan", false);
+  bootNo = prefs.getUShort("boot", 0) + 1;
+  prefs.putUShort("boot", bootNo);
+  nextSeq = prefs.getUInt("seq", 0);
+  runRms = prefs.getUShort("rms_run", DEFAULT_RUN_RMS);
+  if (!LittleFS.begin(false)) {  // first run, or a damaged filesystem: format it and start the numbering again
+    LittleFS.begin(true);
+    nextSeq = 0;
+  }
+  if (!LittleFS.exists(LOG_FILE)) {
+    File f = LittleFS.open(LOG_FILE, "w");
+    if (f) f.close();
+    nextSeq = 0;
+  }
+  Wire.begin(PIN_SDA, PIN_SCL);
+  Wire.beginTransmission(RTC_ADDR);
+  rtcPresent = Wire.endTransmission() == 0;
+  uint32_t rtcNow;
+  if (rtcPresent && rtcRead(rtcNow) && rtcNow > 1577836800u) {
+    bootEpoch = rtcNow - uptimeS();
+    timeFromRtc = true;
+  }
+  logAppend(0, 0, 0, false, true);
+
   samples = xQueueCreate(4096, sizeof(Sample));
   fifoReady = xSemaphoreCreateBinary();
 #ifndef SPANDAN_FAKE_SENSOR
@@ -328,8 +514,24 @@ void setup() {
 }
 
 void loop() {
-  static uint32_t lastWindow = 0, lastBeat = 0;
+  static uint32_t lastWindow = 0, lastBeat = 0, nextSnapS = LOG_PERIOD_S;
   const uint32_t now = millis();
+
+  // run log housekeeping (flash / I2C, so not in the BLE callbacks)
+  if (timeDirty) {
+    timeDirty = false;
+    prefs.putUInt("bootep", bootEpoch);
+    prefs.putUShort("bootep_b", bootNo);
+    if (rtcPresent) rtcWrite(bootEpoch + uptimeS());
+  }
+  if (runRmsDirty) { runRmsDirty = false; prefs.putUShort("rms_run", runRms); }
+  if (logReq) { logReq = false; if (connected) sendLog(logFrom); }
+  if (uptimeS() >= nextSnapS) {
+    takeSnapshot();
+    nextSnapS += LOG_PERIOD_S;
+    if (nextSnapS <= uptimeS()) nextSnapS = uptimeS() + LOG_PERIOD_S;  // fell behind (long window / transfer)
+    publishStatus();
+  }
 
   // LED: solid while connected, slow blink while advertising, fast blink on IDENTIFY
   if (now < identifyUntil) digitalWrite(PIN_LED, (now / 100) & 1);

@@ -8,6 +8,7 @@
  * A window with a missing chunk, a wrong count or a bad CRC is dropped and counted, never guessed at.
  * Works in Chrome on Android and desktop (Web Bluetooth, https or localhost); not in iOS Safari.
  */
+import { LOG_UUID, LogCollector, type RunLogRow, lastAcked, saveAcked, toRows } from "./runlog";
 import { FS, type Window } from "./signal";
 
 export const SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
@@ -136,6 +137,8 @@ export interface SensorEvents {
   onWindow(w: Window, windowId: number): void;
   onDropped(windowId: number, reason: string): void;
   onConnection(connected: boolean): void;
+  /** Minute records the sensor logged while we were away (run log). Resolve with the highest seq the server kept. */
+  onRunLog?(rows: RunLogRow[]): Promise<number | null>;
 }
 
 /** One paired SPANDAN sensor node. Reconnects by itself if the link drops (doc 03 §4 reliability). */
@@ -182,6 +185,28 @@ export class BleSensor {
     if (this.periodS !== null) await control.writeValue(new TextEncoder().encode(`SET_PERIOD ${this.periodS}`));
     this.control = control;
     this.ev.onConnection(true);
+    await this.pullRunLog(service, control).catch(() => undefined); // older firmware has no run log: fine
+  }
+
+  /** Sets the sensor's clock from ours, then asks for the minute records we have not uploaded yet. */
+  private async pullRunLog(service: { getCharacteristic(uuid: string): Promise<Characteristic> },
+                           control: Characteristic) {
+    if (!this.ev.onRunLog) return;
+    const log = await service.getCharacteristic(LOG_UUID);
+    const enc = (t: string) => new TextEncoder().encode(t);
+    await control.writeValue(enc(`TIME ${Math.floor(Date.now() / 1000)}`));
+    const status = JSON.parse(new TextDecoder().decode(await (await service.getCharacteristic(STATUS_UUID)).readValue()));
+    const collector = new LogCollector();
+    const name = this.name;
+    let from = lastAcked(name) + 1;
+    if (typeof status.log_next === "number" && status.log_next < from) from = 0; // sensor was reset: start over
+    log.addEventListener("characteristicvaluechanged", () => {
+      const done = log.value && collector.push(log.value);
+      if (!done || !done.records.length) return;
+      void this.ev.onRunLog!(toRows(done.records, status)).then((kept) => { if (kept !== null) saveAcked(name, kept); });
+    });
+    await log.startNotifications();
+    await control.writeValue(enc(`LOG ${from}`));
   }
 
   /** Seconds between readings (the node accepts 15–3600). Kept and sent again if the link drops and comes back. */

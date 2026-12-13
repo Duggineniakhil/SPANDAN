@@ -133,3 +133,68 @@ One rough but complete path through every box, using placeholders.
 | 4 | Voice reply (keywords), SMS, Streamlit dashboard-lite, tests · 🔔 hardware only if week 3 finished on time | Hardware optional |
 
 Never cut: the approval/rules engine, the leakage-free evaluation, offline detection on the phone.
+
+---
+
+## After the prototype: planned next (13 Dec 2026)
+
+Built on `yokshith` on 13 Dec: the sensor's **run log** (one record a minute on the ESP32, kept while the phone is away
+and through power cuts; daily run-hours and power cuts on the Machine page), classifier weight 0.6 → 0.8
+(`ml/REPORT.md` §1b), and the agent-eval test fix. The items below are designed but not built.
+
+### 1. Learn from every repair (labels → retraining)
+Today a job card and the false-alarm button already store a label (`feedback_labels`). Missing:
+1. **Keep the evidence with the label.** When a job card or false alarm comes in, copy that alert's raw windows,
+   features, diagnosis and model versions into a `training_samples` row (raw windows are otherwise trimmed by
+   `RAW_WINDOWS_KEEP`). Also keep a "learned normal" sample per machine after each new baseline.
+2. **Trust level.** Job card asks "How sure?": *saw the damage* / *replaced on suspicion*; optional photo of the old
+   bearing. Only "saw the damage" (or a photo) trains the classifier; the rest is used for evaluation only.
+3. **Export.** `python -m app.export_labels` → windows + labels + machine id (parquet) for the Kaggle notebook.
+4. **Retrain monthly.** CWRU + real labels, split **by machine** (never random windows). Promotion gate, written down
+   first: the new model must beat the served one on held-out real machines and must not miss more faults on CWRU;
+   then switch `DIAGNOSIS_MODEL_PATH` and record it in `ml/REPORT.md`. Rerun `rules_check.py` to re-tune W.
+5. **Dashboard.** Live model vs mechanic: a confusion table and label count per fault.
+
+### 2. Learn "normal" for each operating state
+The owner still taps *Learn* only while the mill runs normally, but a mill has several normal states (motor on with
+no grain, wheat, rice/chilli, heavy feed). One baseline over all of them flags every change of grain.
+1. Learn for longer: 2–3 working days of normal running (not 30 minutes), and ask the owner to grind each grain
+   they use at least once. Minutes with the motor off (run log) are skipped.
+2. Group the learning readings into 2–4 states by load features (RMS, 1× shaft level, later motor current);
+   k-means, pick k by silhouette; keep a state only if it has ≥ 20 readings.
+3. One detector (autoencoder + threshold) per state. Each new reading is scored by the nearest state's detector; a
+   reading far from every state counts as unusual.
+4. Show the owner what was learned ("idle, light load, heavy load") and let them re-learn one state.
+
+### 3. Days-left range for the owner
+The server already gives a range: a bootstrap over the wear trend and the failure level, 10th–90th percentile
+(`backend/app/analytics/rul.py`); the technical view shows it. To do: show the owner the range in words
+("6–14 days, most likely 9; book the repair before day 6"), mark wide ranges as "rough guess", check on IMS that
+about 80 % of real failures fall inside the 10–90 range (calibration), and show the range narrowing day by day.
+
+### 4. Sensor without the phone (phase 2)
+- Keep the last few raw 10 s windows on the ESP32 while the phone is away (ESP32-S3: 16 MB flash) and send them on
+  reconnect, so the detector also catches up (the run log now covers run-hours and power cuts).
+- Upload straight to the cloud over the mill's Wi-Fi or a 4G hotspot: Wi-Fi set up over Bluetooth from the app, a
+  per-sensor device token, and the anomaly detector also run on the server.
+- DS3231 clock module (₹150): exact times for power cuts on days the phone never visits; the firmware already
+  uses one if it finds it on I2C.
+
+### 5. Reports to the owner (daily / weekly / monthly)
+Weekly by default: run-hours, power cuts, health trend, alerts and repairs, money saved. Most owners read WhatsApp,
+not email: send it as a WhatsApp message plus a short voice note in their language (Twilio, already built);
+email (Twilio SendGrid or SMTP) as an option for owners with several mills, and for the dashboard. A daily one-line
+summary and a monthly report (with the bill for repairs) are settings, off by default.
+
+### 6. Features for the mill owner
+| Feature | Needs |
+|---|---|
+| Electricity per quintal; alert when power use rises (stones need dressing, belt slipping) | ₹300 current clamp (SCT-013) |
+| Stone-dressing reminder from run-hours and power use | run log + current clamp |
+| Greasing reminder every N run-hours | run log (done) |
+| Pre-season check before harvest and festivals | health trend |
+| "Money saved" record (repairs caught early, days not lost) | job cards |
+| Helper or son gets alerts; only the owner approves | second phone number per owner |
+| Missed-call alert with a voice message for basic phones | Twilio voice |
+| Warranty record of the replaced part (dealer, mechanic, date) | job card |
+| Bearing temperature | ₹50 DS18B20 probe |

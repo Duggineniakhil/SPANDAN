@@ -210,9 +210,9 @@ Models are trained in Kaggle notebooks (no local GPU or dataset downloads needed
 
 | Suite | Count | Command |
 |-------|-------|---------|
-| Backend (real PostgreSQL, fake LLM) | 389 | `backend/.venv/Scripts/python -m pytest backend/tests -q` |
+| Backend (real PostgreSQL, fake LLM) | 415 | `backend/.venv/Scripts/python -m pytest backend/tests -q` |
 | ML (training and evaluation code) | 23 | `backend/.venv/Scripts/python -m pytest ml -q` |
-| Web app | 51 | `cd frontend && npx vitest run && npx tsc -b` |
+| Web app | 55 | `cd frontend && npx vitest run && npx tsc -b` |
 | Firmware Bluetooth framing | host test | see [firmware/README.md](firmware/README.md#tests) |
 
 The backend tests need PostgreSQL running (`docker compose -f backend/docker-compose.yml up -d`).
@@ -228,6 +228,7 @@ The backend tests need PostgreSQL running (`docker compose -f backend/docker-com
 | Web gateway, judge dashboard, mechanic screen, job cards | ✅ Done |
 | WhatsApp / SMS to the owner, text and voice-note replies | ✅ Done (needs a Twilio account to go live) |
 | Sensor firmware | ✅ Built and running on an ESP32-S3: Bluetooth link to the app verified, test faults reach the cloud |
+| Run log on the sensor: run-hours and power cuts, kept while the phone is away | ✅ Server and app done and tested; firmware written, host-tested, not yet built on the board |
 | Sensor with a real accelerometer | ⏳ ADXL345 on order; then a real baseline and fault on a bench motor |
 | Android app | ⏳ In progress ([sync guide](docs/11_Member1_Sync_Guide.md)) |
 

@@ -1,3 +1,5 @@
+import type { RunLogRow } from "./runlog";
+
 // Owner languages (backend/app/locales/*.json): English and 10 Indian languages, in the app's order
 export const LANGUAGES = [
   { code: "en", native: "English", name: "English" },
@@ -281,6 +283,11 @@ export function errorText(status: number, detail?: unknown): string {
   return `Request failed (${status}).`;
 }
 
+/** Daily run-hours and power cuts from the sensor's minute log (server: GET /machines/{id}/run-hours). */
+export interface PowerCut { from: string | null; to: string | null; minutes: number | null }
+export interface RunDay { date: string; run_minutes: number; logged_minutes: number; power_cuts: PowerCut[] }
+export interface RunHours { days: RunDay[]; undated_power_cuts: number; last_record_at: string | null }
+
 export const REQUEST_TIMEOUT_MS = 20_000;
 
 async function send(path: string, init: RequestInit): Promise<Response> {
@@ -328,6 +335,9 @@ export const api = {
     post<Machine>(`/api/v1/machines/${id}/baseline/complete`, { anomaly_threshold, model_version }),
   uploadBatch: (machine_id: string, device_id: string, rows: TelemetryRow[]) =>
     post<BatchResult>("/api/v1/telemetry/batch", { machine_id, device_id, rows }),
+  uploadRunLog: (machineId: string, sensor_id: string, records: RunLogRow[]) =>
+    post<{ accepted: number; duplicates: number }>(`/api/v1/machines/${machineId}/run-log`, { sensor_id, records }),
+  runHours: (machineId: string, days = 7) => request<RunHours>(`/api/v1/machines/${machineId}/run-hours?days=${days}`),
   uploadWindows: (machineId: string, kind: "baseline" | "alert", fs: number, rpm: number, windows: number[][]) =>
     post<{ stored: number; rediagnosed: boolean }>(`/api/v1/machines/${machineId}/windows`, { kind, ts: new Date().toISOString(), fs, rpm, windows }),
   // Cloud side: events, diagnosis, plans, approval (Member 2 backend)
