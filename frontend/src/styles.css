@@ -767,3 +767,10 @@ p { line-height: 1.6; margin: 0; }
 /* Multi-line owner messages (weekly report) keep their lines */
 .inbox li p { white-space: pre-line; }
 .report-settings select, .report-settings input { background: var(--field); color: var(--text); border: 1px solid var(--line-2); padding: 8px 10px; font: inherit; }
+
+/* No repairs yet: a quiet link instead of an empty card */
+.monitor-grid > .maint-empty { grid-column: 1 / -1; }
+.maint-empty { padding: 4px 2px; }
+.link-button { background: none; border: 0; padding: 4px 0; color: var(--muted); font: inherit; font-size: 0.88rem;
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.link-button:hover, .link-button:focus-visible { color: var(--text); }
