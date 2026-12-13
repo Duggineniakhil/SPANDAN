@@ -46,7 +46,7 @@ Pre-processing: convert to g, remove DC mean, Hann window for spectra, sub-windo
 ## 5. Anomaly score → health index
 - Score = mean squared reconstruction error of the standardised feature vector.
 - Threshold = 99.5th percentile of scores over the baseline period (per machine).
-- Health index = `100 × clip(1 − (score − p50) / (k × (thr − p50)), 0, 1)`, with k = 3 (tunable). 100 = like baseline, ~0 = far beyond threshold. Smooth with an EMA over 10 windows for display.
+- Health index: 100 at or below p50, falling linearly to 70 at the threshold; past the threshold `70 − 60 × log10(score / thr) / 3`, never below 10 (10× → 50, 100× → 30). A machine that still sends readings is running, so it never shows 0 %. Smooth with an EMA over 10 windows for display.
 - False-alarm feedback: each owner "false alarm" raises the threshold by 5 % (max +30 %) and is logged.
 
 ## 6. Baseline mode

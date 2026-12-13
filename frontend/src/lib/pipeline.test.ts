@@ -81,6 +81,15 @@ describe.each([
     const s = score(baseline, extractFeatures(generateWindow("bearing_outer", 0.02, 2880, rng)).features);
     expect(healthIndex(baseline, s)).toBeGreaterThan(40);
   });
+
+  it("a severe fault on a running machine lowers health but never to 0 %", () => {
+    const s = score(baseline, extractFeatures(generateWindow("looseness", 1, 2880, rng)).features);
+    const h = healthIndex(baseline, s);
+    expect(h).toBeGreaterThanOrEqual(10);
+    expect(h).toBeLessThan(70);
+    expect(healthIndex(baseline, baseline.threshold * 10)).toBeGreaterThan(healthIndex(baseline, baseline.threshold * 100));
+    expect(healthIndex(baseline, baseline.threshold * 1e6)).toBe(10);
+  });
 });
 
 describe("silent sensor (M1-18)", () => {

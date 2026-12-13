@@ -139,10 +139,17 @@ export function fitAutoencoder(samples: Features[]): Baseline {
   return { ...ae, p50, threshold: Math.max(percentile(loo, 99.5) * 2, p50 * 6) };
 }
 
-/** 100 = like baseline, 0 = far beyond the threshold (k = 3, doc 04 §5). */
-export function healthIndex(b: Baseline, s: number, k = 3): number {
-  const h = 1 - (s - b.p50) / (k * (b.threshold - b.p50));
-  return 100 * Math.min(1, Math.max(0, h));
+export const HEALTH_AT_THRESHOLD = 70;
+/** Lowest health while readings still come in: the machine is running, so never 0 %. */
+export const HEALTH_FLOOR = 10;
+
+/** 100 = like baseline, 70 at the alert threshold, then falls on a log scale with how far past the threshold
+ *  the score is (10× → 50, 100× → 30, ~1000× → floor 10). A faulty but running machine never reads 0 % (doc 04 §5). */
+export function healthIndex(b: Baseline, s: number): number {
+  if (s <= b.p50) return 100;
+  if (s <= b.threshold) return 100 - (100 - HEALTH_AT_THRESHOLD) * (s - b.p50) / (b.threshold - b.p50);
+  const past = Math.log10(s / b.threshold) / 3; // decades past the threshold, out of 3
+  return Math.max(HEALTH_FLOOR, HEALTH_AT_THRESHOLD - (HEALTH_AT_THRESHOLD - HEALTH_FLOOR) * past);
 }
 
 /** Top contributing features, for explaining an alert. */

@@ -31,6 +31,7 @@ const RESEND_EVERY = 5; // readings between fresh alert windows while an alert s
 const SYNC_EVERY = 10;
 const DEVICE_ID = "web-gateway-01";
 const MAX_HISTORY = 120;
+const STATE_CHECK_MS = 10_000; // how often uploads also ask the server whether the machine was repaired
 /** No reading for this many reading intervals = the sensor went silent (M1-18: 5 minutes on a mill). */
 export const SILENT_AFTER_READINGS = 5;
 
@@ -122,6 +123,10 @@ export class Gateway {
   private queue: TelemetryRow[] = [];
   private alertRule = new AlertRule(3);
   private smoothHealth: number | null = null;
+  // The server has this device's baseline (completeBaseline went through). Only then does the server going back
+  // to "baseline" mean a repair elsewhere (mechanic's job card), not our own unfinished upload.
+  private baselineOnServer = true;
+  private lastStateCheck = 0;
   private logId = 0;
   private syncing = false;
   private sinceResend = 0;
@@ -204,9 +209,23 @@ export class Gateway {
   /** The mechanic's job card is in: the motor is repaired and the server has already started a new
    *  baseline (M1-27), so clear the simulated fault and learn normal vibration again. */
   async afterRepair() {
-    this.set({ fault: "none", severity: 0 });
+    this.injectFault("none", this.state.progressive); // the test board, if paired, sends a healthy signal again
     this.log("ok", "Job card received: repaired. Learning the machine's new normal vibration.");
     await this.startBaseline(false);
+  }
+
+  /** A mechanic's job card (filed on another page or phone) puts the machine back to "baseline" on the server:
+   *  the motor is repaired, so stop the fault and learn the repaired machine's normal vibration here too. */
+  private async checkRepaired() {
+    const now = Date.now();
+    if (this.state.phase !== "monitoring" || !this.baselineOnServer || now - this.lastStateCheck < STATE_CHECK_MS) return;
+    this.lastStateCheck = now;
+    try {
+      const h = await api.machineHealth(this.machineId);
+      if (h.state === "baseline" && this.state.phase === "monitoring" && this.baselineOnServer) await this.afterRepair();
+    } catch {
+      // offline or server down: check again after the next upload
+    }
   }
 
   /** Owner marked a false alarm: use the server's raised threshold (+5 % each, max +30 %), as M1-26 does. */
@@ -221,10 +240,12 @@ export class Gateway {
   }
 
   async startBaseline(tellServer = true) {
+    this.baselineOnServer = false;
     this.baselineSamples = [];
     this.alertRule = new AlertRule(3);
     this.smoothHealth = null;
-    this.set({ phase: "baseline", baseline: null, baselineProgress: 0, fault: "none", severity: 0, history: [] });
+    this.set({ phase: "baseline", baseline: null, baselineProgress: 0, fault: "none", severity: 0, history: [],
+      alertActive: false, scoreValue: null, health: null, contributors: [] });
     if (tellServer) {
       try {
         await api.startBaseline(this.machineId);
@@ -463,6 +484,7 @@ export class Gateway {
         this.sensorPeriod(MONITOR_PERIOD_S);
         try {
           await api.completeBaseline(this.machineId, baseline.threshold, MODEL_VERSION);
+          this.baselineOnServer = true;
           // A few raw healthy windows: the cloud's reference for imbalance and diagnosis (never audio).
           if (!audio) await api.uploadWindows(this.machineId, "baseline", FS, this.rpm, this.recent.map(toList));
         } catch (e) {
@@ -530,6 +552,7 @@ export class Gateway {
         duplicates: this.state.duplicates + res.duplicates,
       });
       this.log("sync", `Uploaded ${res.accepted} readings${res.duplicates ? ` (${res.duplicates} already stored)` : ""}.`);
+      void this.checkRepaired();
       return res;
     } catch (e) {
       this.log("error", `Upload failed, will retry: ${(e as Error).message}`);
