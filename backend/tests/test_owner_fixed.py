@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import AnomalyEvent, FeedbackLabel, MaintenanceRecord, Plan
+from app.models import AnomalyEvent, FeedbackLabel, Job, MaintenanceRecord, Plan
 from tests.test_agent import event_id  # noqa: F401  (fixture)
 from tests.test_approval import OWNER_PHONE, plan_id, slot_of  # noqa: F401  (plan_id is a fixture)
 from tests.test_devices import _device, other_machine  # noqa: F401  (other_machine is a fixture)
@@ -100,6 +100,9 @@ def test_maintenance_log_refused_while_an_alert_is_open(client, machine, event_i
 
 
 def test_job_card_adds_a_mechanic_record_with_the_plan_cost(client, machine, event_id, job_id):  # noqa: F811
+    with SessionLocal() as db:  # the mechanic confirmed the fault, so the part was ordered and counts
+        mid = db.get(Job, job_id).mechanic_id
+    assert client.post(f"/api/v1/mechanics/{mid}/jobs/{job_id}/inspection", json={"confirmed": True}).status_code == 200
     assert card(client, job_id, mechanic_phone(job_id)).status_code == 200
     with SessionLocal() as db:
         rec = db.scalars(select(MaintenanceRecord)).one()
