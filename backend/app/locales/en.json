@@ -3,6 +3,7 @@
  "native": "English",
  "locale": "en-IN",
  "script": null,
+ "months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
  "owner": {
   "reminder": "Reminder: the repair plan for {machine} is waiting for your answer. Total ₹{total}, {when}. Please reply yes or no.",
   "expired": "No reply in 48 hours, so the repair plan for {machine} was cancelled. Nothing was booked. You can ask for a new plan any time.",

@@ -20,6 +20,12 @@ def text(section: str, key: str, lang: str) -> str:
     return LOCALES.get(lang, LOCALES["en"])[section].get(key) or LOCALES["en"][section][key]
 
 
+def fmt_day(d, lang: str, year: bool = False) -> str:
+    """'15 Dec' / '15 ದಿಸೆಂಬರ್' (month name in the owner's language), optionally with the year."""
+    months = LOCALES.get(lang, LOCALES["en"])["months"]
+    return f"{d.day} {months[d.month - 1]}" + (f" {d.year}" if year else "")
+
+
 def by_key(section: str) -> dict[str, dict[str, str]]:
     """{key: {lang: text}} for one section, e.g. by_key("owner")["reminder"]["ta"]."""
     return {k: {lang: d[section][k] for lang, d in LOCALES.items() if k in d[section]} for k in LOCALES["en"][section]}

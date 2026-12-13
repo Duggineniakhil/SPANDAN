@@ -83,8 +83,8 @@ def execute_plan(db: Session, plan: Plan) -> ExecutionResult:
               details={"plan_id": str(plan.id), "start": down["start"], "end": down["end"]})
 
     # 4. tell the owner
-    values = plan_values(plan)
     lang = owner.language
+    values = plan_values(plan, lang)
     values["part_line"] = owner_text("part_line", lang, part=part["part_code"], dealer=part["dealer"],
                                      part_cost=part["price_inr"]) if part else ""
     notify_owner(db, owner, "booking_confirmed", plan=plan, **values)

@@ -20,6 +20,7 @@ from app.analytics.runlog import IST, summarize
 from app.approval.messages import send
 from app.audit import audit
 from app.config import Settings, get_settings
+from app.locales import fmt_day
 from app.locales import text as locale_text
 from app.models import AnomalyEvent, Machine, MaintenanceRecord, Message, MessageDelivery, Owner, Report, RunLogRecord, Telemetry
 
@@ -153,9 +154,17 @@ def _title(report: dict, lang: str) -> str:
     return locale_text("owner", f"report_{'now' if report['current'] else 'period'}_{report['period']}", lang)
 
 
+def _span(report: dict, lang: str) -> str:
+    """'7 Dec – 13 Dec 2026' (one day: '12 Dec 2026'), month names in the owner's language."""
+    a, b = date.fromisoformat(report["start_date"]), date.fromisoformat(report["end_date"])
+    if a == b:
+        return fmt_day(b, lang, year=True)
+    return f"{fmt_day(a, lang, year=a.year != b.year)} – {fmt_day(b, lang, year=True)}"
+
+
 def render_text(report: dict, lang: str) -> str:
     late = "\n" + locale_text("owner", "report_late", lang) if report.get("late") else ""
-    return f"{_title(report, lang)} ({report['start_date']} – {report['end_date']})\n" + \
+    return f"{_title(report, lang)} ({_span(report, lang)})\n" + \
         "\n".join(f"{k}: {v}" for k, v in _lines(report, lang)) + late
 
 
@@ -166,7 +175,7 @@ def render_email(report: dict, lang: str) -> tuple[str, str, str]:
                    f'<td style="padding:6px 12px;border-bottom:1px solid #ddd"><b>{html.escape(v)}</b></td></tr>'
                    for k, v in _lines(report, lang))
     body = (f'<div style="font-family:Arial,sans-serif;font-size:15px;color:#222"><h3>{html.escape(subject)}</h3>'
-            f'<p>{report["start_date"]} – {report["end_date"]}</p>'
+            f'<p>{html.escape(_span(report, lang))}</p>'
             + (f'<p>{html.escape(locale_text("owner", "report_late", lang))}</p>' if report.get("late") else "")
             + f'<table style="border-collapse:collapse">{rows}</table></div>')
     return subject, body, render_text(report, lang)
