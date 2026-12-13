@@ -84,6 +84,35 @@ def test_window_features_are_finite():
     assert len(windows(np.zeros(3200 * 6), 3200, 2.0, 1.0)) == 5
 
 
+def test_v2_bearing_features_point_at_the_damaged_part():
+    # ball faults were v1's weakest class (mostly called outer); the v2 ratios must separate them
+    f = {fault: window_features(generate_window(fault, 0.6, rpm=1797, seconds=2, seed=3).y, 3200, rpm=1797,
+                                bearing_model="6205")
+         for fault in ("bearing_ball", "bearing_outer", "bearing_inner", "none")}
+    assert f["bearing_ball"]["ball_vs_outer"] > 1 > f["bearing_outer"]["ball_vs_outer"] + 2
+    assert f["bearing_ball"]["ball_vs_inner"] > 1 > f["bearing_inner"]["ball_vs_inner"] + 2
+    assert f["bearing_ball"]["envb800_bsf_2x"] > 3 * f["none"]["envb800_bsf_2x"]
+    assert all(np.isfinite(v) for d in f.values() for v in d.values())
+
+
+def test_v1_keeps_its_features_and_compare_needs_a_real_win():
+    from spandan_ml.diagnosis import V2, VERSION, build_dataset, compare
+    rows = [{"features": window_features(generate_window(fault, 0.5, seconds=2, seed=i).y, 3200, rpm=2880,
+                                         bearing_model="6205"),
+             "label": fault, "recording_id": f"{fault}{i}", "load_hp": i} for fault in ("none", "bearing_ball")
+            for i in range(2)]
+    v1, v2 = build_dataset(rows, VERSION), build_dataset(rows, V2)
+    assert len(v1.feature_names) == 25 and "ball_vs_outer" not in v1.feature_names  # served artifact unchanged
+    assert set(v1.feature_names) < set(v2.feature_names) and "ball_vs_outer" in v2.feature_names
+
+    def rep(version, lolo, g5):
+        return {"version": version, "leave_one_load_out": {"accuracy": lolo, "macro_f1": lolo},
+                "grouped_5fold_by_recording": {"accuracy": g5, "macro_f1": g5}}
+    assert compare(rep(VERSION, .874, .849), rep(V2, .91, .86))["use"] == V2
+    assert compare(rep(VERSION, .874, .849), rep(V2, .874, .90))["use"] == VERSION   # no gain on the main split
+    assert compare(rep(VERSION, .874, .849), rep(V2, .92, .82))["use"] == VERSION    # lost on the other view
+
+
 def test_cwru_pipeline_end_to_end(cwru_root, tmp_path):
     report = run_cwru(str(cwru_root), str(tmp_path), window_s=2.0, hop_s=1.0, max_windows=4, n_jobs=1)
     for key in ("leave_one_load_out", "grouped_5fold_by_recording", "rules_only"):
@@ -92,6 +121,19 @@ def test_cwru_pipeline_end_to_end(cwru_root, tmp_path):
     assert report["n_recordings"] == 16
     saved = json.loads((tmp_path / "diagnosis-hgb-v1_report.json").read_text())
     assert saved["classes"] == ["bearing_ball", "bearing_inner", "bearing_outer", "normal"]
+    v3 = json.loads((tmp_path / "diagnosis-hgb-v3_report.json").read_text())
+    assert len(v3["features"]) > len(saved["features"])
+    assert report["comparison"]["served"] == "diagnosis-ens-v3"
+    assert [c["new"] for c in report["comparison"]["candidates"]] == ["diagnosis-hgb-v3", "diagnosis-rf-v3"]
+    assert "skipped" not in report["comparison"] and not (tmp_path / "diagnosis-hgb-v2_report.json").exists()
+    lolo = report["leave_one_load_out"]
+    assert lolo["per_alert"]["windows_per_alert"] == 3 and lolo["per_alert"]["n"] < lolo["n"]
+    assert 0 <= lolo["missed_fault_rate"] <= 1
+    assert (tmp_path / "diagnosis_comparison.json").exists() and (tmp_path / "confusion_rules_only_v3.png").exists()
+    assert 0 <= lolo["false_alarm_rate"] <= 1
+    ens = joblib.load(tmp_path / "diagnosis-ens-v3.joblib")
+    w = generate_window("bearing_outer", 0.5, rpm=1772, fs=12000, seconds=2, seed=7)
+    assert predict_top3(ens, window_features(cwru.resample_to(w.y, 12000), 3200, rpm=1772, bearing_model="6205"))[0]["fault"] == "bearing_outer"
     manifest = list(csv.DictReader((tmp_path / "cwru_manifest.csv").open()))
     assert len(manifest) == 16
 
@@ -105,6 +147,101 @@ def test_cwru_pipeline_end_to_end(cwru_root, tmp_path):
         y = cwru.resample_to(w.y, fs)
         top = predict_top3(art, window_features(y, 3200, rpm=1772, bearing_model="6205"))
         assert top[0]["fault"] == label and len(top) == 3, top
+
+
+def test_long_window_candidate_is_trained_and_compared(cwru_root, tmp_path):
+    report = run_cwru(str(cwru_root), str(tmp_path), max_windows=4, long_window_s=2.5, settled=True, n_jobs=1)
+    assert report["comparison"]["served"] == "diagnosis-ens-v3"
+    assert [c["new"] for c in report["comparison"]["candidates"]][0] == "diagnosis-hgb-v2"
+    assert report["comparison"]["candidates"][-1]["new"] == "diagnosis-hgb-v1-w5"
+    art = joblib.load(tmp_path / "diagnosis-hgb-v1-w5.joblib")
+    assert art["window_s"] == 2.5 and art["feature_names"] == joblib.load(tmp_path / "diagnosis-hgb-v1.joblib")["feature_names"]
+    assert (tmp_path / "confusion_leave_one_load_out_w5.png").exists()
+
+
+def test_ses_evidence_points_at_the_damaged_part():
+    # cepstrum pre-whitening + squared envelope spectrum (Smith & Randall 2015), and the spectral-kurtosis band
+    f = {fault: window_features(generate_window(fault, 0.5, rpm=1797, seconds=2, seed=4).y, 3200, rpm=1797,
+                                bearing_model="6205")
+         for fault in ("bearing_ball", "bearing_outer", "bearing_inner", "none")}
+    for src in ("cpw", "sk"):
+        assert f["bearing_ball"][f"ses_{src}_ball_vs_outer"] > 1 > 0 > f["bearing_outer"][f"ses_{src}_ball_vs_outer"]
+        assert f["bearing_inner"][f"ses_{src}_inner_vs_outer"] > 0.5 > f["bearing_outer"][f"ses_{src}_inner_vs_outer"]
+        assert f["bearing_outer"][f"ses_{src}_bpfo"] > f["none"][f"ses_{src}_bpfo"] + 1
+
+
+def test_physics_only_candidates_drop_generic_statistics():
+    from spandan_ml.diagnosis import ENS4P, V3, V4P, build_dataset
+    rows = [{"features": window_features(generate_window(fault, 0.5, seconds=2, seed=i).y, 3200, rpm=2880,
+                                         bearing_model="6205"),
+             "label": fault, "recording_id": f"{fault}{i}", "load_hp": i} for fault in ("none", "bearing_ball")
+            for i in range(2)]
+    v3, v4p, e4p = (build_dataset(rows, v).feature_names for v in (V3, V4P, ENS4P))
+    gone = set(v3) - set(v4p)
+    assert v4p == e4p and gone and all(n.startswith("band_") or n in {"crest", "kurtosis", "skew", "spectral_centroid",
+                                                                     "spectral_flatness", "env_to_rms"} for n in gone)
+    assert "env_prom_bearing_ball" in v4p and "ses_cpw_bsf2" in v4p
+
+
+def test_false_alarms_block_a_candidate():
+    from spandan_ml.diagnosis import ENS3, V3, _metrics, pick
+    assert _metrics(["normal", "normal", "bearing_ball"], ["bearing_ball", "normal", "bearing_ball"],
+                    ["bearing_ball", "normal"])["false_alarm_rate"] == 0.5
+
+    def rep(version, acc, fa):
+        main = {"accuracy": acc, "macro_f1": acc, "missed_fault_rate": 0.0, "false_alarm_rate": fa,
+                "per_alert": {"accuracy": acc}}
+        return {"version": version, "leave_one_load_out": main,
+                "grouped_5fold_by_recording": {"accuracy": 0.9, "macro_f1": 0.9}}
+    assert pick(rep(V3, 0.936, 0.0), [rep(ENS3, 0.95, 0.02)])["use"] == V3
+    assert pick(rep(V3, 0.936, 0.0), [rep(ENS3, 0.95, 0.0)])["use"] == ENS3
+
+
+def test_v3_adds_ses_features_only():
+    from spandan_ml.diagnosis import V3, V3_RF, VERSION, build_dataset
+    rows = [{"features": window_features(generate_window(fault, 0.5, seconds=2, seed=i).y, 3200, rpm=2880,
+                                         bearing_model="6205"),
+             "label": fault, "recording_id": f"{fault}{i}", "load_hp": i} for fault in ("none", "bearing_ball")
+            for i in range(2)]
+    v1, v3, rf = (build_dataset(rows, v).feature_names for v in (VERSION, V3, V3_RF))
+    assert len(v1) == 25 and v3 == rf and set(v1) < set(v3)
+    assert all(n.startswith("ses_") for n in set(v3) - set(v1)) and "ball_vs_outer" not in v3
+
+
+def test_fault_size_split_keeps_each_bearing_on_one_side():
+    from spandan_ml.diagnosis import Dataset, fault_size_groups
+    meta = [{"fault_size": z} for z in ("007", "014@6", "021", "007@3", "", "", "", "")]
+    ds = Dataset(np.zeros((8, 1)), np.array(["b"] * 4 + ["normal"] * 4), np.arange(8).astype(str),
+                 np.array([0, 0, 0, 0, 0, 1, 2, 3]), ["x"], meta)
+    g = fault_size_groups(ds)
+    assert list(g[:4]) == ["007", "014", "021", "007"]          # @position ignored: same size, different bearing
+    assert list(g[4:]) == ["007", "014", "021", "007"]          # the one healthy bearing spread by load
+    one = Dataset(ds.X, ds.y, ds.recording, ds.load, ds.feature_names, [{"fault_size": "007"}] * 8)
+    assert fault_size_groups(one) is None
+
+
+def test_alerts_group_non_overlapping_windows_of_one_recording():
+    from spandan_ml.diagnosis import alert_groups
+    rec = np.array(["a"] * 9 + ["b"] * 3)
+    win = np.array(list(range(9)) + [0, 1, 2])
+    assert alert_groups(rec, win, step=2) == [[0, 2, 4], [6, 8], [9, 11]]   # windows 0,2,4 | 6,8 of a; 0,2 of b
+    assert alert_groups(rec, win, step=1, size=3)[:3] == [[0, 1, 2], [3, 4, 5], [6, 7, 8]]
+
+
+def test_candidate_missing_more_faults_is_not_served():
+    from spandan_ml.diagnosis import LONG, V2, VERSION, _metrics, pick
+    m = _metrics(["bearing_ball", "bearing_ball", "normal"], ["normal", "bearing_ball", "normal"],
+                 ["bearing_ball", "normal"])
+    assert m["missed_fault_rate"] == 0.5
+
+    def rep(version, acc, missed, alert):
+        main = {"accuracy": acc, "macro_f1": acc, "missed_fault_rate": missed, "per_alert": {"accuracy": alert}}
+        return {"version": version, "leave_one_load_out": main,
+                "grouped_5fold_by_recording": {"accuracy": 0.85, "macro_f1": 0.82}}
+    v1 = rep(VERSION, 0.874, 0.0, 0.90)
+    out = pick(v1, [rep(V2, 0.95, 0.02, 0.95), rep(LONG, 0.91, 0.0, 0.93)])
+    assert [c["use"] for c in out["candidates"]] == [VERSION, LONG] and out["use"] == LONG
+    assert pick(v1, [rep(LONG, 0.91, 0.0, 0.88)])["use"] == VERSION   # worse per alert
 
 
 def test_predict_returns_unknown_when_unsure(cwru_root, tmp_path):

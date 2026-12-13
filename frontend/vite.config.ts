@@ -18,7 +18,10 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: { port: 5173, proxy: { "/api": proxy, "/health": proxy } },
-    preview: { proxy: { "/api": proxy, "/health": proxy } },
+    // The built app may be opened through a Cloudflare quick tunnel (https, so a phone can install it).
+    // The tunnel makes this proxy, and so the admin token, reachable by anyone with the link: demo data only,
+    // and stop the tunnel after the demo.
+    preview: { proxy: { "/api": proxy, "/health": proxy }, allowedHosts: [".trycloudflare.com"] },
     test: { environment: "node" },
   };
 });

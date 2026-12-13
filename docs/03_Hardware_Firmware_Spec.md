@@ -4,7 +4,7 @@
 
 | Item | Part | Approx. price (₹) | Notes |
 |------|------|------------------|-------|
-| MCU | ESP32-WROOM-32 DevKit (or ESP32-C3 SuperMini) | 350–450 | BLE 4.2/5, enough RAM for chunked streaming |
+| MCU | ESP32-WROOM-32 DevKit (or ESP32-S3 DevKit, or ESP32-C3 SuperMini) | 350–450 | BLE 4.2/5, enough RAM for chunked streaming |
 | Accelerometer | ADXL345 module (SPI) | 150–250 | ±16 g, up to 3,200 Hz ODR, 32-sample FIFO |
 | Mount | 25 mm neodymium pot magnet + M3 stud, or epoxy-bonded steel washer | 100–150 | Magnet on bearing housing; stiff mount = good high-frequency response |
 | Enclosure | Small ABS box, cable gland | 80 | Keep accelerometer outside the box, on the magnet |
@@ -17,15 +17,20 @@
 
 ## 2. Wiring (ESP32 ↔ ADXL345 over SPI)
 
-| ADXL345 | ESP32 |
-|---------|-------|
-| VCC | 3V3 |
-| GND | GND |
-| CS | GPIO 5 |
-| SDO (MISO) | GPIO 19 |
-| SDA (MOSI) | GPIO 23 |
-| SCL (SCLK) | GPIO 18 |
-| INT1 | GPIO 4 (FIFO watermark interrupt) |
+| ADXL345 | ESP32 (WROOM-32) | ESP32-S3 |
+|---------|------------------|----------|
+| VCC | 3V3 | 3V3 |
+| GND | GND | GND |
+| CS | GPIO 5 | GPIO 21 |
+| SDO (MISO) | GPIO 19 | GPIO 41 |
+| SDA (MOSI) | GPIO 23 | GPIO 14 |
+| SCL (SCLK) | GPIO 18 | GPIO 47 |
+| INT1 | GPIO 4 (FIFO watermark interrupt) | GPIO 42 |
+| Status LED | on-board GPIO 2 | on-board IO2 |
+
+The S3 column is for the ESP32-S3 N16R8 camera board (OV3660): the camera, PSRAM, SD slot and USB take GPIO 4–13,
+15–20 and 35–40, so the ADXL345 uses free pins. The firmware picks the pin set for the board it is built for
+(`pio run -e esp32s3`).
 
 SPI clock 5 MHz. Mount the sensor with the Y axis radial (perpendicular to the shaft), the most sensitive direction for bearing and imbalance faults.
 
@@ -42,6 +47,8 @@ SPI clock 5 MHz. Mount the sensor with the Y axis radial (perpendicular to the s
 **Why 3.2 kHz is enough for the target faults:** for a 2,880 RPM motor (48 Hz) with a 6205 bearing, BPFO ≈ 3.58 × 48 ≈ 172 Hz, BPFI ≈ 5.42 × 48 ≈ 260 Hz, BSF ≈ 2.36 × 48 ≈ 113 Hz. Their first few harmonics, 1×/2× shaft (imbalance/misalignment) and 100 Hz electrical line all sit well below 1.6 kHz. Limitation: classic high-frequency envelope demodulation (resonances at 3–10 kHz) is out of reach; we do envelope analysis on the 500–1,500 Hz band instead and state this honestly.
 
 ## 4. Firmware design (PlatformIO, Arduino-ESP32 + NimBLE)
+
+Implemented in `firmware/` (see `firmware/README.md`: wiring, flashing, LED, host tests).
 
 ```
 setup(): init SPI, configure ADXL345 (BW_RATE=0x0F → 3200 Hz, DATA_FORMAT=FULL_RES|±16g, FIFO stream mode, watermark 16)
@@ -63,8 +70,15 @@ Service UUID `6e400001-b5a3-f393-e0a9-e50e24dcca9e` (custom)
 | Characteristic | UUID suffix | Props | Content |
 |----------------|-------------|-------|---------|
 | DATA | `...0003` | Notify | Chunk: `[seq u16][window_id u32][n u16][int16 x,y,z × n]` |
-| CONTROL | `...0002` | Write | Commands: `START`, `STOP`, `SET_PERIOD <s>`, `SET_ODR <hz>`, `IDENTIFY` (blink LED) |
+| CONTROL | `...0002` | Write | Commands: `START`, `STOP`, `NOW` (window now), `SET_PERIOD <s>`, `SET_ODR <hz>`, `IDENTIFY` (blink LED) |
 | STATUS | `...0004` | Read/Notify | `{fw, uptime, odr, period, last_window_id, dropped_chunks}` |
+
+**Chunk framing (what the web app implements, `frontend/src/lib/ble.ts`).** All fields little-endian (ESP32 native).
+`seq` restarts at 0 for every window. Samples are raw ADXL345 full-resolution counts (3.9 mg/count), interleaved x, y, z.
+The window ends with an **end chunk** on DATA: `[seq u16][window_id u32][n=0 u16][count u32][crc32 u32]`, where `count`
+is the samples per axis sent and `crc32` (standard CRC-32, as in zlib) covers all sample bytes of the window in order.
+WINDOW_START is implicit: a new `window_id`. The phone keeps a window only if every `seq` arrived, `count` matches and
+the CRC matches; otherwise it drops the window and counts it. `encodeWindow()` in `ble.ts` is the reference encoder.
 
 Negotiate MTU 247 and 2M PHY where supported. Expected throughput 40–100 KB/s ⇒ a 192 KB window takes 2–5 s, well inside the 60 s period. **Measure this in Phase 1.** If throughput is too low on the target phone: send Y at 3,200 Hz and X/Z decimated to 800 Hz (≈ 96 KB), or compute an FFT on the ESP32 and send spectra.
 

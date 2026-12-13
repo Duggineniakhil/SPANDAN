@@ -41,7 +41,7 @@ from sqlalchemy import any_, func, select, text  # noqa: E402
 from sqlalchemy.orm import Session  # noqa: E402
 
 from app.agent.planner import run_planner  # noqa: E402
-from app.agent.tools import IST, MIN_LEAD, SCRIPT_RANGES, _in_idle_window  # noqa: E402
+from app.agent.tools import IST, MIN_LEAD, SCRIPT_RANGES, _in_idle_window, foreign_scripts  # noqa: E402
 from app.models import (AnomalyEvent, AuditLog, Dealer, Diagnosis, Job, Machine, Mechanic, MechanicSlot, Message,  # noqa: E402
                         Owner, Part, Plan)
 from app.sim.seed import reset  # noqa: E402
@@ -170,6 +170,8 @@ def oracle(db: Session, inc: Incident, now: datetime) -> dict:
 # ---------- checks ----------
 
 def script_ok(textv: str, lang: str) -> bool:
+    if foreign_scripts(textv, lang):
+        return False
     if lang not in SCRIPT_RANGES:
         return bool(textv.strip())
     lo, hi = SCRIPT_RANGES[lang]

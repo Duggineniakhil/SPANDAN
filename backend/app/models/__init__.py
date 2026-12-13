@@ -248,6 +248,7 @@ class Job(Base):
     slot_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mechanic_slots.id"))
     status: Mapped[str] = mapped_column(String(10), default="scheduled")
     job_card: Mapped[dict | None] = mapped_column(JSONB)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the mechanic confirmed the job
 
 
 class FeedbackLabel(Base):

@@ -49,7 +49,7 @@ def _last4(phone: str) -> str:
 def job_view(db: Session, job: Job) -> dict:
     slot = db.get(MechanicSlot, job.slot_id)
     return {"id": job.id, "plan_id": job.plan_id, "status": job.status, "mechanic": db.get(Mechanic, job.mechanic_id).name,
-            "start": slot.start_at, "end": slot.end_at, "job_card": job.job_card}
+            "start": slot.start_at, "end": slot.end_at, "job_card": job.job_card, "accepted_at": job.accepted_at}
 
 
 def event_jobs(db: Session, event_id: uuid.UUID) -> list[dict]:

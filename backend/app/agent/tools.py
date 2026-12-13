@@ -34,6 +34,15 @@ SCRIPT_RANGES = {c: (d["script"]["from"], d["script"]["to"]) for c, d in LOCALES
 SCRIPT_NAMES = {c: d["script"]["name"] for c, d in LOCALES.items() if d["script"]}
 
 
+def foreign_scripts(text: str, lang: str) -> list[str]:
+    """Indian scripts in the text other than the owner's own (e.g. a Hindi word in Devanagari inside a
+    Kannada message). English letters are fine: part codes and shop names are written that way."""
+    own = SCRIPT_RANGES.get(lang)
+    found = {(lo, hi): SCRIPT_NAMES[c].split(" (")[0] for c, (lo, hi) in SCRIPT_RANGES.items()
+             if (lo, hi) != own and any(lo <= ch <= hi for ch in text)}  # keyed by range: Hindi and Marathi share one
+    return sorted(set(found.values()))
+
+
 class EventClosed(Exception):
     """The event stopped waiting for a plan while the agent worked (e.g. the owner marked a false
     alarm). Not a model mistake: the planner stops instead of trying another provider."""
@@ -306,6 +315,9 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
         if letters and native / letters < 0.6:
             errors.append(f"voice_script must be written in {SCRIPT_NAMES[lang]}, not in English letters "
                           f"(transliteration is not accepted)")
+    if text and (other := foreign_scripts(text, lang)):
+        errors.append(f"voice_script mixes in letters from another language ({', '.join(other)}): write every word "
+                      f"in {SCRIPT_NAMES.get(lang, 'English')}")
     if not re.search(r"\d", text):
         errors.append("voice_script must say the cost and the date/time")
 

@@ -1,0 +1,338 @@
+{
+  "version": "diagnosis-hgb-v1-w5",
+  "class_weight": null,
+  "classes": [
+    "bearing_ball",
+    "bearing_inner",
+    "bearing_outer",
+    "normal"
+  ],
+  "n_windows": 430,
+  "n_recordings": 55,
+  "features": [
+    "band_0_25",
+    "band_1000_1600",
+    "band_150_300",
+    "band_25_75",
+    "band_300_600",
+    "band_600_1000",
+    "band_75_150",
+    "crest",
+    "env_prom_bearing_ball",
+    "env_prom_bearing_inner",
+    "env_prom_bearing_outer",
+    "env_to_rms",
+    "half_order_ratio",
+    "harmonic_richness",
+    "kurtosis",
+    "ratio_2x_1x",
+    "rule_bearing_ball",
+    "rule_bearing_inner",
+    "rule_bearing_outer",
+    "rule_imbalance",
+    "rule_looseness",
+    "rule_misalignment",
+    "skew",
+    "spectral_centroid",
+    "spectral_flatness"
+  ],
+  "leave_one_load_out": {
+    "n": 430,
+    "missed_fault_rate": 0.0098,
+    "accuracy": 0.8814,
+    "macro_f1": 0.8518,
+    "confusion": {
+      "labels": [
+        "bearing_ball",
+        "bearing_inner",
+        "bearing_outer",
+        "normal"
+      ],
+      "matrix": [
+        [
+          53,
+          3,
+          13,
+          3
+        ],
+        [
+          14,
+          52,
+          6,
+          0
+        ],
+        [
+          6,
+          6,
+          150,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          124
+        ]
+      ]
+    },
+    "unknown_rate": 0.1093,
+    "accuracy_when_confident": 0.9191,
+    "per_alert": {
+      "n": 62,
+      "missed_fault_rate": 0.0,
+      "accuracy": 0.871,
+      "macro_f1": 0.8604,
+      "confusion": {
+        "labels": [
+          "bearing_ball",
+          "bearing_inner",
+          "bearing_outer",
+          "normal"
+        ],
+        "matrix": [
+          [
+            9,
+            1,
+            2,
+            0
+          ],
+          [
+            2,
+            9,
+            1,
+            0
+          ],
+          [
+            1,
+            1,
+            25,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            11
+          ]
+        ]
+      },
+      "windows_per_alert": 3
+    }
+  },
+  "grouped_5fold_by_recording": {
+    "n": 430,
+    "missed_fault_rate": 0.0,
+    "accuracy": 0.9,
+    "macro_f1": 0.8807,
+    "confusion": {
+      "labels": [
+        "bearing_ball",
+        "bearing_inner",
+        "bearing_outer",
+        "normal"
+      ],
+      "matrix": [
+        [
+          57,
+          2,
+          13,
+          0
+        ],
+        [
+          10,
+          56,
+          6,
+          0
+        ],
+        [
+          12,
+          0,
+          150,
+          0
+        ],
+        [
+          0,
+          0,
+          0,
+          124
+        ]
+      ]
+    },
+    "unknown_rate": 0.0744,
+    "accuracy_when_confident": 0.9045,
+    "per_alert": {
+      "n": 62,
+      "missed_fault_rate": 0.0,
+      "accuracy": 0.871,
+      "macro_f1": 0.8618,
+      "confusion": {
+        "labels": [
+          "bearing_ball",
+          "bearing_inner",
+          "bearing_outer",
+          "normal"
+        ],
+        "matrix": [
+          [
+            9,
+            1,
+            2,
+            0
+          ],
+          [
+            2,
+            9,
+            1,
+            0
+          ],
+          [
+            2,
+            0,
+            25,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            11
+          ]
+        ]
+      },
+      "windows_per_alert": 3
+    }
+  },
+  "leave_one_fault_size_out": {
+    "n": 430,
+    "missed_fault_rate": 0.0621,
+    "accuracy": 0.7279,
+    "macro_f1": 0.7031,
+    "confusion": {
+      "labels": [
+        "bearing_ball",
+        "bearing_inner",
+        "bearing_outer",
+        "normal"
+      ],
+      "matrix": [
+        [
+          41,
+          1,
+          13,
+          17
+        ],
+        [
+          22,
+          42,
+          6,
+          2
+        ],
+        [
+          20,
+          0,
+          142,
+          0
+        ],
+        [
+          0,
+          0,
+          36,
+          88
+        ]
+      ]
+    },
+    "unknown_rate": 0.3,
+    "accuracy_when_confident": 0.8505,
+    "per_alert": {
+      "n": 62,
+      "missed_fault_rate": 0.0392,
+      "accuracy": 0.7419,
+      "macro_f1": 0.7229,
+      "confusion": {
+        "labels": [
+          "bearing_ball",
+          "bearing_inner",
+          "bearing_outer",
+          "normal"
+        ],
+        "matrix": [
+          [
+            8,
+            0,
+            2,
+            2
+          ],
+          [
+            4,
+            7,
+            1,
+            0
+          ],
+          [
+            4,
+            0,
+            23,
+            0
+          ],
+          [
+            0,
+            0,
+            3,
+            8
+          ]
+        ]
+      },
+      "windows_per_alert": 3
+    }
+  },
+  "rules_only": {
+    "n": 430,
+    "missed_fault_rate": 0.4314,
+    "accuracy": 0.6814,
+    "macro_f1": 0.5732,
+    "confusion": {
+      "labels": [
+        "bearing_ball",
+        "bearing_inner",
+        "bearing_outer",
+        "normal"
+      ],
+      "matrix": [
+        [
+          0,
+          0,
+          5,
+          67
+        ],
+        [
+          0,
+          48,
+          0,
+          24
+        ],
+        [
+          0,
+          0,
+          121,
+          41
+        ],
+        [
+          0,
+          0,
+          0,
+          124
+        ]
+      ]
+    }
+  },
+  "dataset": "CWRU drive end, resampled to 3.2 kHz",
+  "window_s": 5.0,
+  "hop_s": 1.0,
+  "recordings": {
+    "normal": 4,
+    "bearing_inner": 12,
+    "bearing_outer": 27,
+    "bearing_ball": 12
+  },
+  "runtime_s": 385.3
+}

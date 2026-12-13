@@ -58,6 +58,9 @@ Tests use the `spandan_test` database and wipe it between tests.
 | GET | `/api/v1/fleet` / `/api/v1/stats` | Judge dashboard: all machines at a glance; headline numbers |
 | POST | `/api/v1/sim/reset` | Recreate sandbox dealers, parts, mechanics, calendars |
 | GET | `/api/v1/sim/messages?to_kind=` | What the sandbox dealers / mechanics were sent |
+| GET | `/api/v1/mechanics` | Sandbox mechanics with open-job counts (admin token) |
+| GET | `/api/v1/mechanics/{id}/jobs` | A mechanic's jobs: machine, fault, time, part to collect, pay (admin token) |
+| POST | `/api/v1/mechanics/{id}/jobs/{job_id}/accept` | The mechanic confirms a booked job; changes nothing the owner approved (admin token) |
 
 ## Coordinator agent
 

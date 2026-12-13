@@ -82,3 +82,24 @@ describe.each([
     expect(healthIndex(baseline, s)).toBeGreaterThan(40);
   });
 });
+
+describe("silent sensor (M1-18)", () => {
+  it("warns once after the gap, not before, and clears when readings come back", async () => {
+    const { SilenceWatch } = await import("./gateway");
+    const w = new SilenceWatch(5000, 0);
+    expect(w.check(4999)).toBeNull();
+    expect(w.check(5000)).toBe("silent");
+    expect(w.check(9000)).toBeNull(); // warned once, not every tick
+    expect(w.silent).toBe(true);
+    expect(w.seen(9500)).toBe("back");
+    expect(w.seen(9600)).toBeNull();
+    expect(w.check(14000)).toBeNull(); // the gap restarts from the last reading
+  });
+
+  it("does not count a pause as silence", async () => {
+    const { SilenceWatch } = await import("./gateway");
+    const w = new SilenceWatch(5000, 0);
+    w.restart(60_000); // resumed after a minute's pause
+    expect(w.check(61_000)).toBeNull();
+  });
+});

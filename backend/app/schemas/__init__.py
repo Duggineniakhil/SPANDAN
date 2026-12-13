@@ -210,6 +210,46 @@ class JobOut(BaseModel):
     start: datetime
     end: datetime
     job_card: dict | None = None
+    accepted_at: datetime | None = None  # when the mechanic confirmed it (mechanic screen)
+
+
+class MechanicOut(BaseModel):
+    id: uuid.UUID
+    name: str
+    phone: str          # sandbox mechanics only (fictional); the screen files job cards from this number
+    skills: list[str]
+    rate_inr: int
+    sandbox: bool
+    open_jobs: int
+
+
+class MechanicPart(BaseModel):
+    part_code: str
+    description: str | None = None
+    qty: int
+    dealer: str
+    price_inr: int
+    payment: str | None = None
+
+
+class MechanicMachine(BaseModel):
+    name: str
+    motor_rpm: int | None = None
+    bearing_model: str | None = None
+
+
+class MechanicJobOut(JobOut):
+    event_id: uuid.UUID
+    machine: MechanicMachine
+    owner_name: str
+    owner_phone_last4: str
+    owner_language: str
+    fault_code: str | None = None
+    evidence: str | None = None
+    predicted_fault: str | None = None
+    summary_en: str = ""
+    rate_inr: int | None = None
+    part: MechanicPart | None = None
 
 
 class AnomalyEventDetail(AnomalyEventOut):
