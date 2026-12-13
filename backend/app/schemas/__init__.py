@@ -310,6 +310,53 @@ class FalseAlarmOut(BaseModel):
     cancelled_plan_id: uuid.UUID | None = None
 
 
+class OwnerFixedIn(StrictModel):
+    from_phone: str = Field(min_length=10, max_length=20, description="Owner's registered number")
+    problem: ActualFault = Field(description="What the problem was")
+    description: str = Field(default="", max_length=1000, description="What the owner did")
+    parts: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(default=[], max_length=10)
+    cost_inr: int | None = Field(default=None, ge=0, le=10_000_000)
+
+    @model_validator(mode="after")
+    def _other_needs_words(self):
+        if self.problem == "other" and not self.description.strip():
+            raise ValueError("Please say what the problem was")
+        return self
+
+
+class MaintenanceIn(OwnerFixedIn):
+    done_at: AwareDatetime | None = Field(default=None, description="When it was done; not in the future")
+    relearn: bool = Field(default=True, description="Learn the machine's normal vibration again")
+
+    @field_validator("done_at")
+    @classmethod
+    def _not_future(cls, v):
+        if v is not None and v > datetime.now(v.tzinfo):
+            raise ValueError("done_at cannot be in the future")
+        return v
+
+
+class MaintenanceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: uuid.UUID
+    machine_id: uuid.UUID
+    event_id: uuid.UUID | None
+    done_by: Literal["owner", "mechanic"]
+    problem: str
+    description: str
+    parts: list[str]
+    cost_inr: int | None
+    done_at: datetime
+    created_at: datetime
+
+
+class OwnerFixedOut(BaseModel):
+    event: AnomalyEventOut
+    machine_state: str  # "baseline": the phone must learn normal again
+    record: MaintenanceOut
+    cancelled_plan_id: uuid.UUID | None = None
+
+
 class PlannerResultOut(BaseModel):
     status: Literal["planned", "failed", "skipped"]
     plan_id: uuid.UUID | None = None

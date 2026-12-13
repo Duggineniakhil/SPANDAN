@@ -13,7 +13,8 @@
   "could_not_plan": "{machine} is vibrating unusually. We could not prepare a repair plan automatically. Please call a mechanic.",
   "inspection": "{machine} is vibrating unusually, but the cause is not clear. Please get it inspected by a mechanic.",
   "job_done": "Repair of {machine} is done: {fault}. The sensor is now learning the machine's normal vibration again. Run the machine as usual.",
-  "false_alarm": "Okay, the alert on {machine} is marked as a false alarm. Nothing was booked. Alerts for this machine are now a little less sensitive."
+  "false_alarm": "Okay, the alert on {machine} is marked as a false alarm. Nothing was booked. Alerts for this machine are now a little less sensitive.",
+  "owner_fixed": "Okay, the alert on {machine} is closed: you fixed it yourself ({fault}). The sensor is now learning the machine's normal vibration again. Run the machine as usual."
  },
  "faults": {
   "bearing_outer": "bearing outer-race wear",

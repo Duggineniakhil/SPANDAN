@@ -1,12 +1,25 @@
 """Repair feedback endpoints (M2-32, M2-33)."""
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db import get_db
-from app.feedback import FeedbackError, job_view, mark_false_alarm, submit_job_card
-from app.schemas import AnomalyEventOut, FalseAlarmIn, FalseAlarmOut, JobCardIn, JobCardOut, JobOut
+from app.feedback import FeedbackError, job_view, log_maintenance, mark_false_alarm, owner_fixed, submit_job_card
+from app.models import Machine, MaintenanceRecord
+from app.schemas import (
+    AnomalyEventOut,
+    FalseAlarmIn,
+    FalseAlarmOut,
+    JobCardIn,
+    JobCardOut,
+    JobOut,
+    MaintenanceIn,
+    MaintenanceOut,
+    OwnerFixedIn,
+    OwnerFixedOut,
+)
 
 router = APIRouter(tags=["feedback"])
 
@@ -38,3 +51,41 @@ def false_alarm(event_id: uuid.UUID, body: FalseAlarmIn, db: Session = Depends(g
     return FalseAlarmOut(event=AnomalyEventOut.model_validate(r.event), machine_state=m.state,
                          anomaly_threshold=m.anomaly_threshold, threshold_base=m.threshold_base,
                          threshold_raise_pct=round(r.raise_pct * 100, 1), cancelled_plan_id=r.cancelled_plan_id)
+
+
+@router.post("/alerts/{event_id}/owner-fixed", response_model=OwnerFixedOut)
+def owner_fixed_route(event_id: uuid.UUID, body: OwnerFixedIn, db: Session = Depends(get_db)) -> OwnerFixedOut:
+    """Owner repaired the machine without a mechanic. Only from the owner's number (403), only while the
+    alert is open (409) and nobody is booked (409). Withdraws an unapproved plan, stores what was done and
+    the cost, and puts the machine into a new baseline."""
+    try:
+        event, machine, record, cancelled = owner_fixed(
+            db, event_id, from_phone=body.from_phone, problem=body.problem, description=body.description,
+            parts=body.parts, cost_inr=body.cost_inr)
+    except FeedbackError as e:
+        raise HTTPException(e.status, e.message)
+    return OwnerFixedOut(event=AnomalyEventOut.model_validate(event), machine_state=machine.state,
+                         record=MaintenanceOut.model_validate(record), cancelled_plan_id=cancelled)
+
+
+@router.post("/machines/{machine_id}/maintenance", response_model=MaintenanceOut, status_code=201)
+def add_maintenance(machine_id: uuid.UUID, body: MaintenanceIn, db: Session = Depends(get_db)) -> MaintenanceOut:
+    """A repair the owner did with no alert. Owner's number only (403); refused while an alert is open (409)."""
+    try:
+        _, record = log_maintenance(db, machine_id, from_phone=body.from_phone, problem=body.problem,
+                                    description=body.description, parts=body.parts, cost_inr=body.cost_inr,
+                                    done_at=body.done_at, relearn=body.relearn)
+    except FeedbackError as e:
+        raise HTTPException(e.status, e.message)
+    return MaintenanceOut.model_validate(record)
+
+
+@router.get("/machines/{machine_id}/maintenance", response_model=list[MaintenanceOut])
+def list_maintenance(machine_id: uuid.UUID, limit: int = Query(20, ge=1, le=200),
+                     db: Session = Depends(get_db)) -> list[MaintenanceRecord]:
+    """Repairs and service on this machine, newest first."""
+    if db.get(Machine, machine_id) is None:
+        raise HTTPException(404, "Machine not found")
+    return list(db.scalars(select(MaintenanceRecord).where(MaintenanceRecord.machine_id == machine_id)
+                           .order_by(MaintenanceRecord.done_at.desc(), MaintenanceRecord.created_at.desc())
+                           .limit(limit)))

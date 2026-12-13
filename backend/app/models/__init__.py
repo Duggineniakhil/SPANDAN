@@ -285,6 +285,27 @@ class FeedbackLabel(Base):
     created_at: Mapped[datetime] = _created_at()
 
 
+class MaintenanceRecord(Base):
+    """A repair or service: by the owner (with or without an alert) or by a mechanic's job card."""
+
+    __tablename__ = "maintenance_records"
+    __table_args__ = (
+        CheckConstraint(_in("done_by", ("owner", "mechanic")), name="done_by_valid"),
+        CheckConstraint("cost_inr IS NULL OR cost_inr >= 0", name="cost_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    machine_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("machines.id"), index=True)
+    event_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("anomaly_events.id"))
+    done_by: Mapped[str] = mapped_column(String(10))
+    problem: Mapped[str] = mapped_column(String(40))  # ActualFault value
+    description: Mapped[str] = mapped_column(Text, default="")
+    parts: Mapped[list] = mapped_column(JSONB, default=list)
+    cost_inr: Mapped[int | None] = mapped_column(Integer)
+    done_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+
+
 class AuditLog(Base):
     """Append-only. A database trigger (see migration) blocks UPDATE and DELETE."""
 

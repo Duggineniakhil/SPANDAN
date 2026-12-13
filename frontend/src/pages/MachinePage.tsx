@@ -5,6 +5,7 @@ import { useSearchParams } from "react-router-dom";
 import { HealthRing, healthColor } from "../components/Charts";
 import { useChartColors } from "../lib/theme";
 import MachineFrame from "../components/MachineFrame";
+import MaintenanceCard from "../components/MaintenanceCard";
 import OwnerView from "../components/OwnerView";
 import RepairPanel from "../components/RepairPanel";
 import RunHoursCard from "../components/RunHoursCard";
@@ -35,8 +36,10 @@ export default function MachinePage() {
         if (ownerView && owner) {
           return (
             <>
-              <OwnerView machine={machine} owner={owner} state={state} onFalseAlarm={(t, pct) => gw.applyThreshold(t, pct)} />
+              <OwnerView machine={machine} owner={owner} state={state} onFalseAlarm={(t, pct) => gw.applyThreshold(t, pct)}
+                onRepaired={() => void gw.afterRepair()} />
               <RunHoursCard machineId={machine.id} />
+              <MaintenanceCard machineId={machine.id} phone={owner.phone} onRepaired={() => void gw.afterRepair()} />
             </>
           );
         }
@@ -86,6 +89,7 @@ export default function MachinePage() {
             )}
 
             <RunHoursCard machineId={machine.id} />
+            {owner && <MaintenanceCard machineId={machine.id} phone={owner.phone} onRepaired={() => void gw.afterRepair()} />}
           </div>
         );
       }}

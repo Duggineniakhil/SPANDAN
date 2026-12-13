@@ -77,6 +77,9 @@ Response: `{"accepted": 58, "duplicates": 2, "rejected": []}`. Rows with an exis
 |--------|------|---------|
 | POST | `/jobs/{id}/job-card` | `{actual_fault, parts_replaced[], notes, from_phone}` (booked mechanic's or owner's number) → `{job, event_status: "resolved", machine_state: "baseline", diagnosis_correct}`. Stores the label, resolves the alert, starts a new baseline. 403 other number, 409 already submitted. Job ids: `GET /events/{id}` → `jobs` |
 | POST | `/alerts/{id}/false-alarm` | `{from_phone, note}` (owner) → `{event, machine_state, anomaly_threshold, threshold_base, threshold_raise_pct, cancelled_plan_id}`. Withdraws a pending plan; threshold = base × (1 + 5 % × false alarms since the last baseline, max 30 %). 409 if closed or a mechanic is already booked |
+| POST | `/alerts/{id}/owner-fixed` | `{from_phone, problem: ActualFault, description ≤1000, parts[≤10 × ≤40], cost_inr ≥0}` (owner) → `{event, machine_state, record, cancelled_plan_id}`. "I fixed it myself": event resolved, draft/pending plan cancelled and slot freed, label source `owner_fix`, a `maintenance_records` row (`done_by` owner), machine goes to baseline, owner message `owner_fixed`. `problem` = `other` needs a description (422). 403 other number; 409 if closed or a mechanic is already booked |
+| POST | `/machines/{id}/maintenance` | Same body + `done_at` (optional, not in the future) + `relearn` (default true) → `MaintenanceRecord`, 201. A fix with no alert; `event_id` null. 403 other number; 409 while the machine has an open alert |
+| GET | `/machines/{id}/maintenance?limit=20` | `MaintenanceRecord[]`, newest first: `{id, machine_id, event_id, done_by, problem, description, parts, cost_inr, done_at, created_at}`. A mechanic's job card also adds a row (`done_by` mechanic, `cost_inr` = the plan's total) |
 
 ### Audit & admin
 | Method | Path | Purpose |
@@ -177,6 +180,14 @@ CREATE TABLE feedback_labels (
   id UUID PRIMARY KEY, machine_id UUID, event_id UUID NULL, label TEXT, -- fault name | false_alarm
   source TEXT, created_at TIMESTAMPTZ DEFAULT now()
 );
+
+CREATE TABLE maintenance_records (     -- owner fixes, logged repairs and job cards; cost feeds weekly reports
+  id UUID PRIMARY KEY, machine_id UUID REFERENCES machines(id), event_id UUID NULL REFERENCES anomaly_events(id),
+  done_by TEXT CHECK (done_by IN ('owner','mechanic')), problem TEXT,   -- ActualFault value
+  description TEXT, parts JSONB, cost_inr INT NULL CHECK (cost_inr >= 0),
+  done_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now()
+);
+CREATE INDEX ON maintenance_records (machine_id);
 
 CREATE TABLE audit_log (               -- append-only; no UPDATE/DELETE grants for the app user
   id BIGSERIAL PRIMARY KEY, ts TIMESTAMPTZ DEFAULT now(), actor TEXT,   -- system|agent|owner|mechanic|operator

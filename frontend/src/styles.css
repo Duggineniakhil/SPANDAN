@@ -738,3 +738,16 @@ p { line-height: 1.6; margin: 0; }
 .run-val { font-family: var(--mono); text-align: right; }
 .run-cut { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); }
 @media (max-width: 520px) { .run-days li { grid-template-columns: 70px 1fr 72px; } .run-cut { display: none; } }
+
+/* Repairs & maintenance (MaintenanceCard) */
+.monitor-grid > .maint-card { grid-column: 1 / -1; }
+.maint-card { max-width: 100%; }
+.maint-card .card-head .btn { padding: 6px 10px; }
+.job-card textarea { background: var(--field); color: var(--text); border: 1px solid var(--line-2); padding: 8px 10px; font: inherit; resize: vertical; }
+.fix-form { margin-bottom: 12px; }
+.fix-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.maint-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.maint-list li { display: grid; grid-template-columns: 96px 70px 1fr auto; align-items: baseline; gap: 10px; font-size: 0.9rem; padding-top: 8px; border-top: 1px solid var(--line); }
+.maint-date, .maint-who { color: var(--muted); font-size: 0.85rem; }
+.maint-cost { font-family: var(--mono); }
+@media (max-width: 520px) { .maint-list li { grid-template-columns: 1fr auto; } .maint-what { grid-column: 1 / -1; order: 3; } }

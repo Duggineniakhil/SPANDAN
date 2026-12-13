@@ -109,6 +109,14 @@ export type ActualFault =
   | "bearing_outer" | "bearing_inner" | "bearing_ball" | "imbalance" | "misalignment" | "looseness"
   | "no_fault_found" | "other";
 
+export interface OwnerFixBody {
+  from_phone: string; problem: ActualFault; description: string; parts: string[]; cost_inr: number | null;
+}
+export interface MaintenanceRecord {
+  id: string; machine_id: string; event_id: string | null; done_by: "owner" | "mechanic"; problem: string;
+  description: string; parts: string[]; cost_inr: number | null; done_at: string; created_at: string;
+}
+
 export interface JobCard {
   actual_fault: ActualFault;
   parts_replaced: string[];
@@ -372,6 +380,11 @@ export const api = {
     request<MechanicJob>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/accept`, { method: "POST", admin: true }),
   falseAlarm: (eventId: string, from_phone: string, note = "") =>
     post<FalseAlarmResult>(`/api/v1/alerts/${eventId}/false-alarm`, { from_phone, note }),
+  ownerFixed: (eventId: string, body: OwnerFixBody) =>
+    post<{ event: { status: string }; machine_state: string; record: MaintenanceRecord }>(`/api/v1/alerts/${eventId}/owner-fixed`, body),
+  logMaintenance: (machineId: string, body: OwnerFixBody & { relearn?: boolean }) =>
+    post<MaintenanceRecord>(`/api/v1/machines/${machineId}/maintenance`, body),
+  maintenance: (machineId: string, limit = 20) => request<MaintenanceRecord[]>(`/api/v1/machines/${machineId}/maintenance?limit=${limit}`),
   // Voice (Gnani on the server): the note is an OGG/Opus file; the reply is the owner's recording.
   voiceNoteUrl: (planId: string) => `/api/v1/plans/${planId}/voice-note`,
   voiceReply: async (planId: string, audio: Blob, from_phone: string): Promise<VoiceReply> => {

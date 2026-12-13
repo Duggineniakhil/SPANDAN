@@ -18,7 +18,7 @@ from app.approval.messages import fault_text, notify_owner
 from app.approval.state import release_slot, transition
 from app.audit import audit
 from app.events import OPEN_STATUSES
-from app.models import AnomalyEvent, Diagnosis, FeedbackLabel, Job, Machine, Mechanic, MechanicSlot, Owner, Plan
+from app.models import AnomalyEvent, Diagnosis, FeedbackLabel, Job, Machine, MaintenanceRecord, Mechanic, MechanicSlot, Owner, Plan
 
 # FOR NO KEY UPDATE: we change status columns, never keys, so we must not wait on rows that merely
 # reference these (e.g. the agent's quotes hold a key-share lock on the event while it plans).
@@ -114,10 +114,103 @@ def submit_job_card(db: Session, job_id: uuid.UUID, *, actual_fault: str, parts_
     audit(db, actor="system", action="baseline_started", entity="machine", entity_id=machine.id,
           details={"from_state": previous, "reason": "repair done (job card)", "job_id": str(job.id)})
 
+    db.add(MaintenanceRecord(id=uuid.uuid4(), machine_id=machine.id, event_id=event.id, done_by="mechanic",
+                             problem=actual_fault, description=notes, parts=parts_replaced,
+                             cost_inr=plan.total_cost_inr, done_at=now))
+
     notify_owner(db, owner, "job_done", event_id=event.id, machine=machine.name,
                  fault=fault_text(actual_fault, owner.language))
     db.commit()
     return JobCardResult(job, event, machine, correct)
+
+
+# ---------- owner fixed it / maintenance log ----------
+
+def _relearn(db: Session, machine: Machine, now: datetime, reason: str) -> None:
+    previous = machine.state
+    machine.state, machine.baseline_started_at, machine.baseline_done_at = "baseline", now, None
+    audit(db, actor="system", action="baseline_started", entity="machine", entity_id=machine.id,
+          details={"from_state": previous, "reason": reason})
+
+
+def owner_fixed(db: Session, event_id: uuid.UUID, *, from_phone: str, problem: str, description: str,
+                parts: list[str], cost_inr: int | None) -> tuple[AnomalyEvent, Machine, MaintenanceRecord, uuid.UUID | None]:
+    event = db.get(AnomalyEvent, event_id, with_for_update=NO_KEY)
+    if event is None:
+        raise FeedbackError(404, "Alert not found")
+    machine = db.get(Machine, event.machine_id, with_for_update=NO_KEY)
+    owner = db.get(Owner, machine.owner_id)
+
+    def refuse(status: int, message: str, **details) -> FeedbackError:
+        return _refuse(db, status, message, action="owner_fixed_refused", entity="anomaly_event",
+                       entity_id=event.id, **details)
+
+    if not same_number(from_phone, owner.phone):
+        raise refuse(403, "Not accepted: only the owner's registered number can say the machine is fixed",
+                     from_phone_last4=_last4(from_phone))
+    if event.status not in OPEN_STATUSES:
+        raise refuse(409, f"The alert is already '{event.status}'")
+    plans = db.scalars(select(Plan).where(Plan.event_id == event.id).with_for_update(key_share=True)).all()
+    if any(p.state in ("approved", "executed") for p in plans):
+        raise refuse(409, "A mechanic is already booked for this alert; their job card will record the repair")
+
+    cancelled = None
+    for p in plans:
+        if p.state in ("draft", "pending"):
+            transition(db, p, "cancelled", actor="owner", details={"reason": "owner fixed it"})
+            release_slot(db, p)
+            cancelled = p.id
+
+    now = datetime.now(UTC)
+    event.status = "resolved"
+    db.add(FeedbackLabel(id=uuid.uuid4(), machine_id=machine.id, event_id=event.id, label=problem,
+                         source="owner_fix", created_at=now))
+    record = MaintenanceRecord(id=uuid.uuid4(), machine_id=machine.id, event_id=event.id, done_by="owner",
+                               problem=problem, description=description, parts=parts, cost_inr=cost_inr, done_at=now)
+    db.add(record)
+    _relearn(db, machine, now, "owner fixed it")
+    audit(db, actor="owner", action="owner_fixed", entity="anomaly_event", entity_id=event.id,
+          details={"problem": problem, "parts": parts, "cost_inr": cost_inr, "record_id": str(record.id),
+                   "cancelled_plan_id": str(cancelled) if cancelled else None})
+    notify_owner(db, owner, "owner_fixed", event_id=event.id, machine=machine.name,
+                 fault=fault_text(problem, owner.language))
+    db.commit()
+    return event, machine, record, cancelled
+
+
+def log_maintenance(db: Session, machine_id: uuid.UUID, *, from_phone: str, problem: str, description: str,
+                    parts: list[str], cost_inr: int | None, done_at: datetime | None = None,
+                    relearn: bool = True) -> tuple[Machine, MaintenanceRecord]:
+    machine = db.get(Machine, machine_id, with_for_update=NO_KEY)
+    if machine is None:
+        raise FeedbackError(404, "Machine not found")
+    owner = db.get(Owner, machine.owner_id)
+
+    def refuse(status: int, message: str, **details) -> FeedbackError:
+        return _refuse(db, status, message, action="maintenance_refused", entity="machine",
+                       entity_id=machine.id, **details)
+
+    if not same_number(from_phone, owner.phone):
+        raise refuse(403, "Not accepted: only the owner's registered number can log maintenance",
+                     from_phone_last4=_last4(from_phone))
+    if db.scalar(select(AnomalyEvent.id).where(AnomalyEvent.machine_id == machine.id,
+                                               AnomalyEvent.status.in_(OPEN_STATUSES)).limit(1)):
+        raise refuse(409, "There is an open alert: use 'I fixed it' on that alert")
+
+    now = datetime.now(UTC)
+    record = MaintenanceRecord(id=uuid.uuid4(), machine_id=machine.id, event_id=None, done_by="owner",
+                               problem=problem, description=description, parts=parts, cost_inr=cost_inr,
+                               done_at=done_at or now)
+    db.add(record)
+    db.add(FeedbackLabel(id=uuid.uuid4(), machine_id=machine.id, event_id=None, label=problem,
+                         source="owner_fix", created_at=now))
+    if relearn:
+        _relearn(db, machine, now, "maintenance logged")
+    audit(db, actor="owner", action="maintenance_logged", entity="machine", entity_id=machine.id,
+          details={"problem": problem, "parts": parts, "cost_inr": cost_inr, "record_id": str(record.id),
+                   "relearn": relearn})
+    db.commit()
+    return machine, record
 
 
 # ---------- false alarm (M2-33) ----------
