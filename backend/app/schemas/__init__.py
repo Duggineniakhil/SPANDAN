@@ -1,4 +1,5 @@
 """Request/response schemas (contract C2, doc 07 §1)."""
+import re
 import uuid
 from datetime import datetime
 from typing import Annotated, Literal
@@ -532,3 +533,33 @@ class StatsOut(BaseModel):
     alert_to_plan_median_s: float | None  # event opened → first plan waiting for the owner
     voice_decisions: int
     tap_decisions: int
+
+
+# ---------- Owner reports, Telegram, email ----------
+
+class ReportSettingsIn(StrictModel):
+    email: str | None = Field(default=None, max_length=254, description="null removes it")
+    report_frequency: Literal["off", "daily", "weekly", "monthly"] | None = None
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str | None) -> str | None:
+        v = (v or "").strip() or None
+        if v and not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", v):
+            raise ValueError("not a valid email address")
+        return v
+
+
+class ReportSettingsOut(BaseModel):
+    email: str | None
+    report_frequency: str
+    telegram_linked: bool
+    telegram_bot: str | None
+    email_enabled: bool
+    telegram_enabled: bool
+
+
+class TelegramLinkOut(BaseModel):
+    code: str
+    url: str
+    expires_at: datetime

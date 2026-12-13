@@ -9,7 +9,7 @@ one LLM agent drafts a repair plan → owner approves by voice (Kannada/Hindi). 
 - Commits authored by the user only. **No `Co-Authored-By: Claude` or any AI attribution.**
 
 ## Layout
-- `backend/` FastAPI + SQLAlchemy 2 + Alembic + Postgres. `app/{api,analytics,agent,approval,voice,sms,sim}`.
+- `backend/` FastAPI + SQLAlchemy 2 + Alembic + Postgres. `app/{api,analytics,agent,approval,voice,sms,sim}`, `app/reports.py`, `app/telegram.py`.
 - `frontend/` React 19 + Vite + TS; stands in for the phone gateway.
 - `ml/` training/eval code; models trained on Kaggle; artifacts in `ml/results`.
 - `firmware/` ESP32 + ADXL345 sensor node (PlatformIO); `include/frame.h` (BLE framing) and `include/runlog.h` (minute run log, power cuts) are shared with host tests.
@@ -39,8 +39,10 @@ cd frontend && npx vitest run && npx tsc -b
   (`POST /owners/{id}/devices`, stored hashed, revocable) that only reaches its own owner. `app/security.py`
   resolves ids in path/query/body to an owner; routes naming no id are admin-only (default deny).
   Exception: `POST /api/v1/webhooks/twilio` has no token; it is trusted only by Twilio's signature.
-- Owner messages reach the phone via an outbox (`app/sms/delivery.py`); text replies use the same
-  intent rules and `decide()` as voice and taps.
+- Owner messages reach the phone via an outbox (`app/sms/delivery.py` for Twilio, `app/telegram.py` for Telegram,
+  per-channel rows in `message_deliveries`); text replies (SMS, WhatsApp, Telegram) use the same intent rules and
+  `decide()` as voice and taps. A Telegram chat counts as the owner only after `/start <code>` from the app.
+- Reports (`app/reports.py`): money saved is an estimate from settings, always labelled "estimated".
 - Owner phone is returned masked (last 4); the web app keeps the full number in its local session.
 
 ## Style

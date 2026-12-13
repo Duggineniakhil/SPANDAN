@@ -4,12 +4,13 @@ Location is stored as lat/lng floats instead of PostGIS GEOGRAPHY to keep the
 prototype free of the PostGIS extension.
 """
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -33,6 +34,9 @@ JOB_STATUSES = ("scheduled", "done", "no_show")
 AUDIT_ACTORS = ("system", "agent", "owner", "mechanic", "operator", "device")
 MESSAGE_RECIPIENTS = ("owner", "dealer", "mechanic")
 RAW_WINDOW_KINDS = ("baseline", "alert")
+REPORT_FREQUENCIES = ("off", "daily", "weekly", "monthly")
+REPORT_PERIODS = ("daily", "weekly", "monthly")
+DELIVERY_CHANNELS = ("telegram", "email")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -53,7 +57,8 @@ class Base(DeclarativeBase):
 
 class Owner(Base):
     __tablename__ = "owners"
-    __table_args__ = (CheckConstraint(_in("language", LANGUAGES), name="language_valid"),)
+    __table_args__ = (CheckConstraint(_in("language", LANGUAGES), name="language_valid"),
+                      CheckConstraint(_in("report_frequency", REPORT_FREQUENCIES), name="report_frequency_valid"))
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     name: Mapped[str] = mapped_column(String(120))
@@ -63,6 +68,9 @@ class Owner(Base):
     idle_windows: Mapped[list] = mapped_column(JSONB, default=list)
     lat: Mapped[float | None] = mapped_column(Float)
     lng: Mapped[float | None] = mapped_column(Float)
+    email: Mapped[str | None] = mapped_column(String(254))
+    telegram_chat_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    report_frequency: Mapped[str] = mapped_column(String(8), default="weekly", server_default="weekly")
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -303,6 +311,47 @@ class MaintenanceRecord(Base):
     parts: Mapped[list] = mapped_column(JSONB, default=list)
     cost_inr: Mapped[int | None] = mapped_column(Integer)
     done_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+
+
+class TelegramLink(Base):
+    """One-time code the owner opens in Telegram (t.me/<bot>?start=<code>) to connect their chat."""
+    __tablename__ = "telegram_links"
+
+    code: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class MessageDelivery(Base):
+    """A copy of an owner message on Telegram or email (WhatsApp/SMS keep using Message.sent_at)."""
+    __tablename__ = "message_deliveries"
+    __table_args__ = (UniqueConstraint("message_id", "channel", name="uq_delivery_message_channel"),
+                      CheckConstraint(_in("channel", DELIVERY_CHANNELS), name="channel_valid"))
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    message_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("messages.id"), index=True)
+    channel: Mapped[str] = mapped_column(String(10))
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    external_id: Mapped[str | None] = mapped_column(String(64))
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class Report(Base):
+    """A finished daily/weekly/monthly report. The unique key makes the scheduler idempotent."""
+    __tablename__ = "reports"
+    __table_args__ = (UniqueConstraint("owner_id", "period", "start_date", name="uq_report_owner_period_start"),
+                      CheckConstraint(_in("period", REPORT_PERIODS), name="period_valid"))
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id"), index=True)
+    period: Mapped[str] = mapped_column(String(8))
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date] = mapped_column(Date)
+    data: Mapped[dict] = mapped_column(JSONB)
+    message_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("messages.id"))
     created_at: Mapped[datetime] = _created_at()
 
 

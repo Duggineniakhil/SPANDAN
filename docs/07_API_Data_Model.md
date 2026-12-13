@@ -66,6 +66,19 @@ Response: `{"accepted": 58, "duplicates": 2, "rejected": []}`. Rows with an exis
 | POST | `/plans/{id}/voice-reply` | Multipart `audio` (≤ 30 s, ≤ 5 MB; WebM/OGG/M4A/MP3/WAV) + `from_phone` → `{transcript, intent, intent_source, action: approved\|rejected\|replanning\|reask\|use_buttons, attempt, question, decision, say: {lang, text, audio_url}}`. 403 wrong number (nothing sent to Gnani), 409 not pending, 413/415 bad audio, 503 STT failed (use the buttons) |
 | GET | `/voice/phrases/{lang}/{name}` | Cached fixed phrases: `reask`, `use_buttons`, `approved`, `rejected`, `replanning` |
 
+### Owner reports, Telegram and email
+Device tokens reach their own owner only (owner id in the path). Reports are fixed templates in the owner's language; "money saved" is an estimate (`BREAKDOWN_COST_INR + BREAKDOWN_DAYS_LOST x MILL_DAILY_INCOME_INR - repair cost`, 0 at least) for repairs that closed an alert with a real fault (`problem` not `no_fault_found`/`other`).
+| Method | Path | Purpose |
+|--------|------|---------|
+| GET | `/owners/{id}/report?period=weekly&current=false` | `period` daily/weekly/monthly. Last finished period (IST), or the running one with `current=true`. `{period, start_date, end_date, current, estimated: true, machines: [{machine_id, machine, run{minutes, days_logged, avg_minutes_per_logged_day}, power_cuts{count, known_minutes, undated}, health{first, last, min, direction better\|same\|worse (±5) \| nulls if no readings}, alerts{count, resolved, false_alarm, open}, repairs[{done_by, problem, cost_inr}], money_saved_inr}], totals{...}, text}`. Not stored |
+| POST | `/owners/{id}/report/send?period=weekly` | "Send now": the running period so far, as an owner message `kind=report` (app, then Telegram/WhatsApp from the outbox) and by email if the owner has one and Resend is set. → `{report, message_id, channels: ["app","telegram","email"]}`. Not stored as a finished report. 429 after 5 a day |
+| GET | `/owners/{id}/report-settings` | `{email, report_frequency, telegram_linked, telegram_bot, email_enabled, telegram_enabled}` |
+| PATCH | `/owners/{id}/report-settings` | `{email?: string\|null, report_frequency?: off\|daily\|weekly\|monthly}`. Bad email or frequency → 422 |
+| POST | `/owners/{id}/telegram/link` | → `{code, url: "https://t.me/<bot>?start=<code>", expires_at}` (30 min, single use). 503 if `TELEGRAM_BOT_TOKEN` is not set |
+| DELETE | `/owners/{id}/telegram` | Unlink the chat → report settings |
+
+Scheduler (`REPORT_INTERVAL_S`): from `REPORT_HOUR_IST` on the first day after a finished period (daily: every day; weekly: `REPORT_WEEKDAY`, 0 = Monday, covering the 7 days before; monthly: the 1st) it makes one report per owner (frequency not `off`, at least one machine). The `reports` unique key makes it safe to repeat. Telegram: the bot long-polls `getUpdates`; `/start <code>` links a chat; any other text from a linked chat is handled like an SMS reply from the owner's registered number (same intent rules and `decide()`); other chats get a short help reply.
+
 ### Judge dashboard
 | Method | Path | Purpose |
 |--------|------|---------|
@@ -188,6 +201,23 @@ CREATE TABLE maintenance_records (     -- owner fixes, logged repairs and job ca
   done_at TIMESTAMPTZ, created_at TIMESTAMPTZ DEFAULT now()
 );
 CREATE INDEX ON maintenance_records (machine_id);
+
+CREATE TABLE telegram_links (          -- one-time code behind t.me/<bot>?start=<code>
+  code TEXT PRIMARY KEY, owner_id UUID REFERENCES owners(id), expires_at TIMESTAMPTZ, used_at TIMESTAMPTZ NULL
+);
+
+CREATE TABLE message_deliveries (      -- copy of an owner message on Telegram or email (Twilio uses messages.sent_at)
+  id UUID PRIMARY KEY, message_id UUID REFERENCES messages(id), channel TEXT CHECK (channel IN ('telegram','email')),
+  sent_at TIMESTAMPTZ NULL, external_id TEXT NULL, attempts INT DEFAULT 0, error TEXT NULL,
+  UNIQUE (message_id, channel)
+);
+
+CREATE TABLE reports (                 -- finished owner reports; the unique key keeps the scheduler idempotent
+  id UUID PRIMARY KEY, owner_id UUID REFERENCES owners(id), period TEXT CHECK (period IN ('daily','weekly','monthly')),
+  start_date DATE, end_date DATE, data JSONB, message_id UUID NULL REFERENCES messages(id),
+  created_at TIMESTAMPTZ DEFAULT now(), UNIQUE (owner_id, period, start_date)
+);
+-- owners also has: email TEXT NULL, telegram_chat_id BIGINT NULL UNIQUE, report_frequency TEXT DEFAULT 'weekly' (off|daily|weekly|monthly)
 
 CREATE TABLE audit_log (               -- append-only; no UPDATE/DELETE grants for the app user
   id BIGSERIAL PRIMARY KEY, ts TIMESTAMPTZ DEFAULT now(), actor TEXT,   -- system|agent|owner|mechanic|operator

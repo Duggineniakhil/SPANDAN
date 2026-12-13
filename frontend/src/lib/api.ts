@@ -296,6 +296,14 @@ export interface PowerCut { from: string | null; to: string | null; minutes: num
 export interface RunDay { date: string; run_minutes: number; logged_minutes: number; power_cuts: PowerCut[] }
 export interface RunHours { days: RunDay[]; undated_power_cuts: number; last_record_at: string | null }
 
+/** Owner report (server: /owners/{id}/report…). The text is already in the owner's language. */
+export type ReportPeriod = "daily" | "weekly" | "monthly";
+export interface OwnerReport { text: string; period: ReportPeriod; start_date: string; end_date: string; [k: string]: unknown }
+export interface ReportSettings {
+  email: string | null; report_frequency: "off" | ReportPeriod; telegram_linked: boolean; telegram_bot: string | null;
+  email_enabled: boolean; telegram_enabled: boolean;
+}
+
 export const REQUEST_TIMEOUT_MS = 20_000;
 
 async function send(path: string, init: RequestInit): Promise<Response> {
@@ -346,6 +354,16 @@ export const api = {
   uploadRunLog: (machineId: string, sensor_id: string, records: RunLogRow[]) =>
     post<{ accepted: number; duplicates: number }>(`/api/v1/machines/${machineId}/run-log`, { sensor_id, records }),
   runHours: (machineId: string, days = 7) => request<RunHours>(`/api/v1/machines/${machineId}/run-hours?days=${days}`),
+  ownerReport: (ownerId: string, period: ReportPeriod, current = false) =>
+    request<OwnerReport>(`/api/v1/owners/${ownerId}/report?period=${period}&current=${current}`),
+  sendReport: (ownerId: string, period: ReportPeriod) =>
+    post<{ report: OwnerReport; message_id: string; channels: string[] }>(`/api/v1/owners/${ownerId}/report/send?period=${period}`),
+  reportSettings: (ownerId: string) => request<ReportSettings>(`/api/v1/owners/${ownerId}/report-settings`),
+  saveReportSettings: (ownerId: string, body: Partial<Pick<ReportSettings, "email" | "report_frequency">>) =>
+    request<ReportSettings>(`/api/v1/owners/${ownerId}/report-settings`, { method: "PATCH", body: JSON.stringify(body) }),
+  telegramLink: (ownerId: string) =>
+    post<{ code: string; url: string; expires_at: string }>(`/api/v1/owners/${ownerId}/telegram/link`),
+  telegramUnlink: (ownerId: string) => request<unknown>(`/api/v1/owners/${ownerId}/telegram`, { method: "DELETE" }),
   uploadWindows: (machineId: string, kind: "baseline" | "alert", fs: number, rpm: number, windows: number[][]) =>
     post<{ stored: number; rediagnosed: boolean }>(`/api/v1/machines/${machineId}/windows`, { kind, ts: new Date().toISOString(), fs, rpm, windows }),
   // Cloud side: events, diagnosis, plans, approval (Member 2 backend)

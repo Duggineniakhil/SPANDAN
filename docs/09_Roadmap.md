@@ -180,11 +180,13 @@ about 80 % of real failures fall inside the 10–90 range (calibration), and sho
 - DS3231 clock module (₹150): exact times for power cuts on days the phone never visits; the firmware already
   uses one if it finds it on I2C.
 
-### 5. Reports to the owner (daily / weekly / monthly)
-Weekly by default: run-hours, power cuts, health trend, alerts and repairs, money saved. Most owners read WhatsApp,
-not email: send it as a WhatsApp message plus a short voice note in their language (Twilio, already built);
-email (Twilio SendGrid or SMTP) as an option for owners with several mills, and for the dashboard. A daily one-line
-summary and a monthly report (with the bill for repairs) are settings, off by default.
+### 5. Reports to the owner — built 13 Dec 2026
+Daily / weekly / monthly (weekly by default): run-hours, power cuts, health trend, alerts, repairs, estimated money
+saved, in the owner's language. Goes to the app, Telegram (free bot) and email (Resend free plan); WhatsApp/SMS
+(Twilio, paid) stays optional. Owners can also close an alert with "I fixed it myself" and keep a repairs log.
+Still to do: a WhatsApp voice-note version of the report, a catch-up if the server was down on report day, a
+retry for failed emails, and real per-mill numbers for the money-saved estimate (`BREAKDOWN_COST_INR`,
+`BREAKDOWN_DAYS_LOST`, `MILL_DAILY_INCOME_INR`).
 
 ### 6. Features for the mill owner
 | Feature | Needs |

@@ -1,0 +1,280 @@
+"""Owner reports (daily / weekly / monthly): build the numbers, write them in the owner's language, send.
+
+Dates are IST. "Money saved" is an estimate and is always labelled so. The text is a fixed template
+(app/locales/*.json, section "owner"), never LLM text. Reports go to the app (a Message, which Telegram and
+WhatsApp/SMS copy through their own loops) and, if the owner gave an email and Resend is set, by email.
+"""
+import asyncio
+import html
+import logging
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from typing import Protocol
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.analytics.runlog import IST, summarize
+from app.approval.messages import send
+from app.audit import audit
+from app.config import Settings, get_settings
+from app.locales import text as locale_text
+from app.models import AnomalyEvent, Machine, MaintenanceRecord, Message, MessageDelivery, Owner, Report, RunLogRecord, Telemetry
+
+log = logging.getLogger(__name__)
+NOT_A_FAULT = ("no_fault_found", "other")  # a repair for these did not stop a breakdown
+HEALTH_STEP = 5  # health moves by this many points or more = better / worse
+
+
+# ---------- periods ----------
+
+def period_range(period: str, today: date, *, current: bool = False, weekday: int = 0) -> tuple[date, date]:
+    """(start, end) inclusive. Finished period: yesterday | the 7 days before the last `weekday` | last month.
+    current=True: the running period up to today."""
+    if period == "daily":
+        d = today if current else today - timedelta(days=1)
+        return d, d
+    if period == "weekly":
+        start_this = today - timedelta(days=(today.weekday() - weekday) % 7)
+        return (start_this, today) if current else (start_this - timedelta(days=7), start_this - timedelta(days=1))
+    first = today.replace(day=1)
+    if current:
+        return first, today
+    last = first - timedelta(days=1)
+    return last.replace(day=1), last
+
+
+def _start_for(period: str, end: date) -> date:
+    return end if period == "daily" else end - timedelta(days=6) if period == "weekly" else end.replace(day=1)
+
+
+def _utc(d: date) -> datetime:
+    return datetime.combine(d, datetime.min.time(), tzinfo=IST).astimezone(UTC)
+
+
+# ---------- numbers ----------
+
+def _machine_report(db: Session, machine: Machine, start: date, end: date, s: Settings) -> dict:
+    lo, hi = _utc(start), _utc(end + timedelta(days=1))
+    days = (end - start).days + 1
+    logs = db.scalars(select(RunLogRecord).where(
+        RunLogRecord.machine_id == machine.id,
+        ((RunLogRecord.ts >= lo - timedelta(days=1)) & (RunLogRecord.ts < hi))
+        | (RunLogRecord.ts.is_(None) & (RunLogRecord.received_at >= lo) & (RunLogRecord.received_at < hi)))).all()
+    summary = summarize(logs, days, datetime.combine(end, datetime.min.time(), tzinfo=IST) + timedelta(hours=12))
+    logged = [d for d in summary["days"] if d["logged_minutes"]]
+    run_min = sum(d["run_minutes"] for d in summary["days"])
+    cuts = [c for d in summary["days"] for c in d["power_cuts"]]
+
+    hs = db.scalars(select(Telemetry.health_index).where(
+        Telemetry.machine_id == machine.id, Telemetry.ts >= lo, Telemetry.ts < hi,
+        Telemetry.health_index.is_not(None)).order_by(Telemetry.ts)).all()
+    health = {"first": None, "last": None, "min": None, "direction": None}
+    if hs:
+        delta = hs[-1] - hs[0]
+        health = {"first": round(hs[0]), "last": round(hs[-1]), "min": round(min(hs)),
+                  "direction": "better" if delta >= HEALTH_STEP else "worse" if delta <= -HEALTH_STEP else "same"}
+
+    events = db.scalars(select(AnomalyEvent).where(AnomalyEvent.machine_id == machine.id,
+                                                   AnomalyEvent.started_at >= lo, AnomalyEvent.started_at < hi)).all()
+    alerts = {"count": len(events), "resolved": 0, "false_alarm": 0, "open": 0}
+    for e in events:
+        alerts[e.status if e.status in ("resolved", "false_alarm") else "open"] += 1
+
+    recs = db.scalars(select(MaintenanceRecord).where(
+        MaintenanceRecord.machine_id == machine.id, MaintenanceRecord.done_at >= lo,
+        MaintenanceRecord.done_at < hi).order_by(MaintenanceRecord.done_at)).all()
+    saved = sum(max(0, s.breakdown_cost_inr + s.breakdown_days_lost * s.mill_daily_income_inr - (r.cost_inr or 0))
+                for r in recs if r.event_id and r.problem not in NOT_A_FAULT)
+    return {
+        "machine_id": str(machine.id), "machine": machine.name,
+        "run": {"minutes": run_min, "days_logged": len(logged),
+                "avg_minutes_per_logged_day": round(run_min / len(logged)) if logged else None},
+        "power_cuts": {"count": len(cuts), "known_minutes": sum(c["minutes"] or 0 for c in cuts),
+                       "undated": summary["undated_power_cuts"]},
+        "health": health,
+        "alerts": alerts,
+        "repairs": [{"done_by": r.done_by, "problem": r.problem, "cost_inr": r.cost_inr} for r in recs],
+        "money_saved_inr": saved,
+    }
+
+
+def build_report(db: Session, owner: Owner, period: str, end_date: date, settings: Settings | None = None) -> dict:
+    s = settings or get_settings()
+    start = _start_for(period, end_date)
+    machines = db.scalars(select(Machine).where(Machine.owner_id == owner.id).order_by(Machine.created_at)).all()
+    ms = [_machine_report(db, m, start, end_date, s) for m in machines]
+    firsts = [m["health"]["first"] for m in ms if m["health"]["first"] is not None]
+    lasts = [m["health"]["last"] for m in ms if m["health"]["last"] is not None]
+    health = {"first": None, "last": None, "direction": None}
+    if firsts:
+        f, last = round(sum(firsts) / len(firsts)), round(sum(lasts) / len(lasts))
+        health = {"first": f, "last": last,
+                  "direction": "better" if last - f >= HEALTH_STEP else "worse" if f - last >= HEALTH_STEP else "same"}
+    repairs = [r for m in ms for r in m["repairs"]]
+    totals = {
+        "run_minutes": sum(m["run"]["minutes"] for m in ms),
+        "power_cuts": sum(m["power_cuts"]["count"] for m in ms),
+        "power_cut_minutes": sum(m["power_cuts"]["known_minutes"] for m in ms),
+        "undated_power_cuts": sum(m["power_cuts"]["undated"] for m in ms),
+        "health": health,
+        "alerts": {k: sum(m["alerts"][k] for m in ms) for k in ("count", "resolved", "false_alarm", "open")},
+        "repairs": len(repairs),
+        "repairs_by_owner": sum(r["done_by"] == "owner" for r in repairs),
+        "repair_cost_inr": sum(r["cost_inr"] or 0 for r in repairs),
+        "money_saved_inr": sum(m["money_saved_inr"] for m in ms),
+    }
+    return {"period": period, "start_date": start.isoformat(), "end_date": end_date.isoformat(),
+            "current": end_date >= datetime.now(IST).date(), "estimated": True, "machines": ms, "totals": totals}
+
+
+# ---------- words ----------
+
+def _hm(minutes: int, lang: str) -> str:
+    return locale_text("owner", "report_hm", lang).format(h=minutes // 60, m=minutes % 60)
+
+
+def _lines(report: dict, lang: str) -> list[tuple[str, str]]:
+    t, L = report["totals"], lambda k: locale_text("owner", k, lang)  # noqa: E731
+    h = t["health"]
+    health = f"{h['first']}% → {h['last']}%" if h["first"] is not None else L("report_health_none")
+    cuts = f"{t['power_cuts']}" + (f" ({_hm(t['power_cut_minutes'], lang)})" if t["power_cuts"] else "")
+    repairs = f"{t['repairs']}" + (f" (₹{t['repair_cost_inr']})" if t["repairs"] else "")
+    return [(L("report_l_run"), _hm(t["run_minutes"], lang)), (L("report_l_cuts"), cuts),
+            (L("report_l_health"), health), (L("report_l_alerts"), str(t["alerts"]["count"])),
+            (L("report_l_repairs"), repairs), (L("report_l_saved"), f"₹{t['money_saved_inr']}")]
+
+
+def _title(report: dict, lang: str) -> str:
+    return locale_text("owner", f"report_{'now' if report['current'] else 'period'}_{report['period']}", lang)
+
+
+def render_text(report: dict, lang: str) -> str:
+    return f"{_title(report, lang)} ({report['start_date']} – {report['end_date']})\n" + \
+        "\n".join(f"{k}: {v}" for k, v in _lines(report, lang))
+
+
+def render_email(report: dict, lang: str) -> tuple[str, str, str]:
+    """(subject, html, text): one small inline-styled table, no images."""
+    subject = locale_text("owner", "report_subject", lang).format(period=_title(report, lang))
+    rows = "".join(f'<tr><td style="padding:6px 12px;border-bottom:1px solid #ddd">{html.escape(k)}</td>'
+                   f'<td style="padding:6px 12px;border-bottom:1px solid #ddd"><b>{html.escape(v)}</b></td></tr>'
+                   for k, v in _lines(report, lang))
+    body = (f'<div style="font-family:Arial,sans-serif;font-size:15px;color:#222"><h3>{html.escape(subject)}</h3>'
+            f'<p>{report["start_date"]} – {report["end_date"]}</p>'
+            f'<table style="border-collapse:collapse">{rows}</table></div>')
+    return subject, body, render_text(report, lang)
+
+
+# ---------- email ----------
+
+class EmailClient(Protocol):
+    def send(self, to: str, subject: str, html: str, text: str) -> str:
+        """Send one email; returns the provider's id. Raises on failure."""
+
+
+class ResendClient:
+    def __init__(self, settings: Settings):
+        self.key, self.sender = settings.resend_api_key, settings.report_from_email
+
+    def send(self, to: str, subject: str, html: str, text: str) -> str:
+        r = httpx.post("https://api.resend.com/emails", headers={"Authorization": f"Bearer {self.key}"},
+                       json={"from": self.sender, "to": [to], "subject": subject, "html": html, "text": text},
+                       timeout=15)
+        if r.status_code >= 400:
+            raise RuntimeError(f"Resend {r.status_code}: {r.text[:300]}")
+        return r.json().get("id", "")
+
+
+def default_email_client(settings: Settings | None = None) -> EmailClient | None:
+    s = settings or get_settings()
+    return ResendClient(s) if s.resend_api_key else None
+
+
+# ---------- sending ----------
+
+def deliver_report(db: Session, owner: Owner, report: dict, email: EmailClient | None) -> tuple[Message, list[str]]:
+    """Owner Message (app; Telegram/WhatsApp copy it from the outbox) and, if possible, the email.
+    Returns the message and the channels used. Adds to the session; the caller commits."""
+    msg = send(db, to_kind="owner", to_id=owner.id, kind="report", lang=owner.language,
+               text=render_text(report, owner.language))
+    channels = ["app"] + (["telegram"] if owner.telegram_chat_id else [])
+    if email and owner.email:
+        subject, body, text = render_email(report, owner.language)
+        row = MessageDelivery(id=uuid.uuid4(), message_id=msg.id, channel="email", attempts=1)
+        try:
+            row.external_id = email.send(owner.email, subject, body, text)
+            row.sent_at = datetime.now(UTC)
+            channels.append("email")
+        except Exception as e:  # ponytail: one try for email; add a retry like Telegram's if Resend proves flaky
+            row.error = str(e)[:300]
+            audit(db, actor="system", action="report_email_failed", entity="owner", entity_id=owner.id,
+                  details={"error": row.error})
+        db.flush()  # the message row must exist before its delivery row
+        db.add(row)
+    return msg, channels
+
+
+def due_report(owner: Owner, now: datetime, s: Settings) -> tuple[str, date, date] | None:
+    """The finished period this owner should get now, or None. Sent from REPORT_HOUR_IST on the first day after it."""
+    freq, ist = owner.report_frequency, now.astimezone(IST)
+    if freq == "off" or ist.hour < s.report_hour_ist:
+        return None
+    today = ist.date()
+    if (freq == "weekly" and today.weekday() != s.report_weekday) or (freq == "monthly" and today.day != 1):
+        return None
+    start, end = period_range(freq, today, weekday=s.report_weekday)
+    return freq, start, end
+
+
+def run_reports(db: Session, now: datetime | None = None, email: EmailClient | None = None,
+                settings: Settings | None = None) -> int:
+    """One scheduler tick. Idempotent: the reports table has one row per owner, period and start date.
+    One owner's failure never stops the others. Returns how many reports were made."""
+    s, now = settings or get_settings(), now or datetime.now(UTC)
+    made = 0
+    for owner_id in db.scalars(select(Owner.id).where(Owner.report_frequency != "off")).all():
+        try:
+            owner = db.get(Owner, owner_id)
+            due = due_report(owner, now, s)
+            if due is None or not db.scalar(select(Machine.id).where(Machine.owner_id == owner.id).limit(1)):
+                continue
+            period, start, end = due
+            if db.scalar(select(Report.id).where(Report.owner_id == owner.id, Report.period == period,
+                                                 Report.start_date == start)):
+                continue
+            report = build_report(db, owner, period, end, s)
+            msg, channels = deliver_report(db, owner, report, email)
+            db.flush()
+            db.add(Report(owner_id=owner.id, period=period, start_date=start, end_date=end, data=report,
+                          message_id=msg.id))
+            audit(db, actor="system", action="report_sent", entity="owner", entity_id=owner.id,
+                  details={"period": period, "start": start.isoformat(), "channels": channels})
+            db.commit()
+            made += 1
+        except IntegrityError:  # another worker made it first
+            db.rollback()
+        except Exception:
+            log.exception("report failed for owner %s", owner_id)
+            db.rollback()
+    return made
+
+
+async def report_loop(interval_s: float) -> None:
+    """Background loop started by the app (see app.main lifespan)."""
+    from app.db import SessionLocal
+
+    email = default_email_client()
+    while True:
+        try:
+            def _run() -> int:
+                with SessionLocal() as db:
+                    return run_reports(db, email=email)
+            n = await asyncio.to_thread(_run)
+            if n:
+                log.info("made %s owner report(s)", n)
+        except Exception:
+            log.exception("report loop failed")
+        await asyncio.sleep(interval_s)

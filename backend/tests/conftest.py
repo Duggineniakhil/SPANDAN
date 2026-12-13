@@ -20,6 +20,9 @@ import tempfile  # noqa: E402
 os.environ["VOICE_DIR"] = tempfile.mkdtemp(prefix="spandan-voice-")
 os.environ["AGENT_AUTO_PLAN"] = "false"
 os.environ["APPROVAL_SWEEP_INTERVAL_S"] = "0"
+os.environ["REPORT_INTERVAL_S"] = "0"
+os.environ["TELEGRAM_BOT_TOKEN"] = ""
+os.environ["RESEND_API_KEY"] = ""
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402

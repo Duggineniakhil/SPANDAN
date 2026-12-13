@@ -68,6 +68,22 @@ class Settings(BaseSettings):
     delivery_interval_s: float = 5    # how often unsent owner messages are sent (0 = off)
     ffmpeg_path: str = "ffmpeg"
 
+    # Telegram bot (free): owner messages out, text replies in, reports. No token = off.
+    telegram_bot_token: str = ""
+    telegram_bot_username: str = ""   # empty = read once from getMe
+    telegram_poll_timeout_s: int = 25
+    # Email reports through Resend (free plan). No key = no email.
+    resend_api_key: str = ""
+    report_from_email: str = "SPANDAN <onboarding@resend.dev>"
+    # Scheduled owner reports (IST): hour of day, weekday for weekly (0 = Monday), tick in seconds (0 = off)
+    report_hour_ist: int = 8
+    report_weekday: int = 0
+    report_interval_s: float = 600
+    # "Estimated money saved" per alert caught early: a breakdown costs this much plus days of lost income
+    breakdown_cost_inr: int = 8000
+    breakdown_days_lost: int = 2
+    mill_daily_income_inr: int = 1500
+
     # Anomaly rule on the server (backup for the phone's own alert)
     server_alert_consecutive: int = 3
 

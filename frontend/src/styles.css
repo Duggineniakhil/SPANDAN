@@ -751,3 +751,19 @@ p { line-height: 1.6; margin: 0; }
 .maint-date, .maint-who { color: var(--muted); font-size: 0.85rem; }
 .maint-cost { font-family: var(--mono); }
 @media (max-width: 520px) { .maint-list li { grid-template-columns: 1fr auto; } .maint-what { grid-column: 1 / -1; order: 3; } }
+
+/* Owner report (ReportCard) */
+.monitor-grid > .report-card { grid-column: 1 / -1; }
+.report-card .card-head { flex-wrap: wrap; gap: 10px; }
+.report-text { white-space: pre-wrap; font-family: inherit; font-size: 0.95rem; line-height: 1.5; margin: 6px 0 14px;
+  padding: 14px 16px; background: var(--surface-2); border-left: 3px solid var(--volt); }
+.report-actions { margin-bottom: 16px; }
+.report-settings { display: grid; gap: 12px; border-top: 1px solid var(--line); padding-top: 14px; }
+.report-settings label, .report-channel { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 0.9rem; }
+.report-settings label > span:first-child, .report-channel > span:first-child, .report-channel > label { min-width: 150px; color: var(--muted); }
+.report-channel input { flex: 1 1 200px; min-width: 0; }
+.report-card .error { color: var(--bad); }
+
+/* Multi-line owner messages (weekly report) keep their lines */
+.inbox li p { white-space: pre-line; }
+.report-settings select, .report-settings input { background: var(--field); color: var(--text); border: 1px solid var(--line-2); padding: 8px 10px; font: inherit; }

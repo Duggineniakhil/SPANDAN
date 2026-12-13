@@ -8,6 +8,7 @@ import MachineFrame from "../components/MachineFrame";
 import MaintenanceCard from "../components/MaintenanceCard";
 import OwnerView from "../components/OwnerView";
 import RepairPanel from "../components/RepairPanel";
+import ReportCard from "../components/ReportCard";
 import RunHoursCard from "../components/RunHoursCard";
 import { Tilt } from "../components/Tilt";
 import { BASELINE_WINDOWS } from "../lib/gateway";
@@ -40,6 +41,7 @@ export default function MachinePage() {
                 onRepaired={() => void gw.afterRepair()} />
               <RunHoursCard machineId={machine.id} />
               <MaintenanceCard machineId={machine.id} phone={owner.phone} onRepaired={() => void gw.afterRepair()} />
+              <ReportCard ownerId={owner.id} />
             </>
           );
         }
@@ -90,6 +92,7 @@ export default function MachinePage() {
 
             <RunHoursCard machineId={machine.id} />
             {owner && <MaintenanceCard machineId={machine.id} phone={owner.phone} onRepaired={() => void gw.afterRepair()} />}
+            {owner && <ReportCard ownerId={owner.id} />}
           </div>
         );
       }}
