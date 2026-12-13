@@ -220,9 +220,9 @@ Models are trained in Kaggle notebooks (no local GPU or dataset downloads needed
 
 | Suite | Count | Command |
 |-------|-------|---------|
-| Backend (real PostgreSQL, fake LLM) | 415 | `backend/.venv/Scripts/python -m pytest backend/tests -q` |
+| Backend (real PostgreSQL, fake LLM) | 454 | `backend/.venv/Scripts/python -m pytest backend/tests -q` |
 | ML (training and evaluation code) | 23 | `backend/.venv/Scripts/python -m pytest ml -q` |
-| Web app | 55 | `cd frontend && npx vitest run && npx tsc -b` |
+| Web app | 58 | `cd frontend && npx vitest run && npx tsc -b` |
 | Firmware Bluetooth framing | host test | see [firmware/README.md](firmware/README.md#tests) |
 
 The backend tests need PostgreSQL running (`docker compose -f backend/docker-compose.yml up -d`).
