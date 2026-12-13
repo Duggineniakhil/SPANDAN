@@ -34,7 +34,7 @@ def test_asking_the_agent_again_is_capped_per_hour(client, event_id):  # noqa: F
             audit(db, actor="agent", action="agent_started", entity="anomaly_event", entity_id=event_id)
         db.commit()
     r = client.post(f"/api/v1/events/{event_id}/plan")
-    assert r.status_code == 429 and "Call a mechanic" in r.json()["detail"]
+    assert r.status_code == 429 and "Choose a mechanic" in r.json()["detail"]
     with SessionLocal() as db:
         assert db.get(AnomalyEvent, event_id).status == "diagnosed"  # nothing changed
 
