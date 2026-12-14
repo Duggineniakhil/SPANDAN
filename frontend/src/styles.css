@@ -797,3 +797,18 @@ p { line-height: 1.6; margin: 0; }
 .fault-check { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface-2); }
 .fault-check p { display: flex; gap: 6px; align-items: center; margin: 0; }
 .fault-check select { background: var(--field); color: var(--text); border: 1px solid var(--line); padding: 8px 10px; }
+
+/* Several machines per owner: Setup list and the switcher on the machine pages */
+.machine-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.machine-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px;
+  border: 1px solid var(--line); background: var(--surface-2); }
+.machine-list li > span { display: grid; gap: 2px; min-width: 0; }
+.machine-list li.current { border-color: var(--volt-ink); }
+.machine-switch { background: var(--field); color: var(--text); border: 1px solid var(--line); padding: 8px 10px; max-width: 220px; }
+
+/* Foldable card header (report) */
+.fold-btn { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.fold-btn:focus-visible { outline: 2px solid var(--volt-ink); outline-offset: 2px; }
+.fold-btn svg { transition: transform 0.2s; transform: rotate(-90deg); }
+.fold-btn svg.fold-open { transform: none; }
+@media (prefers-reduced-motion: reduce) { .fold-btn svg { transition: none; } }
