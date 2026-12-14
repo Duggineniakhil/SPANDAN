@@ -53,13 +53,17 @@ export default function RunHoursCard({ machineId }: { machineId: string }) {
             {today.power_cuts.length > 0 && (
               <ul className="run-cuts">{today.power_cuts.map((c, i) => <li key={i}>Power off {cutText(c)}</li>)}</ul>
             )}
+            {/* oldest on the left, today on the right, like a calendar row */}
             <ol className="run-days">
-              {days.map((d, i) => (
-                <li key={d.date} title={`${d.date}: ran ${hm(d.run_minutes)}, ${d.power_cuts.length} power cut(s)`}>
+              {days.map((d, i) => ({ d, i })).reverse().map(({ d, i }) => (
+                <li key={d.date} className={`run-box${i === 0 ? " today" : ""}${d.logged_minutes ? "" : " nolog"}`}
+                  title={`${d.date}: ran ${hm(d.run_minutes)}, ${d.power_cuts.length} power cut(s)`}>
+                  <span className="run-fill" style={{ height: `${(d.run_minutes / most) * 100}%` }} aria-hidden />
                   <span className="run-day">{dayName(d.date, i)}</span>
-                  <span className="run-bar"><span style={{ width: `${(d.run_minutes / most) * 100}%` }} /></span>
                   <span className="run-val">{d.logged_minutes ? hm(d.run_minutes) : "no log"}</span>
-                  <span className="run-cut">{d.power_cuts.length ? `${d.power_cuts.length} cut${d.power_cuts.length > 1 ? "s" : ""}` : ""}</span>
+                  {d.power_cuts.length > 0 && (
+                    <span className="run-cut">{d.power_cuts.length} cut{d.power_cuts.length > 1 ? "s" : ""}</span>
+                  )}
                 </li>
               ))}
             </ol>
