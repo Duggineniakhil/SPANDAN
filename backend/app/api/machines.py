@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.events import plan_in_background, rediagnose_if_unclear
 from app.models import Machine, Owner
-from app.schemas import BaselineComplete, MachineCreate, MachineOut, RawWindowsIn, RawWindowsOut
+from app.schemas import BaselineComplete, MachineCreate, MachineOut, MachineUpdate, RawWindowsIn, RawWindowsOut
 
 router = APIRouter(prefix="/machines", tags=["machines"])
 
@@ -55,6 +55,22 @@ def list_machines(owner_id: uuid.UUID, db: Session = Depends(get_db)) -> list[Ma
 @router.get("/{machine_id}", response_model=MachineOut)
 def get_machine(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Machine:
     return _get_machine(db, machine_id)
+
+
+@router.patch("/{machine_id}", response_model=MachineOut)
+def update_machine(machine_id: uuid.UUID, body: MachineUpdate, db: Session = Depends(get_db)) -> Machine:
+    """Name, motor speed, bearing. Speed and bearing feed the diagnosis, so changes are audited."""
+    machine = _get_machine(db, machine_id)
+    changes = body.model_dump(exclude_unset=True)
+    changes = {k: v for k, v in changes.items() if v is not None or k == "bearing_model"}
+    if changes:
+        before = {k: getattr(machine, k) for k in changes}
+        for k, v in changes.items():
+            setattr(machine, k, v)
+        audit(db, actor="owner", action="machine_updated", entity="machine", entity_id=machine.id,
+              details={"before": before, "after": changes})
+        db.commit()
+    return machine
 
 
 @router.post("/{machine_id}/baseline/start", response_model=MachineOut)

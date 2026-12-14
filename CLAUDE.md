@@ -40,7 +40,10 @@ cd frontend && npx vitest run && npx tsc -b
 - Auth: `API_TOKEN` = admin (onboarding, dashboard, sim, sweep). Each phone/browser gets a device token
   (`POST /owners/{id}/devices`, stored hashed, revocable) that only reaches its own owner. `app/security.py`
   resolves ids in path/query/body to an owner; routes naming no id are admin-only (default deny).
-  Exception: `POST /api/v1/webhooks/twilio` has no token; it is trusted only by Twilio's signature.
+  Only admin mints device tokens; a phone adds another phone with a one-time pairing code
+  (`POST /owners/{id}/pairing-code`, 10 min) that the new phone redeems with the owner's phone number (`POST /pair`).
+  Exceptions with no token: `POST /api/v1/webhooks/twilio` (Twilio's signature) and `POST /api/v1/pair` (the code).
+  Owner phone number is changed by admin only (it approves repairs).
 - Owner messages reach the phone via an outbox (`app/sms/delivery.py` for Twilio, `app/telegram.py` for Telegram,
   per-channel rows in `message_deliveries`); text replies (SMS, WhatsApp, Telegram) use the same intent rules and
   `decide()` as voice and taps. A Telegram chat counts as the owner only after `/start <code>` from the app.

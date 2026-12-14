@@ -1,0 +1,153 @@
+/** Owner's own details, this machine's details, and the phones that can reach this owner (add with a one-time
+ *  code, remove a lost one). Folded by default: it is opened rarely. */
+import { ChevronDown, Copy, Loader2, Smartphone, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useNavigate } from "react-router-dom";
+import { api, LANGUAGES, session, type DeviceInfo, type Language, type Machine, type Owner } from "../lib/api";
+import { useMachine } from "../lib/machine";
+
+const KEY = "spandan.accountOpen";
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+const last4 = (phone: string) => `•••• ${phone.replace(/\D/g, "").slice(-4)}`;
+
+export default function AccountCard({ owner, machine }: { owner: Owner; machine: Machine }) {
+  const { connect } = useMachine();
+  const nav = useNavigate();
+  const [open, setOpen] = useState(() => localStorage.getItem(KEY) === "1");
+  const [who, setWho] = useState({ name: owner.name, language: owner.language, spending_limit_inr: owner.spending_limit_inr });
+  const [mc, setMc] = useState({ name: machine.name, motor_rpm: machine.motor_rpm ?? 2880, bearing_model: machine.bearing_model ?? "" });
+  const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
+  const [code, setCode] = useState<{ code: string; expires_at: string } | null>(null);
+  const [note, setNote] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const loadDevices = useCallback(() => api.listDevices(owner.id).then(setDevices).catch(() => setDevices([])), [owner.id]);
+  useEffect(() => { if (open) void loadDevices(); }, [open, loadDevices]);
+  useEffect(() => { setWho({ name: owner.name, language: owner.language, spending_limit_inr: owner.spending_limit_inr }); }, [owner]);
+  useEffect(() => {
+    setMc({ name: machine.name, motor_rpm: machine.motor_rpm ?? 2880, bearing_model: machine.bearing_model ?? "" });
+  }, [machine]);
+
+  function toggle() {
+    setOpen((o) => { localStorage.setItem(KEY, o ? "0" : "1"); return !o; });
+  }
+
+  async function run(work: () => Promise<string | null>) {
+    setBusy(true); setError(null); setNote(null);
+    try { setNote(await work()); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
+  }
+
+  const saveOwner = (e: FormEvent) => { e.preventDefault(); void run(async () => {
+    await api.updateOwner(owner.id, who);
+    connect(); // re-read owner and machine; the learned normal is kept
+    return "Your details are saved.";
+  }); };
+
+  const saveMachine = (e: FormEvent) => { e.preventDefault(); void run(async () => {
+    await api.updateMachine(machine.id, { name: mc.name, motor_rpm: mc.motor_rpm, bearing_model: mc.bearing_model || null });
+    connect();
+    return "Machine details are saved.";
+  }); };
+
+  const newCode = () => run(async () => { setCode(await api.pairingCode(owner.id)); return null; });
+
+  const remove = (d: DeviceInfo) => {
+    const msg = d.current
+      ? "Remove THIS phone? It will be signed out and need a new code to come back."
+      : `Remove "${d.name}"? It loses access at once.`;
+    if (!window.confirm(msg)) return;
+    void run(async () => {
+      await api.removeDevice(owner.id, d.id);
+      if (d.current) { session.clear(); connect(); nav("/setup"); return null; }
+      await loadDevices();
+      return `${d.name} removed.`;
+    });
+  };
+
+  const active = (devices ?? []).filter((d) => !d.revoked_at);
+
+  return (
+    <section className="card account-card" aria-label="Phones and details">
+      <div className="card-head">
+        <h2>
+          <button className="fold-btn" aria-expanded={open} aria-controls="account-body" onClick={toggle}>
+            Phones &amp; details <ChevronDown size={18} className={open ? "fold-open" : ""} />
+          </button>
+        </h2>
+        {!open && devices && <span className="muted small">{active.length} phone{active.length === 1 ? "" : "s"} with access</span>}
+      </div>
+      {open && (
+        <div id="account-body" className="account-body">
+          <div className="account-block">
+            <h3>Phones with access</h3>
+            {devices === null ? <p className="muted small"><Loader2 className="spin" size={14} /> Loading…</p> : (
+              <ul className="device-list">
+                {active.map((d) => (
+                  <li key={d.id}>
+                    <Smartphone size={16} aria-hidden />
+                    <span><b>{d.name}</b>{d.current && <span className="badge">this phone</span>}
+                      <span className="muted small">added {day(d.created_at)}</span></span>
+                    <button className="btn btn-ghost" disabled={busy} onClick={() => remove(d)} aria-label={`Remove ${d.name}`}>
+                      <Trash2 size={15} /> Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {code ? (
+              <div className="pair-code" role="status">
+                <span className="muted small">Code for the new phone, valid till {time(code.expires_at)}, one use</span>
+                <strong>{code.code}</strong>
+                <button className="btn btn-ghost" onClick={() => void navigator.clipboard?.writeText(code.code)}><Copy size={14} /> Copy</button>
+                <ol className="small muted">
+                  <li>On the new phone, open SPANDAN and go to <b>Setup</b>.</li>
+                  <li>Tap <b>Join with a code</b>, type this code and the owner's phone number ({last4(owner.phone)}).</li>
+                </ol>
+              </div>
+            ) : (
+              <button className="btn" disabled={busy} onClick={newCode}><Smartphone size={15} /> Add another phone</button>
+            )}
+          </div>
+
+          <form className="account-block" onSubmit={saveOwner}>
+            <h3>Your details</h3>
+            <label>Name<input required maxLength={120} value={who.name} onChange={(e) => setWho({ ...who, name: e.target.value })} /></label>
+            <div className="row">
+              <label>Language
+                <select value={who.language} onChange={(e) => setWho({ ...who, language: e.target.value as Language })}>
+                  {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.native}{l.code === "en" ? "" : ` · ${l.name}`}</option>)}
+                </select>
+              </label>
+              <label>Spending limit (₹)
+                <input type="number" min={0} max={500000} step={100} required value={who.spending_limit_inr}
+                  onChange={(e) => setWho({ ...who, spending_limit_inr: Number(e.target.value) })} />
+              </label>
+            </div>
+            <p className="muted small">Phone {last4(owner.phone)}: this number approves repairs, so only SPANDAN support can change it.</p>
+            <button className="btn" disabled={busy}>Save my details</button>
+          </form>
+
+          <form className="account-block" onSubmit={saveMachine}>
+            <h3>This machine</h3>
+            <label>Name<input required maxLength={120} value={mc.name} onChange={(e) => setMc({ ...mc, name: e.target.value })} /></label>
+            <div className="row">
+              <label>Motor speed (RPM)
+                <input type="number" min={300} max={6000} required value={mc.motor_rpm} onChange={(e) => setMc({ ...mc, motor_rpm: Number(e.target.value) })} />
+              </label>
+              <label>Bearing
+                <input maxLength={40} value={mc.bearing_model} onChange={(e) => setMc({ ...mc, bearing_model: e.target.value })} />
+              </label>
+            </div>
+            <p className="muted small">Speed and bearing help name the fault. The learned normal vibration is kept.</p>
+            <button className="btn" disabled={busy}>Save machine</button>
+          </form>
+
+          {note && <p className="ok small" role="status">{note}</p>}
+          {error && <p className="error small" role="alert">{error}</p>}
+        </div>
+      )}
+    </section>
+  );
+}

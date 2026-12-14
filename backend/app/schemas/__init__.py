@@ -87,6 +87,42 @@ class DeviceTokenOut(DeviceOut):
     token: str  # shown once; only its hash is stored
 
 
+class DeviceListItem(DeviceOut):
+    current: bool = False  # the phone asking
+
+
+class OwnerUpdate(StrictModel):
+    """What the owner may change from a phone. The phone number is the identity that approves repairs:
+    changing it is admin-only (support checks the owner first)."""
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    language: Language | None = None
+    spending_limit_inr: int | None = Field(default=None, ge=0, le=500_000)
+
+
+class MachineUpdate(StrictModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    motor_rpm: int | None = Field(default=None, gt=0, le=20_000)
+    bearing_model: str | None = Field(default=None, max_length=40)
+
+
+class PairingCodeOut(BaseModel):
+    code: str
+    expires_at: datetime
+
+
+class PairIn(StrictModel):
+    code: str = Field(min_length=6, max_length=16)
+    phone: str = Field(pattern=r"^\+?[0-9]{10,13}$")  # the owner's registered number: a second check
+    name: str = Field(min_length=1, max_length=60)
+
+
+class PairOut(BaseModel):
+    owner_id: uuid.UUID
+    device_id: uuid.UUID
+    token: str
+    machine_ids: list[uuid.UUID]
+
+
 class MachineOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

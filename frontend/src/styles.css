@@ -291,12 +291,12 @@ p { line-height: 1.6; margin: 0; }
 .art-lg { width: 100%; max-width: 380px; height: auto; margin: 24px 0; }
 .form { display: flex; flex-direction: column; gap: 16px; }
 .form h2 { font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--volt-ink); padding-bottom: 10px; border-bottom: 1px solid var(--line); margin-top: 6px; }
-.form label { display: flex; flex-direction: column; gap: 8px; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); flex: 1; }
-.form input, .form select {
+.form label, .account-block label { display: flex; flex-direction: column; gap: 8px; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); flex: 1; }
+.form input, .form select, .account-block input, .account-block select {
   background: var(--field); border: 1px solid var(--line-2); color: var(--text); padding: 13px 14px; font: 500 1rem var(--display);
   border-radius: 0; letter-spacing: 0; text-transform: none; transition: border-color 0.2s;
 }
-.form input:focus, .form select:focus { outline: none; border-color: var(--volt-ink); }
+.form input:focus, .form select:focus, .account-block input:focus, .account-block select:focus { outline: none; border-color: var(--volt-ink); }
 .row { display: flex; gap: 12px; }
 .backend-pill { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--line-2); font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; margin: 6px 0 16px; color: var(--muted); }
 .backend-pill.up { color: var(--volt-ink); border-color: color-mix(in srgb, var(--volt-ink) 35%, transparent); }
@@ -838,3 +838,21 @@ p { line-height: 1.6; margin: 0; }
 .maint-card.maint-empty { display: grid; gap: 10px; padding: 18px; }
 .maint-card.maint-empty .btn { justify-self: start; }
 .report-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* Phones & details */
+.account-body { display: grid; gap: 18px; margin-top: 12px; }
+.account-block { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); }
+.account-block h3 { margin: 0; font-size: 0.95rem; }
+.account-block > .btn { justify-self: start; }
+.device-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.device-list li { display: grid; grid-template-columns: auto 1fr auto; gap: 10px; align-items: center; }
+.device-list li > span { display: grid; gap: 4px; justify-items: start; }
+.device-list .badge { justify-self: start; display: inline-block; font-size: 0.7rem; padding: 1px 6px; border: 1px solid var(--volt-ink); color: var(--volt-ink); }
+.pair-code { display: grid; gap: 8px; padding: 12px; border: 1px dashed var(--volt-ink); justify-items: start; }
+.pair-code strong { font-family: var(--mono); font-size: 1.8rem; letter-spacing: 0.12em; }
+.pair-code ol { margin: 0; padding-left: 18px; }
+.account-card .ok { color: var(--volt-ink); }
+.account-card .error { color: var(--bad); }
+.plan-state { font-size: 0.8rem; color: var(--muted); }
+.plan-state.pending { color: var(--volt-ink); }
+.plan-state.rejected, .plan-state.expired, .plan-state.cancelled { color: var(--bad); }

@@ -8,6 +8,8 @@ from app.main import app
 from app.models import Device
 from tests.test_events_sim import NORMAL, rows
 
+OWNER_PHONE = "+919876543210"  # conftest owner; the API returns it masked
+
 
 def _device(client, owner_id) -> tuple[dict, TestClient]:
     r = client.post(f"/api/v1/owners/{owner_id}/devices", json={"name": "Ramesh's phone"})
@@ -69,3 +71,45 @@ def test_only_the_token_hash_is_stored(client, owner):
 
 def test_unknown_token_is_401(owner):
     assert TestClient(app, headers={"Authorization": "Bearer nope"}).get(f"/api/v1/owners/{owner['id']}").status_code == 401
+
+
+def test_a_phone_cannot_mint_tokens(client, owner):
+    _, phone = _device(client, owner["id"])
+    assert phone.post(f"/api/v1/owners/{owner['id']}/devices", json={"name": "x"}).status_code == 403
+
+
+def test_second_phone_joins_with_code_and_owner_phone(client, owner, machine):
+    first, phone = _device(client, owner["id"])
+    code = phone.post(f"/api/v1/owners/{owner['id']}/pairing-code").json()["code"]
+    new = TestClient(app)  # no token at all
+    r = new.post("/api/v1/pair", json={"code": code.lower().replace("-", " "), "phone": OWNER_PHONE, "name": "Son's phone"})
+    assert r.status_code == 201, r.text
+    body = r.json()
+    assert body["owner_id"] == owner["id"] and body["machine_ids"] == [machine["id"]]
+    second = TestClient(app, headers={"Authorization": f"Bearer {body['token']}"})
+    assert second.get(f"/api/v1/machines/{machine['id']}").status_code == 200
+    assert new.post("/api/v1/pair", json={"code": code, "phone": OWNER_PHONE, "name": "again"}).status_code == 400  # one use
+    listed = second.get(f"/api/v1/owners/{owner['id']}/devices").json()
+    assert [d["current"] for d in listed] == [False, True]
+    # the first phone removes the second: its token stops working
+    assert phone.delete(f"/api/v1/owners/{owner['id']}/devices/{body['device_id']}").status_code == 200
+    assert second.get(f"/api/v1/machines/{machine['id']}").status_code == 401
+
+
+def test_pairing_with_the_wrong_phone_burns_the_code(client, owner):
+    _, phone = _device(client, owner["id"])
+    code = phone.post(f"/api/v1/owners/{owner['id']}/pairing-code").json()["code"]
+    new = TestClient(app)
+    assert new.post("/api/v1/pair", json={"code": code, "phone": "+919999999999", "name": "x"}).status_code == 400
+    assert new.post("/api/v1/pair", json={"code": code, "phone": OWNER_PHONE, "name": "x"}).status_code == 400
+    assert new.post("/api/v1/pair", json={"code": "AAAA-AAAA", "phone": OWNER_PHONE, "name": "x"}).status_code == 400
+
+
+def test_owner_edits_details_but_not_the_phone(client, owner, machine):
+    _, phone = _device(client, owner["id"])
+    r = phone.patch(f"/api/v1/owners/{owner['id']}", json={"name": "Ramesh K", "language": "hi", "spending_limit_inr": 3000})
+    assert r.status_code == 200 and r.json()["name"] == "Ramesh K" and r.json()["language"] == "hi"
+    assert phone.patch(f"/api/v1/owners/{owner['id']}", json={"phone": "+919000000001"}).status_code == 422
+    assert phone.patch(f"/api/v1/owners/{owner['id']}", json={"spending_limit_inr": -1}).status_code == 422
+    r = phone.patch(f"/api/v1/machines/{machine['id']}", json={"name": "Big grinder", "motor_rpm": 1440})
+    assert r.status_code == 200 and r.json()["motor_rpm"] == 1440 and r.json()["name"] == "Big grinder"

@@ -311,6 +311,9 @@ export interface ReportSettings {
   email_enabled: boolean; telegram_enabled: boolean;
 }
 
+/** A phone or browser with access to the owner (server: /owners/{id}/devices). */
+export interface DeviceInfo { id: string; name: string; created_at: string; revoked_at: string | null; current: boolean }
+
 export const REQUEST_TIMEOUT_MS = 20_000;
 
 async function send(path: string, init: RequestInit): Promise<Response> {
@@ -342,6 +345,7 @@ async function request<T>(path: string, init?: RequestInit & { admin?: boolean }
 
 const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+const patch = <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
@@ -350,6 +354,18 @@ export const api = {
   addDevice: (ownerId: string, name: string) =>
     post<{ id: string; token: string }>(`/api/v1/owners/${ownerId}/devices`, { name }),
   getOwner: (id: string) => request<Owner>(`/api/v1/owners/${id}`),
+  updateOwner: (id: string, body: Partial<Pick<Owner, "name" | "language" | "spending_limit_inr">>) =>
+    patch<Owner>(`/api/v1/owners/${id}`, body),
+  updateMachine: (id: string, body: Partial<Pick<Machine, "name" | "motor_rpm" | "bearing_model">>) =>
+    patch<Machine>(`/api/v1/machines/${id}`, body),
+  listDevices: (ownerId: string) => request<DeviceInfo[]>(`/api/v1/owners/${ownerId}/devices`),
+  removeDevice: (ownerId: string, deviceId: string) =>
+    request<DeviceInfo>(`/api/v1/owners/${ownerId}/devices/${deviceId}`, { method: "DELETE" }),
+  pairingCode: (ownerId: string) => post<{ code: string; expires_at: string }>(`/api/v1/owners/${ownerId}/pairing-code`),
+  /** New phone: no token yet; the code and the owner's phone number are the proof. */
+  pair: (code: string, phone: string, name: string) =>
+    post<{ owner_id: string; device_id: string; token: string; machine_ids: string[] }>("/api/v1/pair", { code, phone, name }),
+  ownerPlans: (ownerId: string) => request<Plan[]>(`/api/v1/owners/${ownerId}/plans`),
   createMachine: (body: { owner_id: string; name: string; motor_rpm: number; bearing_model: string; sensor_id: string }) =>
     post<Machine>("/api/v1/machines", body),
   getMachine: (id: string) => request<Machine>(`/api/v1/machines/${id}`),

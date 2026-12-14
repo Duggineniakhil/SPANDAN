@@ -329,6 +329,17 @@ class TelegramLink(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class PairingCode(Base):
+    """One-time code a signed-in phone shows so another phone of the same owner can join (10 minutes).
+    Only the code's SHA-256 is stored."""
+    __tablename__ = "pairing_codes"
+
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id"), index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class MessageDelivery(Base):
     """A copy of an owner message on Telegram or email (WhatsApp/SMS keep using Message.sent_at)."""
     __tablename__ = "message_deliveries"

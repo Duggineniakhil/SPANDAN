@@ -9,7 +9,9 @@ import MaintenanceCard from "../components/MaintenanceCard";
 import OwnerView from "../components/OwnerView";
 import RepairPanel from "../components/RepairPanel";
 import ReportCard from "../components/ReportCard";
+import AccountCard from "../components/AccountCard";
 import LearningControls from "../components/LearningControls";
+import PlanHistory from "../components/PlanHistory";
 import ReadingClock from "../components/ReadingClock";
 import RunHoursCard from "../components/RunHoursCard";
 import { Tilt } from "../components/Tilt";
@@ -46,7 +48,9 @@ export default function MachinePage() {
                 <div className="records-grid">
                   <RunHoursCard machineId={machine.id} />
                   <MaintenanceCard machineId={machine.id} phone={owner.phone} onRepaired={() => void gw.afterRepair()} />
+                  <PlanHistory ownerId={owner.id} />
                   <ReportCard ownerId={owner.id} />
+                  <AccountCard owner={owner} machine={machine} />
                 </div>
               </section>
             </>
