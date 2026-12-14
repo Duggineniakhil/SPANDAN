@@ -2,7 +2,7 @@
 import { Loader2, Wrench } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { ACTUAL_FAULTS } from "./JobCardForm";
-import { api, type ActualFault, type MaintenanceRecord, type OwnerFixBody } from "../lib/api";
+import { api, isMainPhone, type ActualFault, type MaintenanceRecord, type OwnerFixBody } from "../lib/api";
 
 const POLL_MS = 60_000;
 /** Fired after any saved fix (alert or maintenance form), so every repairs list reloads at once. */
@@ -116,7 +116,7 @@ export default function MaintenanceCard({ machineId, phone, onRepaired }: { mach
         {form || (
           <>
             <p className="muted small">Nothing written down yet. Greased the bearing, changed a belt, tightened bolts? Note it here.</p>
-            <button className="btn btn-ghost" onClick={() => setAdding(true)}><Wrench size={15} /> Add a repair I did</button>
+            {isMainPhone() && <button className="btn btn-ghost" onClick={() => setAdding(true)}><Wrench size={15} /> Add a repair I did</button>}
           </>
         )}
       </section>
@@ -128,7 +128,7 @@ export default function MaintenanceCard({ machineId, phone, onRepaired }: { mach
     <section className="card maint-card" aria-label="Repairs and maintenance">
       <div className="card-head">
         <h2>Repairs &amp; maintenance</h2>
-        {!adding && <button className="btn btn-ghost" onClick={() => setAdding(true)}><Wrench size={15} /> Add a repair I did</button>}
+        {!adding && isMainPhone() && <button className="btn btn-ghost" onClick={() => setAdding(true)}><Wrench size={15} /> Add a repair I did</button>}
       </div>
       {form}
       {error && <p className="muted small">Couldn't refresh the repairs. It will try again in a minute.</p>}

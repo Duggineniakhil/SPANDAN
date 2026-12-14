@@ -38,6 +38,7 @@ RAW_WINDOW_KINDS = ("baseline", "alert")
 REPORT_FREQUENCIES = ("off", "daily", "weekly", "monthly")
 REPORT_PERIODS = ("daily", "weekly", "monthly")
 DELIVERY_CHANNELS = ("telegram", "email")
+DEVICE_ROLES = ("main", "member")  # main: the Setup phone, manages everything; member: watches and runs the sensor
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -78,11 +79,13 @@ class Owner(Base):
 class Device(Base):
     """A phone or browser acting for one owner. Only the SHA-256 of its token is stored (doc 07)."""
     __tablename__ = "devices"
+    __table_args__ = (CheckConstraint(_in("role", DEVICE_ROLES), name="role_valid"),)
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id"), index=True)
     name: Mapped[str] = mapped_column(String(60))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    role: Mapped[str] = mapped_column(String(10), default="main", server_default="main")
     created_at: Mapped[datetime] = _created_at()
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -336,6 +339,7 @@ class PairingCode(Base):
 
     code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id"), index=True)
+    role: Mapped[str] = mapped_column(String(10), default="member", server_default="member")  # main: support replaces a lost main phone
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

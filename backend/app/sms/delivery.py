@@ -63,6 +63,17 @@ def default_sender() -> Sender | None:
     return TwilioSender(get_settings()) if twilio_enabled() else None
 
 
+def note_failure(db: Session, msg_id, channel: str, attempt: int, error: str) -> None:
+    """Audit a failed send; after the last try also `message_undelivered`, which the Fleet page counts so support
+    can call the owner. The message itself stays in the app's inbox, and other channels keep trying on their own."""
+    audit(db, actor="system", action="message_send_failed", entity="message", entity_id=msg_id,
+          details={"channel": channel, "attempt": attempt, "error": error[:300]})
+    if attempt >= MAX_ATTEMPTS:
+        audit(db, actor="system", action="message_undelivered", entity="message", entity_id=msg_id,
+              details={"channel": channel, "error": error[:300]})
+        log.warning("owner message %s not delivered by %s after %s tries", msg_id, channel, attempt)
+
+
 def deliver_pending(db: Session, sender: Sender, now: datetime | None = None) -> int:
     """Send unsent owner messages, oldest first. Returns how many went out. Commits."""
     now = now or now_utc()
@@ -77,8 +88,7 @@ def deliver_pending(db: Session, sender: Sender, now: datetime | None = None) ->
         try:
             msg.external_id = sender.send(owner.phone, msg.text)
         except Exception as e:  # provider down, bad number...: retried next round, up to MAX_ATTEMPTS
-            audit(db, actor="system", action="message_send_failed", entity="message", entity_id=msg.id,
-                  details={"channel": sender.channel, "attempt": msg.send_attempts, "error": str(e)[:300]})
+            note_failure(db, msg.id, sender.channel, msg.send_attempts, str(e))
             continue
         msg.sent_at, msg.channel = now, sender.channel
         sent += 1

@@ -223,6 +223,7 @@ export interface VoiceReply {
 export interface FleetMachine {
   machine_id: string;
   name: string;
+  owner_id: string;
   owner_name: string;
   owner_language: string;
   state: string;
@@ -252,6 +253,7 @@ export interface Stats {
   alert_to_plan_median_s: number | null;
   voice_decisions: number;
   tap_decisions: number;
+  undelivered_messages: number;
 }
 
 export interface TelemetryPoint {
@@ -312,7 +314,7 @@ export interface ReportSettings {
 }
 
 /** A phone or browser with access to the owner (server: /owners/{id}/devices). */
-export interface DeviceInfo { id: string; name: string; created_at: string; revoked_at: string | null; current: boolean }
+export interface DeviceInfo { id: string; name: string; role: "main" | "member"; created_at: string; revoked_at: string | null; current: boolean }
 
 export const REQUEST_TIMEOUT_MS = 20_000;
 
@@ -362,9 +364,12 @@ export const api = {
   removeDevice: (ownerId: string, deviceId: string) =>
     request<DeviceInfo>(`/api/v1/owners/${ownerId}/devices/${deviceId}`, { method: "DELETE" }),
   pairingCode: (ownerId: string) => post<{ code: string; expires_at: string }>(`/api/v1/owners/${ownerId}/pairing-code`),
+  /** Support (admin token): a code that makes the joining phone the owner's main phone; the lost one is removed. */
+  mainPhoneCode: (ownerId: string) => request<{ code: string; expires_at: string }>(
+    `/api/v1/owners/${ownerId}/pairing-code?role=main`, { method: "POST", admin: true }),
   /** New phone: no token yet; the code and the owner's phone number are the proof. */
   pair: (code: string, phone: string, name: string) =>
-    post<{ owner_id: string; device_id: string; token: string; machine_ids: string[] }>("/api/v1/pair", { code, phone, name }),
+    post<{ owner_id: string; device_id: string; role: "main" | "member"; token: string; machine_ids: string[] }>("/api/v1/pair", { code, phone, name }),
   ownerPlans: (ownerId: string) => request<Plan[]>(`/api/v1/owners/${ownerId}/plans`),
   createMachine: (body: { owner_id: string; name: string; motor_rpm: number; bearing_model: string; sensor_id: string }) =>
     post<Machine>("/api/v1/machines", body),
@@ -451,14 +456,19 @@ export const api = {
 };
 
 /** IDs of the machine set up in this browser. */
+/** This browser is the owner's main phone (may approve, edit, manage phones). */
+export const isMainPhone = () => session.get()?.role !== "member";
+
 export const session = {
   // phone: the owner's full number, kept on this device only (the API returns it masked)
   // token: this device's API token, shown once by the server
-  get(): { ownerId: string; machineId: string; phone?: string; token?: string } | null {
+  // role: "main" (the Setup phone: approves, edits, manages phones) or "member" (joined with a code: watches and
+  // runs the sensor). Older sessions have none: they were all made by Setup, so main. The server enforces it.
+  get(): { ownerId: string; machineId: string; phone?: string; token?: string; role?: "main" | "member" } | null {
     const raw = localStorage.getItem("spandan.session");
     return raw ? JSON.parse(raw) : null;
   },
-  set(v: { ownerId: string; machineId: string; phone: string; token: string }) {
+  set(v: { ownerId: string; machineId: string; phone: string; token: string; role?: "main" | "member" }) {
     localStorage.setItem("spandan.session", JSON.stringify(v));
   },
   clear() {

@@ -10,7 +10,7 @@ import { FixForm } from "./MaintenanceCard";
 import LearningControls from "./LearningControls";
 import NextSteps from "./NextSteps";
 import { FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
-import { api, type EventDetail, type Machine, type MechanicContact, type Owner, type Plan, type PlanAction } from "../lib/api";
+import { api, isMainPhone, type EventDetail, type Machine, type MechanicContact, type Owner, type Plan, type PlanAction } from "../lib/api";
 import { BASELINE_WINDOWS, type GatewayState } from "../lib/gateway";
 import { useMachine } from "../lib/machine";
 import ServerNote from "./ServerNote";
@@ -122,7 +122,8 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
   }
 
   // Nobody booked yet: the owner can still say the machine is fine (M1-26), as in the technical view.
-  const canFalseAlarm = event != null && OPEN.includes(event.status)
+  const main = isMainPhone(); // joined phones watch; the main phone approves and changes things
+  const canFalseAlarm = main && event != null && OPEN.includes(event.status)
     && !event.plans.some((p) => p.state === "approved" || p.state === "executed");
 
   async function falseAlarm() {
@@ -147,8 +148,9 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
     step = (
       <>
         <h2 className="owner-step-title">Say yes or no to this repair</h2>
-        <PlanCard plan={plan} owner={owner} busy={busy} onDecide={decide} onVoice={() => void refresh()}
-          onReplan={replan} failBy={null} contact={contact} />
+        <PlanCard plan={plan} owner={owner} busy={busy} onDecide={main ? decide : undefined}
+          onVoice={main ? () => void refresh() : undefined} onReplan={main ? replan : undefined} failBy={null} contact={contact} />
+        {!main && <p className="muted small">This phone can watch. The owner's main phone says yes or no.</p>}
       </>
     );
   } else if (plan?.state === "executed" && event?.jobs[0]?.status === "scheduled") {
@@ -167,8 +169,8 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
         <div className="owner-note"><PhoneCall size={20} />
           <p lang={couldNotPlan?.lang}>{ended && !couldNotPlan ? "The last plan was not used. You can ask for a new one." : couldNotPlan!.text}</p>
         </div>
-        <NextSteps eventId={event.id} phone={owner.phone} canRetry={!unclear && event.status === "diagnosed"}
-          canBook={event.status === "diagnosed"} retryLabel={ended ? "Ask for a new plan" : "Find a plan again"}
+        <NextSteps eventId={event.id} phone={owner.phone} canRetry={main && !unclear && event.status === "diagnosed"}
+          canBook={main && event.status === "diagnosed"} retryLabel={ended ? "Ask for a new plan" : "Find a plan again"}
           onPlanned={() => void refresh()} />
       </>
     );

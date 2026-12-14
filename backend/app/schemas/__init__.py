@@ -79,6 +79,7 @@ class DeviceOut(BaseModel):
     id: uuid.UUID
     owner_id: uuid.UUID
     name: str
+    role: Literal["main", "member"] = "main"
     created_at: datetime
     revoked_at: datetime | None
 
@@ -119,6 +120,7 @@ class PairIn(StrictModel):
 class PairOut(BaseModel):
     owner_id: uuid.UUID
     device_id: uuid.UUID
+    role: Literal["main", "member"]
     token: str
     machine_ids: list[uuid.UUID]
 
@@ -566,6 +568,7 @@ class VoiceReplyOut(BaseModel):
 class FleetMachine(BaseModel):
     machine_id: uuid.UUID
     name: str
+    owner_id: uuid.UUID
     owner_name: str
     owner_language: str
     state: str
@@ -595,6 +598,7 @@ class StatsOut(BaseModel):
     alert_to_plan_median_s: float | None  # event opened → first plan waiting for the owner
     voice_decisions: int
     tap_decisions: int
+    undelivered_messages: int = 0  # last 7 days: owner messages or report emails that ran out of tries
 
 
 # ---------- Owner reports, Telegram, email ----------

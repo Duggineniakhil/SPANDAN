@@ -20,7 +20,7 @@ from app.audit import audit
 from app.config import Settings, get_settings
 from app.locales import text as locale_text
 from app.models import Message, MessageDelivery, Owner, TelegramLink
-from app.sms.delivery import MAX_AGE, MAX_ATTEMPTS
+from app.sms.delivery import MAX_AGE, MAX_ATTEMPTS, note_failure
 from app.sms.inbound import TextReplyResult, handle_text_reply
 
 log = logging.getLogger(__name__)
@@ -112,8 +112,7 @@ def deliver_telegram(db: Session, client: TelegramClient, now: datetime | None =
             row.external_id = client.send_message(chat_id, msg.text)
         except Exception as e:  # Telegram down, bot blocked...: retried next round
             row.error = str(e)[:300]
-            audit(db, actor="system", action="message_send_failed", entity="message", entity_id=msg.id,
-                  details={"channel": "telegram", "attempt": row.attempts, "error": row.error})
+            note_failure(db, msg.id, "telegram", row.attempts, row.error)
             continue
         row.sent_at, row.error = now, None
         sent += 1

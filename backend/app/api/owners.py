@@ -2,6 +2,7 @@ import re
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
@@ -116,19 +117,22 @@ def list_devices(owner_id: uuid.UUID, db: Session = Depends(get_db),
 
 
 @router.post("/{owner_id}/pairing-code", response_model=PairingCodeOut, status_code=status.HTTP_201_CREATED)
-def new_pairing_code(owner_id: uuid.UUID, db: Session = Depends(get_db),
+def new_pairing_code(owner_id: uuid.UUID, role: Literal["member", "main"] = "member", db: Session = Depends(get_db),
                      who: Principal = Depends(authorize)) -> PairingCodeOut:
-    """A signed-in phone shows this code; the new phone types it with the owner's phone number. One use,
-    10 minutes; a new code cancels the old one."""
+    """The main phone shows this code; the new phone types it with the owner's phone number. One use,
+    10 minutes; a new code cancels the old one. role=main (support only) replaces a lost main phone: the phone
+    that joins with it becomes the main phone and the old main phone is removed."""
+    if role == "main" and not who.admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only SPANDAN support can issue a main-phone code")
     _owner(db, owner_id)
     now = datetime.now(UTC)
     for old in db.scalars(select(PairingCode).where(PairingCode.owner_id == owner_id, PairingCode.used_at.is_(None))):
         old.used_at = now
     code = "".join(secrets.choice(PAIR_ALPHABET) for _ in range(PAIR_LEN))
-    row = PairingCode(code_hash=_code_key(code), owner_id=owner_id, expires_at=now + PAIR_TTL)
+    row = PairingCode(code_hash=_code_key(code), owner_id=owner_id, role=role, expires_at=now + PAIR_TTL)
     db.add(row)
     audit(db, actor="operator" if who.admin else "owner", action="pairing_code_created", entity="owner",
-          entity_id=owner_id, details={"by_device": str(who.device_id) if who.device_id else None})
+          entity_id=owner_id, details={"role": role, "by_device": str(who.device_id) if who.device_id else None})
     db.commit()
     return PairingCodeOut(code=f"{code[:4]}-{code[4:]}", expires_at=row.expires_at)
 
@@ -148,22 +152,32 @@ def pair_device(body: PairIn, db: Session = Depends(get_db)) -> PairOut:
         raise HTTPException(status.HTTP_400_BAD_REQUEST,
                             "That phone number doesn't match this owner. Ask for a new code and try again.")
     token, digest = new_token()
-    device = Device(owner_id=owner.id, name=body.name, token_hash=digest)
+    if row.role == "main":  # replacing a lost main phone: the old one loses access
+        for old in db.scalars(select(Device).where(Device.owner_id == owner.id, Device.role == "main",
+                                                   Device.revoked_at.is_(None))):
+            old.revoked_at = now
+            audit(db, actor="system", action="device_revoked", entity="device", entity_id=old.id,
+                  details={"owner_id": str(owner.id), "reason": "main_phone_replaced"})
+    device = Device(owner_id=owner.id, name=body.name, token_hash=digest, role=row.role)
     db.add(device)
     db.flush()
     audit(db, actor="owner", action="device_paired", entity="device", entity_id=device.id,
-          details={"owner_id": str(owner.id), "name": body.name})
+          details={"owner_id": str(owner.id), "name": body.name, "role": row.role})
     machine_ids = list(db.scalars(select(Machine.id).where(Machine.owner_id == owner.id).order_by(Machine.created_at)))
     db.commit()
-    return PairOut(owner_id=owner.id, device_id=device.id, token=token, machine_ids=machine_ids)
+    return PairOut(owner_id=owner.id, device_id=device.id, role=row.role, token=token, machine_ids=machine_ids)
 
 
 @router.delete("/{owner_id}/devices/{device_id}", response_model=DeviceOut)
-def revoke_device(owner_id: uuid.UUID, device_id: uuid.UUID, db: Session = Depends(get_db)) -> Device:
-    """Revoke a lost or replaced device. Its token stops working at once."""
+def revoke_device(owner_id: uuid.UUID, device_id: uuid.UUID, db: Session = Depends(get_db),
+                  who: Principal = Depends(authorize)) -> Device:
+    """Revoke a lost or replaced device. Its token stops working at once. The main phone removes members;
+    only support (admin) can remove a main phone (e.g. the owner lost it)."""
     device = db.get(Device, device_id)
     if device is None or device.owner_id != owner_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Device not found")
+    if device.role == "main" and not who.admin:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "The main phone can't be removed here. Contact SPANDAN support.")
     if device.revoked_at is None:
         device.revoked_at = datetime.now(UTC)
         audit(db, actor="owner", action="device_revoked", entity="device", entity_id=device.id,

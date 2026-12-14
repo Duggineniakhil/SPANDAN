@@ -3,7 +3,7 @@
 import { ChevronDown, Copy, Loader2, Smartphone, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, LANGUAGES, session, type DeviceInfo, type Language, type Machine, type Owner } from "../lib/api";
+import { api, isMainPhone, LANGUAGES, session, type DeviceInfo, type Language, type Machine, type Owner } from "../lib/api";
 import { useMachine } from "../lib/machine";
 
 const KEY = "spandan.accountOpen";
@@ -67,6 +67,7 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
   };
 
   const active = (devices ?? []).filter((d) => !d.revoked_at);
+  const main = isMainPhone();
 
   return (
     <section className="card account-card" aria-label="Phones and details">
@@ -88,15 +89,20 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
                   <li key={d.id}>
                     <Smartphone size={16} aria-hidden />
                     <span><b>{d.name}</b>{d.current && <span className="badge">this phone</span>}
-                      <span className="muted small">added {day(d.created_at)}</span></span>
-                    <button className="btn btn-ghost" disabled={busy} onClick={() => remove(d)} aria-label={`Remove ${d.name}`}>
-                      <Trash2 size={15} /> Remove
-                    </button>
+                      <span className="muted small">{d.role === "main" ? "main phone: approves and changes" : "can watch and connect the sensor"} · added {day(d.created_at)}</span></span>
+                    {main && d.role === "member" ? (
+                      <button className="btn btn-ghost" disabled={busy} onClick={() => remove(d)} aria-label={`Remove ${d.name}`}>
+                        <Trash2 size={15} /> Remove
+                      </button>
+                    ) : <span />}
                   </li>
                 ))}
               </ul>
             )}
-            {code ? (
+            {!main ? (
+              <p className="muted small">This phone can watch and connect the sensor. Approvals, changes and adding
+                phones are done on the main phone.</p>
+            ) : code ? (
               <div className="pair-code" role="status">
                 <span className="muted small">Code for the new phone, valid till {time(code.expires_at)}, one use</span>
                 <strong>{code.code}</strong>
@@ -111,6 +117,7 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
             )}
           </div>
 
+          {main && <>
           <form className="account-block" onSubmit={saveOwner}>
             <h3>Your details</h3>
             <label>Name<input required maxLength={120} value={who.name} onChange={(e) => setWho({ ...who, name: e.target.value })} /></label>
@@ -143,6 +150,7 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
             <p className="muted small">Speed and bearing help name the fault. The learned normal vibration is kept.</p>
             <button className="btn" disabled={busy}>Save machine</button>
           </form>
+          </>}
 
           {note && <p className="ok small" role="status">{note}</p>}
           {error && <p className="error small" role="alert">{error}</p>}

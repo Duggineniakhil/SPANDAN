@@ -98,7 +98,16 @@ def test_failed_sends_are_retried_then_given_up(plan_id):  # noqa: F811
             assert deliver_pending(db, FakeSender(fail=True)) == 0
         assert deliver_pending(db, FakeSender()) == 0  # gave up: no endless retries
         fails = db.scalars(select(AuditLog).where(AuditLog.action == "message_send_failed")).all()
+        undelivered = db.scalars(select(AuditLog).where(AuditLog.action == "message_undelivered")).all()
     assert fails and all(m.send_attempts == MAX_ATTEMPTS and m.sent_at is None for m in owner_msgs())
+    assert len(undelivered) == len(owner_msgs())  # one "gave up" record per message, for support to follow up
+
+
+def test_fleet_counts_undelivered_messages(client, plan_id):  # noqa: F811
+    with SessionLocal() as db:
+        for _ in range(MAX_ATTEMPTS):
+            deliver_pending(db, FakeSender(fail=True))
+    assert client.get("/api/v1/stats").json()["undelivered_messages"] == len(owner_msgs())
 
 
 def test_old_messages_are_not_sent_when_delivery_is_turned_on(plan_id):  # noqa: F811

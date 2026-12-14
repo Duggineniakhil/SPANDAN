@@ -906,3 +906,5 @@ p { line-height: 1.6; margin: 0; }
 @media (max-width: 900px) { .join-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .join-page .row { flex-direction: column; } }
 .join-page .form label, .join-page .form input { min-width: 0; }
+.main-code b { font-family: var(--mono); letter-spacing: 0.1em; color: var(--volt-ink); }
+.main-code-btn { padding: 4px 10px; font-size: 0.8rem; }

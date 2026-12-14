@@ -22,6 +22,7 @@ export default function Setup() {
   // null: show the saved machines; "machine": add a machine for the same owner; "owner": register a new owner
   const [mode, setMode] = useState<null | "machine" | "owner" | "join">(null);
   const [join, setJoin] = useState({ code: "", phone: "", name: "My phone" });
+  const [exists, setExists] = useState(false); // owner's phone is already registered: offer joining instead
 
   useEffect(() => {
     if (!existing) return;
@@ -75,12 +76,19 @@ export default function Setup() {
         const o = await api.createOwner(owner);
         const m = await api.createMachine({ owner_id: o.id, ...machine, sensor_id });
         const device = await api.addDevice(o.id, "Web app");
-        session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone, token: device.token });
+        session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone, token: device.token, role: "main" });
       }
       connect({ baseline: true }); // the shared sensor switches to the new machine and learns its baseline
       nav("/machine");
     } catch (err) {
-      setError((err as Error).message);
+      if (err instanceof ApiError && err.status === 409) {
+        setError("This phone number is already registered. Open SPANDAN on the owner's main phone → Machine → "
+          + "Phones & details → Add another phone, then join here with that code. Lost the main phone? "
+          + "SPANDAN support can give you a new main-phone code.");
+        setExists(true);
+      } else {
+        setError((err as Error).message);
+      }
     } finally {
       setBusy(false);
     }
@@ -94,7 +102,7 @@ export default function Setup() {
       session.clear(); // this browser now acts for the owner whose code was typed
       const r = await api.pair(join.code, join.phone, join.name);
       if (!r.machine_ids.length) throw new Error("This owner has no machine yet. Add one on the first phone, then join again.");
-      session.set({ ownerId: r.owner_id, machineId: r.machine_ids[0], phone: join.phone, token: r.token });
+      session.set({ ownerId: r.owner_id, machineId: r.machine_ids[0], phone: join.phone, token: r.token, role: r.role });
       connect(); // the machine's normal is learned again on this phone (it is kept per phone)
       nav("/machine");
     } catch (err) {
@@ -219,6 +227,11 @@ export default function Setup() {
         </div>
 
         {error && <div className="error">{error}</div>}
+        {exists && formMode === "owner" && (
+          <button type="button" className="btn wide" onClick={() => {
+            setJoin({ ...join, phone: owner.phone }); setMode("join"); setError(null); setExists(false);
+          }}><KeyRound size={16} /> I have a code: join this owner</button>
+        )}
         <button className="btn btn-primary wide" disabled={busy || backendUp === false}>
           {busy ? <Loader2 className="spin" size={18} /> : null} {formMode === "machine" ? "Add machine and start learning" : "Save and start learning"}
         </button>

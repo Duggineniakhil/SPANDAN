@@ -57,7 +57,8 @@ def test_admin_routes_refuse_device_tokens(client, owner, method, path):
 
 def test_revoked_device_is_locked_out(client, owner):
     dev, phone = _device(client, owner["id"])
-    assert phone.delete(f"/api/v1/owners/{owner['id']}/devices/{dev['id']}").json()["revoked_at"]
+    assert phone.delete(f"/api/v1/owners/{owner['id']}/devices/{dev['id']}").status_code == 403  # not its own main phone
+    assert client.delete(f"/api/v1/owners/{owner['id']}/devices/{dev['id']}").json()["revoked_at"]  # support can
     assert phone.get(f"/api/v1/owners/{owner['id']}").status_code == 401
 
 
@@ -113,3 +114,37 @@ def test_owner_edits_details_but_not_the_phone(client, owner, machine):
     assert phone.patch(f"/api/v1/owners/{owner['id']}", json={"spending_limit_inr": -1}).status_code == 422
     r = phone.patch(f"/api/v1/machines/{machine['id']}", json={"name": "Big grinder", "motor_rpm": 1440})
     assert r.status_code == 200 and r.json()["motor_rpm"] == 1440 and r.json()["name"] == "Big grinder"
+
+
+def test_member_phone_watches_and_runs_the_sensor_but_cannot_act(client, owner, machine):
+    main_dev, main = _device(client, owner["id"])
+    code = main.post(f"/api/v1/owners/{owner['id']}/pairing-code").json()["code"]
+    r = TestClient(app).post("/api/v1/pair", json={"code": code, "phone": OWNER_PHONE, "name": "Son"}).json()
+    assert r["role"] == "member"
+    son = TestClient(app, headers={"Authorization": f"Bearer {r['token']}"})
+    # reads and sensor uploads
+    assert son.get(f"/api/v1/machines/{machine['id']}").status_code == 200
+    assert son.post("/api/v1/telemetry/batch", json={"device_id": "p", "machine_id": machine["id"],
+                                                     "rows": rows(NORMAL, 1)}).status_code == 200
+    assert son.post(f"/api/v1/machines/{machine['id']}/baseline/start").status_code in (200, 409)
+    # no acting for the owner
+    no = [son.patch(f"/api/v1/owners/{owner['id']}", json={"name": "x"}),
+          son.patch(f"/api/v1/machines/{machine['id']}", json={"name": "x"}),
+          son.post(f"/api/v1/owners/{owner['id']}/pairing-code"),
+          son.post(f"/api/v1/owners/{owner['id']}/report/send"),
+          son.delete(f"/api/v1/owners/{owner['id']}/devices/{main_dev['id']}")]
+    assert [x.status_code for x in no] == [403] * 5
+    assert "main phone" in no[0].json()["detail"]
+    devices = main.get(f"/api/v1/owners/{owner['id']}/devices").json()
+    assert [d["role"] for d in devices] == ["main", "member"]
+
+
+def test_support_replaces_a_lost_main_phone(client, owner, machine):
+    lost_dev, lost = _device(client, owner["id"])
+    assert lost.post(f"/api/v1/owners/{owner['id']}/pairing-code", params={"role": "main"}).status_code == 403
+    code = client.post(f"/api/v1/owners/{owner['id']}/pairing-code", params={"role": "main"}).json()["code"]
+    r = TestClient(app).post("/api/v1/pair", json={"code": code, "phone": OWNER_PHONE, "name": "New phone"}).json()
+    assert r["role"] == "main"
+    assert lost.get(f"/api/v1/machines/{machine['id']}").status_code == 401  # the lost phone is cut off
+    new = TestClient(app, headers={"Authorization": f"Bearer {r['token']}"})
+    assert new.patch(f"/api/v1/owners/{owner['id']}", json={"name": "Ramesh"}).status_code == 200

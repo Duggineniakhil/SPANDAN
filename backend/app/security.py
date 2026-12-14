@@ -3,7 +3,12 @@ gets its own device token, scoped to one owner and revocable.
 
 A device may only touch resources of its own owner. Every /api/v1 route passes through `authorize`, which
 resolves the ids a request names (path, query, and owner_id/machine_id in a JSON body) to their owner.
-A route that names no id is admin-only unless listed in DEVICE_OPEN. Default deny."""
+A route that names no id is admin-only unless listed in DEVICE_OPEN. Default deny.
+
+Roles: the owner's main phone (made at Setup) may do everything for its owner. A member phone (joined with a
+pairing code) may read, and write only what running the sensor needs (MEMBER_WRITES); it cannot approve,
+spend, edit or manage phones."""
+import re
 import hashlib
 import secrets
 import uuid
@@ -24,7 +29,11 @@ _bearer = HTTPBearer(auto_error=False)
 
 # Routes a device may call without naming an owned resource (shared, non-personal content).
 DEVICE_OPEN = ("/api/v1/voice/phrases/",)
-BODY_KEYS = ("owner_id", "machine_id")  # telemetry's body "device_id" is a sensor label, not a Device
+BODY_KEYS = ("owner_id", "machine_id")
+_ID = r"[0-9a-fA-F-]{36}"
+MEMBER_WRITES = re.compile(rf"^/api/v1/(telemetry/batch|events/anomaly"
+                           rf"|machines/{_ID}/(windows|run-log|baseline/start|baseline/complete))$")
+READ_METHODS = ("GET", "HEAD", "OPTIONS")  # telemetry's body "device_id" is a sensor label, not a Device
 
 _RESOLVERS: dict[str, Callable[[Session, uuid.UUID], uuid.UUID | None]] = {
     "owner_id": lambda db, i: i,
@@ -41,6 +50,7 @@ _RESOLVERS: dict[str, Callable[[Session, uuid.UUID], uuid.UUID | None]] = {
 class Principal:
     owner_id: uuid.UUID | None = None  # None = admin
     device_id: uuid.UUID | None = None
+    role: str = "main"
 
     @property
     def admin(self) -> bool:
@@ -64,7 +74,7 @@ def _principal(token: str) -> Principal:
         dev = db.scalars(select(Device).where(Device.token_hash == hash_token(token), Device.revoked_at.is_(None))).first()
     if dev is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or missing token")
-    return Principal(owner_id=dev.owner_id, device_id=dev.id)
+    return Principal(owner_id=dev.owner_id, device_id=dev.id, role=dev.role)
 
 
 def _check_owned(who: Principal, named: list[tuple[str, str]]) -> None:
@@ -85,6 +95,9 @@ async def authorize(request: Request, creds: HTTPAuthorizationCredentials | None
     who = await run_in_threadpool(_principal, creds.credentials)
     if who.admin:
         return who
+    if who.role != "main" and request.method not in READ_METHODS and not MEMBER_WRITES.match(request.url.path):
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Only the owner's main phone can do this (approve, change details, manage phones)")
     named = [(k, v) for k, v in [*request.path_params.items(), *request.query_params.items()] if k in _RESOLVERS]
     if request.headers.get("content-type", "").startswith("application/json"):
         try:
