@@ -84,8 +84,7 @@ def reset(db: Session, now: datetime | None = None, seed: int = 11) -> dict[str,
     slots = 0
     today = now.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
     for name, phone, skills, rate, lat, lng in MECHANICS:
-        mech = Mechanic(id=uuid.uuid4(), name=name, phone=phone, skills=skills, rate_inr=rate, lat=lat, lng=lng, sandbox=True,
-                        radius_km=3000)  # demo mechanics serve any test mill, wherever its location is
+        mech = Mechanic(id=uuid.uuid4(), name=name, phone=phone, skills=skills, rate_inr=rate, lat=lat, lng=lng, sandbox=True)
         db.add(mech)
         for d in range(DAYS_AHEAD + 1):
             for h in SLOT_HOURS:
