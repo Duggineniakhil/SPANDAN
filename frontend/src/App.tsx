@@ -11,7 +11,7 @@ import MechanicJoin from "./pages/MechanicJoin";
 import MechanicPage from "./pages/MechanicPage";
 import MechanicProfile from "./pages/MechanicProfile";
 import RolePicker from "./components/RolePicker";
-import { barButtons, mechanicLogout, mechanicRedirect, navItems, PICKER_EVENT, ROLES, roleTarget, setRole, useRole } from "./lib/role";
+import { barButtons, mechanicLogout, mechanicRedirect, navItems, PICKER_EVENT, ROLES, roleLabel, roleTarget, setRole, useRole } from "./lib/role";
 import { mechanicSession, session } from "./lib/api";
 import OwnerFleet from "./pages/OwnerFleet";
 import Messages from "./pages/Messages";
@@ -87,7 +87,10 @@ export default function App() {
             </button>
           ))}
           {bar.switchRole && (
-            <button className="nav-theme" onClick={() => setPicker(true)} aria-label="Switch role" title="Switch role"><ArrowLeftRight size={15} /></button>
+            <button className={roleLabel(role) ? "nav-role" : "nav-theme"} onClick={() => setPicker(true)}
+              aria-label={roleLabel(role) ? `Account: ${roleLabel(role)}. Switch role` : "Switch role"} title="Switch role">
+              <ArrowLeftRight size={15} />{roleLabel(role) && <span>{roleLabel(role)}</span>}
+            </button>
           )}
           <button className="nav-theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}
             aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"} title={theme === "light" ? "Dark mode" : "Light mode"}>

@@ -55,6 +55,10 @@ export const mechanicRedirect = (role: Role | null, path: string) => {
 const isSupportPage = (path: string) =>
   path === "/mechanic" || path === "/mechanic/demo" || path === "/dashboard" || path === "/admin" || path.startsWith("/admin/");
 
+/** Account type shown on the switch button; null = no role picked yet. */
+export const roleLabel = (role: Role | null): string | null =>
+  role === "owner" ? "Owner" : role === "mechanic" ? "Mechanic" : role === "admin" ? "Admin" : null;
+
 export interface NavItem { to: string; label: string }
 export function navItems(role: Role | null): NavItem[] {
   if (role === "mechanic") return [{ to: "/mechanic", label: "My jobs" }, { to: "/mechanic/profile", label: "Profile" }];

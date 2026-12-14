@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { matchMechanic } from "../pages/AdminMechanics";
 import { api, ApiError, isMainPhone, mechanicSession, session, type MechanicMe } from "./api";
 import {
-  barButtons, canRate, getRole, loginMessage, mechanicLogout, mechanicRedirect, navItems, roleTarget, setRole,
+  barButtons, canRate, getRole, loginMessage, mechanicLogout, mechanicRedirect, navItems, roleLabel, roleTarget, setRole,
   validateRating, validateReset, validateSignup, type SignupForm,
 } from "./role";
 
@@ -34,6 +34,9 @@ describe("role picker", () => {
   it("shows Log in only on the landing page before a role is chosen, the switch icon after", () => {
     expect(barButtons(null)).toEqual({ pickRole: true, switchRole: true });
     expect(barButtons("owner")).toEqual({ pickRole: false, switchRole: true });
+  });
+  it("labels the switch button with the account type", () => {
+    expect([roleLabel("owner"), roleLabel("mechanic"), roleLabel("admin"), roleLabel(null)]).toEqual(["Owner", "Mechanic", "Admin", null]);
   });
   it("remembers the role", () => {
     expect(getRole()).toBeNull();

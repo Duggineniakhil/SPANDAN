@@ -1038,3 +1038,7 @@ p { line-height: 1.6; margin: 0; }
 .owner-fleet-status.tone-bad { color: var(--bad-ink); }
 .owner-fleet-status.tone-warn { color: var(--warn); }
 .owner-fleet-status.tone-learning { color: var(--muted); }
+/* switch button shows the current account type */
+.nav-role { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; margin-left: 6px; flex-shrink: 0; cursor: pointer; background: transparent; color: var(--text); border: 1px solid var(--line-2); font: 600 0.74rem var(--mono); letter-spacing: 0.06em; transition: border-color 0.2s; }
+.nav-role:hover { border-color: var(--text); }
+@media (max-width: 860px) { .nav-role { height: 44px; } }
