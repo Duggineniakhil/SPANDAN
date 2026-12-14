@@ -4,7 +4,7 @@
  *
  * Demo speed: one window every `intervalMs` stands for one minute on a real mill.
  */
-import { api, type BatchResult, type TelemetryRow } from "./api";
+import { ApiError, api, type BatchResult, type TelemetryRow } from "./api";
 import { AlertRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
 import { BleSensor } from "./ble";
@@ -250,12 +250,22 @@ export class Gateway {
       try {
         await api.startBaseline(this.machineId);
       } catch (e) {
-        this.log("error", `Baseline start not recorded on server: ${(e as Error).message}`);
+        // 409 while the server is already learning (reload, pairing or re-learn mid-way): it is where we want it
+        if (!(e instanceof ApiError && e.status === 409 && (await this.serverLearning())))
+          this.log("error", `Baseline start not recorded on server: ${(e as Error).message}`);
       }
     }
     this.log("info", `Learning this machine's normal vibration (${BASELINE_WINDOWS} readings)…`);
     this.sensorPeriod(LEARN_PERIOD_S);
     this.start();
+  }
+
+  private async serverLearning(): Promise<boolean> {
+    try {
+      return (await api.getMachine(this.machineId)).state === "baseline";
+    } catch {
+      return false;
+    }
   }
 
   /** Asks the Bluetooth sensor for a reading every `seconds` (no-op for the simulator and the microphone). */

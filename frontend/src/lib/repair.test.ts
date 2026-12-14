@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, type Health } from "./api";
+import { ApiError, api, type Health, type Machine } from "./api";
 import { Gateway } from "./gateway";
 import { generateWindow } from "./signal";
 import { MemoryReadingStore } from "./store";
@@ -46,6 +46,32 @@ describe("repair by a mechanic", () => {
     await flush();
     expect(health).toHaveBeenCalled();
     expect(gw.state).toMatchObject({ phase: "monitoring", fault: "looseness" });
+    gw.dispose();
+  });
+});
+
+describe("learning again while the server is already learning", () => {
+  const start409 = () => vi.spyOn(api, "startBaseline").mockRejectedValue(new ApiError(409, "Cannot start baseline while machine is 'baseline'"));
+  const errors = (gw: Gateway) => gw.state.log.filter((l) => l.kind === "error").map((l) => l.text);
+
+  it("is not an error: the server is already where the phone wants it", async () => {
+    start409();
+    vi.spyOn(api, "getMachine").mockResolvedValue({ state: "baseline" } as Machine);
+    const gw = new Gateway("m-relearn", 2880, 1000, new MemoryReadingStore());
+    await gw.startBaseline();
+    gw.pause();
+    expect(gw.state.phase).toBe("baseline");
+    expect(errors(gw)).toEqual([]);
+    gw.dispose();
+  });
+
+  it("still reports a refusal for any other reason", async () => {
+    start409();
+    vi.spyOn(api, "getMachine").mockResolvedValue({ state: "alert" } as Machine);
+    const gw = new Gateway("m-refused", 2880, 1000, new MemoryReadingStore());
+    await gw.startBaseline();
+    gw.pause();
+    expect(errors(gw)).toEqual(["Baseline start not recorded on server: Cannot start baseline while machine is 'baseline'"]);
     gw.dispose();
   });
 });
