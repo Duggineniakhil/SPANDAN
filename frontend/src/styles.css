@@ -862,3 +862,7 @@ p { line-height: 1.6; margin: 0; }
 @media (max-width: 900px) { .join-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .join-page .row { flex-direction: column; } }
 .join-page .form label, .join-page .form input { min-width: 0; }
+
+/* motor temperature tile: "normal" beside it, red while running hot */
+.mini-stats dd small { margin-left: 6px; font-size: 0.7rem; color: var(--muted); font-weight: 400; }
+.mini-stats .hot dd { color: var(--bad); }

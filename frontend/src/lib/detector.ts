@@ -19,6 +19,8 @@ export interface Baseline {
   /** Autoencoder only: k × d orthonormal rows (the main patterns of normal) and their spread. */
   components?: number[][];
   codeSd?: number[];
+  /** Motor temperature while learning (median, °C), when the sensor box has a DS18B20. */
+  tempC?: number;
 }
 
 // Magnitudes are compared on a log scale; signed features (which cross zero) stay linear.
@@ -191,4 +193,38 @@ export class AlertRule {
 
 export function ema(prev: number | null, value: number, alpha = 0.3): number {
   return prev === null ? value : prev + alpha * (value - prev);
+}
+
+/** Motor running hot: 15 °C over the temperature learned as normal, or 80 °C whatever normal was (same rule as the
+ *  cloud, backend/app/analytics/temperature.py). A separate warning: it never changes the health %. */
+export const HOT_RISE_C = 15;
+export const HOT_ABS_C = 80;
+
+export function isHot(tempC: number, normalC: number | undefined): boolean {
+  return tempC >= HOT_ABS_C || (normalC !== undefined && tempC >= normalC + HOT_RISE_C);
+}
+
+/** Raise after `need` hot readings in a row; clear after `need` readings 5 °C under the hot line. */
+export class HotRule {
+  private over = 0;
+  private under = 0;
+  active = false;
+
+  constructor(private readonly need = 3) {}
+
+  update(tempC: number, normalC: number | undefined): "raised" | "cleared" | null {
+    const coolLine = Math.min(HOT_ABS_C, normalC !== undefined ? normalC + HOT_RISE_C : HOT_ABS_C) - 5;
+    if (isHot(tempC, normalC)) { this.over++; this.under = 0; }
+    else { this.under = tempC < coolLine ? this.under + 1 : 0; this.over = 0; }
+    if (!this.active && this.over >= this.need) { this.active = true; return "raised"; }
+    if (this.active && this.under >= this.need) { this.active = false; return "cleared"; }
+    return null;
+  }
+}
+
+/** Median of the learning temperatures, or undefined with fewer than 5 (no probe, or it was unplugged). */
+export function medianTemp(temps: number[]): number | undefined {
+  if (temps.length < 5) return undefined;
+  const t = [...temps].sort((a, b) => a - b), m = t.length >> 1;
+  return Math.round((t.length % 2 ? t[m] : (t[m - 1] + t[m]) / 2) * 10) / 10;
 }

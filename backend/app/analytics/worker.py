@@ -28,6 +28,7 @@ from app.analytics.rul import VERSION as RUL_VERSION
 from app.analytics.rul import estimate_rul
 from app.analytics.rules import VERSION as RULES_VERSION
 from app.analytics.rules import baseline_from, score_window
+from app.analytics.temperature import temperature_context, temperature_note
 from app.audit import audit
 from app.config import get_settings
 from app.models import AnomalyEvent, Diagnosis, Machine, RawWindow, Telemetry
@@ -152,6 +153,9 @@ def diagnose_event(db: Session, machine: Machine, event: AnomalyEvent) -> Diagno
     else:
         faults = diagnosis_v0.rank_faults(*diagnosis_v0.feature_rows(db, machine))
         versions = {"diagnosis": diagnosis_v0.MODEL_VERSIONS["diagnosis"], "windows": "0"}
+    note = temperature_note(temperature_context(db, machine), faults[0]["fault"])
+    if note:  # a hint next to the vibration evidence, never a fault of its own
+        faults = [{**faults[0], "evidence": f"{faults[0]['evidence']} · {note}".strip(" ·")}, *faults[1:]]
     known = faults[0]["fault"] != "unknown"
     rul = live_rul(db, machine) if known else {"low": None, "high": None, "status": "insufficient_data",
                                                "reason": "no clear fault"}

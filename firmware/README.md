@@ -69,17 +69,46 @@ ADXL345 not found (check wiring).
   (3.9 mg/count). `seq` restarts at 0 each window. End chunk: `n = 0`, then `[count u32][crc32 u32]` (standard
   CRC-32 of all sample bytes). Up to 39 samples per chunk (MTU 247); fewer if the phone negotiates a smaller MTU.
 - **CONTROL** (write, ASCII): `START`, `STOP`, `NOW` (take a window now), `SET_PERIOD <s>` (15–3600),
-  `SET_ODR <hz>` (only 3200 accepted for now: the app's features assume it), `IDENTIFY` (blink 5 s).
+  `SET_ODR <hz>` (only 3200 accepted for now: the app's features assume it), `IDENTIFY` (blink 5 s, beep twice).
+  Panel: `STATE <learning|ok|alert|hot> [health 0–100]`, sent by the app after every reading (see Sensor box panel).
   Run log: `TIME <unix_s>`, `LOG <from_seq>`, `SET_RUN_RMS <mg>` (5–2000, saved).
 - **STATUS** (read/notify, JSON, every 30 s and after each window, snapshot or command): `fw, uptime, odr, period,
   last_window_id, dropped_chunks, dropped_windows, started, sensor` and the run-log fields `boot` (u16 power-on
   count), `boot_epoch` (unix time at uptime 0 of this boot, 0 = unknown), `log_next` (next record number),
-  `log_oldest`, `run_rms` (running threshold, mg), `rtc` (true if a DS3231 was found). The JSON is about 270
+  `log_oldest`, `run_rms` (running threshold, mg), `rtc` (true if a DS3231 was found), `temp_c` (motor temperature
+  from the DS18B20, °C, `null` with no probe; the test board simulates one that heats up with its fault). The JSON is about 270
   bytes, longer than one notification at MTU 247 (244): read the characteristic for the full text.
 - **LOG** (notify, UUID `6e400005-b5a3-f393-e0a9-e50e24dcca9e`): the run log, sent after `LOG <from_seq>`:
   `[1][n u8][n × 20-byte record]` with `n ≤ (mtu − 5) / 20` (at least 1), then the end chunk
   `[2][0][next_seq u32][oldest_seq u32]`. Records sent: every stored seq ≥ max(from_seq, oldest_seq). If a chunk
   cannot be sent the transfer stops with no end chunk; ask again.
+
+## Sensor box panel (optional)
+
+Temperature probe, three LEDs, a buzzer and a small screen. Each part is optional: the node looks for them at boot
+and works without them.
+
+| Part | ESP32-S3 | ESP32 DevKit V1 |
+|---|---|---|
+| DS18B20 data (+ 4.7 kΩ to 3V3) | GPIO 38 | GPIO 13 |
+| Green LED (+ 220–330 Ω) | GPIO 39 | GPIO 25 |
+| Yellow LED (+ 220–330 Ω) | GPIO 40 | GPIO 26 |
+| Red LED (+ 220–330 Ω) | GPIO 45 | GPIO 27 |
+| Buzzer (+) | GPIO 48 | GPIO 33 |
+| SSD1306 OLED SDA / SCL (I2C 0x3C) | GPIO 1 / 3 | GPIO 21 / 22 |
+
+On the S3 camera board GPIO 38–40 are the micro-SD slot's lines: leave the slot empty. GPIO 45 is a boot strapping
+pin that must be low at power-on; an LED with its resistor to GND keeps it there. The OLED shares the I2C pins with
+the optional DS3231 clock.
+
+What it shows (the app sends `STATE` after every reading; `include/panel.h`, tested on the host):
+- **LEDs:** green = running normally, yellow = learning or no phone (no `STATE` for 5 minutes), red = alert or
+  motor running hot.
+- **Buzzer:** 3 short beeps when an alert or "running hot" starts (once, not every reading); 2 on `IDENTIFY`.
+- **OLED:** sensor name, Bluetooth link, status, health %, motor temperature, seconds since the last reading.
+- **Temperature:** read every 15 s, sent in STATUS with each window. The app learns the motor's normal temperature
+  while it learns its vibration and warns "running hot" at 15 °C over normal or 80 °C (3 readings in a row). It is a
+  separate warning: health % stays vibration-only; the cloud adds it as a hint to the diagnosis.
 
 ## Run log
 
@@ -117,6 +146,8 @@ g++ -std=c++17 -I firmware/include firmware/test/host/frame_test.cpp -o frame_te
 ./frame_test frontend/src/lib/fixtures/esp32-window.hex
 g++ -std=c++17 -I firmware/include firmware/test/host/runlog_test.cpp -o runlog_test
 ./runlog_test frontend/src/lib/fixtures/esp32-runlog.hex
+g++ -std=c++17 -I firmware/include firmware/test/host/panel_test.cpp -o panel_test
+./panel_test
 cd frontend && npx vitest run src/lib/esp32.test.ts
 ```
 

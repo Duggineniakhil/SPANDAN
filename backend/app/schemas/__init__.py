@@ -121,6 +121,7 @@ class TelemetryRow(StrictModel):
     health_index: float | None = Field(default=None, ge=0, le=100)
     rpm_estimate: float | None = Field(default=None, ge=0)
     model_version: str | None = Field(default=None, max_length=60)
+    temperature_c: float | None = Field(default=None, ge=-40, le=150, description="Motor body temperature, °C")
 
     @field_validator("features")
     @classmethod

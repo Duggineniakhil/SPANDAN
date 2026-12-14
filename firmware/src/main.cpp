@@ -10,9 +10,15 @@
 // Run log (runlog.h): independent of the phone, every 60 s the loop takes a 2 s snapshot of the Y axis and writes
 // one 20-byte record (running yes/no, RMS, peak) to a LittleFS ring; a BOOT record is written at every power-on.
 // The phone pulls the records it has not seen with the LOG command.
+// Sensor box panel (panel.h, all optional): DS18B20 motor temperature (in STATUS as temp_c), green/yellow/red
+// LEDs, a buzzer and an SSD1306 OLED. The phone sends its state (STATE ok 96 ...) and the box shows it.
+#include <Adafruit_GFX.h>
+#include <Adafruit_SSD1306.h>
 #include <Arduino.h>
+#include <DallasTemperature.h>
 #include <NimBLEDevice.h>
 #include <LittleFS.h>
+#include <OneWire.h>
 #include <Preferences.h>
 #include <SPI.h>
 #include <Wire.h>
@@ -20,6 +26,7 @@
 #include <esp_mac.h>  // esp_read_mac (its own header since ESP-IDF 5 / Arduino-ESP32 3)
 
 #include "frame.h"
+#include "panel.h"
 #include "runlog.h"
 
 #ifndef FW_VERSION
@@ -41,6 +48,16 @@ constexpr int PIN_SDA = 1, PIN_SCL = 3;
 constexpr int PIN_SDA = 21, PIN_SCL = 22;
 #endif
 constexpr uint8_t RTC_ADDR = 0x68;
+// Sensor box panel. S3: GPIO 38-40 are the micro-SD slot's lines (leave the slot empty); 45 is a boot strap pin
+// that must stay low at power-on, which an LED to GND does. OLED on the same I2C pins as the clock.
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+constexpr int PIN_TEMP = 38, PIN_GREEN = 39, PIN_YELLOW = 40, PIN_RED = 45, PIN_BUZZER = 48;
+#else
+constexpr int PIN_TEMP = 13, PIN_GREEN = 25, PIN_YELLOW = 26, PIN_RED = 27, PIN_BUZZER = 33;
+#endif
+constexpr uint8_t OLED_ADDR = 0x3C;
+constexpr uint32_t TEMP_PERIOD_MS = 15000;  // a reading at least every 15 s; one conversion takes ~0.4 s at 11 bits
+constexpr uint16_t BUZZ_HZ = 2700;
 constexpr uint32_t SPI_HZ = 5000000;
 
 // ---- sampling plan (docs/03 §3) ----
@@ -85,6 +102,19 @@ static volatile bool timeDirty = false, runRmsDirty = false, logReq = false;
 static volatile uint32_t logFrom = 0;
 static uint32_t uptimeS() { return (uint32_t)(esp_timer_get_time() / 1000000); }  // 64-bit clock: no 49-day wrap
 static uint32_t windowId = 0, droppedChunks = 0, droppedWindows = 0;
+static char bleName[16] = "SPANDAN";
+
+// panel: temperature, LEDs, buzzer, OLED (all optional hardware)
+static OneWire oneWire(PIN_TEMP);
+static DallasTemperature temps(&oneWire);
+static Adafruit_SSD1306 oled(128, 64, &Wire, -1);
+static bool tempPresent = false, oledPresent = false;
+static volatile float tempC = NAN;  // last motor temperature, NAN = none
+static volatile spandan::BoxState phoneState = spandan::BoxState::Waiting;
+static volatile int phoneHealth = -1;
+static volatile uint32_t phoneStateAt = 0;
+static volatile uint8_t beepReq = 0;     // beeps asked for (IDENTIFY); alerts beep from loop()
+static uint32_t lastWindowMs = 0;
 
 #ifdef SPANDAN_FAKE_SENSOR
 // Test board (no accelerometer): the same signal model as the app's simulator (frontend/src/lib/signal.ts
@@ -285,11 +315,13 @@ static bool notifyOn(NimBLECharacteristic* chr, const uint8_t* data, size_t len)
 static bool notifyChunk(const uint8_t* data, size_t len, void*) { return notifyOn(dataChr, data, len); }
 
 static void publishStatus() {
-  char json[400];
+  char temp[12] = "null";
+  if (!isnan(tempC)) snprintf(temp, sizeof temp, "%.1f", (double)tempC);
+  char json[480];
   snprintf(json, sizeof json,
            "{\"fw\":\"%s\",\"uptime\":%lu,\"odr\":%lu,\"period\":%lu,\"last_window_id\":%lu,\"dropped_chunks\":%lu,"
            "\"dropped_windows\":%lu,\"started\":%s,\"sensor\":\"%s\",\"fault\":\"%s\","
-           "\"boot\":%u,\"boot_epoch\":%lu,\"log_next\":%lu,\"log_oldest\":%lu,\"run_rms\":%u,\"rtc\":%s}",
+           "\"boot\":%u,\"boot_epoch\":%lu,\"log_next\":%lu,\"log_oldest\":%lu,\"run_rms\":%u,\"rtc\":%s,\"temp_c\":%s}",
            FW_VERSION, (unsigned long)(millis() / 1000), (unsigned long)ODR_HZ, (unsigned long)periodS,
            (unsigned long)windowId, (unsigned long)droppedChunks, (unsigned long)droppedWindows,
            started ? "true" : "false",
@@ -300,7 +332,7 @@ static void publishStatus() {
 #endif
            ,
            (unsigned)bootNo, (unsigned long)bootEpoch, (unsigned long)nextSeq, (unsigned long)spandan::oldestSeq(nextSeq),
-           (unsigned)runRms, rtcPresent ? "true" : "false");
+           (unsigned)runRms, rtcPresent ? "true" : "false", temp);
   statusChr->setValue((const uint8_t*)json, strlen(json));
   if (connected) statusChr->notify(connHandle);
 }
@@ -321,7 +353,8 @@ class ServerCb : public NimBLEServerCallbacks {
 
 class ControlCb : public NimBLECharacteristicCallbacks {
   // Commands (ASCII): START, STOP, NOW, SET_PERIOD <s>, SET_ODR <hz>, IDENTIFY, FAULT <name> <0..1> (test board),
-  // TIME <unix_s>, LOG <from_seq>, SET_RUN_RMS <mg> (run log; the flash work is done by loop(), not here)
+  // TIME <unix_s>, LOG <from_seq>, SET_RUN_RMS <mg> (run log; the flash work is done by loop(), not here),
+  // STATE <learning|ok|alert|hot> [health] (what the box's LEDs, buzzer and OLED show; panel.h)
   void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
     std::string cmd = c->getValue();
     if (cmd == "START") { started = true; sendNow = true; }
@@ -354,7 +387,13 @@ class ControlCb : public NimBLECharacteristicCallbacks {
       if (v >= 5 && v <= 2000) { runRms = v; runRmsDirty = true; }
     } else if (cmd.rfind("SET_ODR ", 0) == 0) {
       // only 3,200 Hz for now: the app's features and fault frequencies assume it
-    } else if (cmd == "IDENTIFY") identifyUntil = millis() + 5000;
+    } else if (cmd == "IDENTIFY") { identifyUntil = millis() + 5000; beepReq = 2; }
+    else if (cmd.rfind("STATE ", 0) == 0) {
+      spandan::BoxState st;
+      int h;
+      if (spandan::parseState(cmd.c_str(), st, h)) { phoneState = st; phoneHealth = h; phoneStateAt = millis(); }
+      return;  // no status notify for every STATE
+    }
     publishStatus();
   }
 };
@@ -364,6 +403,7 @@ static void startBle() {
   esp_read_mac(mac, ESP_MAC_BT);
   char name[16];
   snprintf(name, sizeof name, "SPANDAN-%02X%02X", mac[4], mac[5]);
+  strncpy(bleName, name, sizeof bleName - 1);
 
   NimBLEDevice::init(name);
   NimBLEDevice::setMTU(247);
@@ -468,6 +508,94 @@ static void sendLog(uint32_t from) {
   notifyOn(logChr, buf, spandan::encodeEndChunk(buf, next, oldest));
 }
 
+// ---------------- panel: temperature, LEDs, buzzer, OLED ----------------
+static void panelBegin() {
+  for (int pin : {PIN_GREEN, PIN_YELLOW, PIN_RED, PIN_BUZZER}) { pinMode(pin, OUTPUT); digitalWrite(pin, LOW); }
+  temps.begin();
+  tempPresent = temps.getDeviceCount() > 0;
+  if (tempPresent) {
+    temps.setResolution(11);
+    temps.setWaitForConversion(false);
+  }
+  Wire.beginTransmission(OLED_ADDR);
+  oledPresent = Wire.endTransmission() == 0 && oled.begin(SSD1306_SWITCHCAPVCC, OLED_ADDR);
+  Serial.printf("Panel: temperature %s, OLED %s\n", tempPresent ? "DS18B20" : "none", oledPresent ? "SSD1306" : "none");
+}
+
+// Motor temperature: start a conversion, read it on the next call (non-blocking).
+static void readTemperature(uint32_t now) {
+  static uint32_t requestedAt = 0, lastRead = 0;
+  static bool pending = false;
+#ifdef SPANDAN_FAKE_SENSOR
+  if (!tempPresent) {  // test board: a motor at 38 °C that heats up with the injected fault
+    if (now - lastRead >= TEMP_PERIOD_MS || lastRead == 0) {
+      lastRead = now;
+      const float heat = fakeFault == F_BEARING_OUTER ? 30.0f : 6.0f;
+      tempC = 38.0f + heat * fakeSeverity + 0.3f * gauss();
+    }
+    return;
+  }
+#endif
+  if (!tempPresent) return;
+  if (!pending && (now - lastRead >= TEMP_PERIOD_MS || lastRead == 0)) {
+    temps.requestTemperatures();
+    requestedAt = now;
+    pending = true;
+  } else if (pending && now - requestedAt >= 450) {
+    const float c = temps.getTempCByIndex(0);
+    tempC = (c == DEVICE_DISCONNECTED_C || c < -40 || c > 150) ? NAN : c;  // unplugged probe: no value
+    pending = false;
+    lastRead = now;
+  }
+}
+
+static void drawOled(spandan::BoxState st, uint32_t now) {
+  oled.clearDisplay();
+  oled.setTextColor(SSD1306_WHITE);
+  oled.setTextSize(1);
+  oled.setCursor(0, 0);
+  oled.print(bleName);
+  oled.setCursor(104, 0);
+  oled.print(connected ? "BT" : "--");
+  oled.setCursor(0, 12);
+  oled.print(spandan::stateText(st));
+  oled.setTextSize(3);
+  oled.setCursor(0, 26);
+  const int h = phoneHealth;
+  if (st != spandan::BoxState::Waiting && st != spandan::BoxState::Learning && h >= 0) oled.printf("%d%%", h);
+  else oled.print("--");
+  oled.setTextSize(1);
+  oled.setCursor(0, 56);
+  if (!isnan(tempC)) oled.printf("Motor %.1fC", (double)tempC);
+  else oled.print("No temp probe");
+  if (lastWindowMs) {
+    oled.setCursor(80, 56);
+    oled.printf("%lus ago", (unsigned long)((now - lastWindowMs) / 1000));
+  }
+  oled.display();
+}
+
+// LEDs, beeps and the OLED follow the phone's state (or "waiting" with no phone).
+static void updatePanel(uint32_t now) {
+  static spandan::BoxState shown = spandan::BoxState::Waiting;
+  static uint8_t beepsLeft = 0;
+  static uint32_t nextBeep = 0, lastDraw = 0;
+  const spandan::BoxState st = spandan::effectiveState(phoneState, connected, now - phoneStateAt);
+  const spandan::Leds l = spandan::ledsFor(st);
+  digitalWrite(PIN_GREEN, l.green);
+  digitalWrite(PIN_YELLOW, l.yellow);
+  digitalWrite(PIN_RED, l.red);
+  if (spandan::beepOnChange(shown, st)) beepsLeft = 3;
+  shown = st;
+  if (beepReq) { beepsLeft = beepReq; beepReq = 0; }
+  if (beepsLeft && now >= nextBeep) {
+    tone(PIN_BUZZER, BUZZ_HZ, 150);  // stops by itself, even if a window is being taken
+    beepsLeft--;
+    nextBeep = now + 400;
+  }
+  if (oledPresent && now - lastDraw >= 1000) { lastDraw = now; drawOled(st, now); }
+}
+
 // ---------------- setup / loop ----------------
 void setup() {
   Serial.begin(115200);
@@ -497,6 +625,7 @@ void setup() {
     timeFromRtc = true;
   }
   logAppend(0, 0, 0, false, true);
+  panelBegin();
 
   samples = xQueueCreate(4096, sizeof(Sample));
   fifoReady = xSemaphoreCreateBinary();
@@ -537,13 +666,17 @@ void loop() {
   if (now < identifyUntil) digitalWrite(PIN_LED, (now / 100) & 1);
   else digitalWrite(PIN_LED, connected ? HIGH : ((now / 1000) & 1));
 
+  readTemperature(now);
+  updatePanel(now);
+
   if (now - lastBeat >= HEARTBEAT_MS) { lastBeat = now; publishStatus(); }
 
   if (connected && started && (sendNow || now - lastWindow >= periodS * 1000)) {
     sendNow = false;
     lastWindow = now;
     takeWindow();
-    publishStatus();
+    lastWindowMs = millis();
+    publishStatus();  // carries the motor temperature for this reading
   }
   delay(10);
 }
