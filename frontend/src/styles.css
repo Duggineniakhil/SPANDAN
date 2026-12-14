@@ -812,3 +812,23 @@ p { line-height: 1.6; margin: 0; }
 .fold-btn svg { transition: transform 0.2s; transform: rotate(-90deg); }
 .fold-btn svg.fold-open { transform: none; }
 @media (prefers-reduced-motion: reduce) { .fold-btn svg { transition: none; } }
+
+/* ---------- phones: pages behind a ☰ menu, mechanics in an even grid ---------- */
+.nav-menu { display: none; place-items: center; width: 38px; height: 34px; margin-left: 6px; flex-shrink: 0; cursor: pointer; background: transparent; color: var(--text); border: 1px solid var(--line-2); }
+@media (max-width: 860px) {
+  .nav-menu { display: inline-grid; }
+  .nav-actions { margin-left: auto; }
+  .nav-links {
+    display: none; position: absolute; top: 100%; left: 0; right: 0; margin: 0; flex-direction: column; gap: 0;
+    overflow: visible; mask-image: none; background: var(--bg); border-bottom: 1px solid var(--line);
+    padding: 6px clamp(18px, 4vw, 48px) 14px; font-size: 0.8rem;
+  }
+  .nav.menu-open .nav-links { display: flex; }
+  .nav-links a { padding: 14px 12px; border: 0; border-bottom: 1px solid var(--line); }
+  .nav-links a:last-child { border-bottom: 0; }
+}
+@media (max-width: 720px) {
+  .mech-picker { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mech-picker button { min-width: 0; }
+  .mech-picker button:last-child:nth-child(odd) { grid-column: 1 / -1; } /* an odd last tile spans the row: no empty gap */
+}

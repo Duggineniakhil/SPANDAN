@@ -1,5 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Activity, Download, Moon, Sun } from "lucide-react";
+import { Activity, Download, Menu, Moon, Sun, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
@@ -20,6 +20,18 @@ export default function App() {
   const [overHero, setOverHero] = useState(true);
   const theme = useTheme();
   const linksRef = useRef<HTMLDivElement>(null);
+  const navRef = useRef<HTMLElement>(null);
+  // Phones: the pages are in a menu behind the ☰ button (laptops show them in the bar).
+  const [menuOpen, setMenuOpen] = useState(false);
+  useEffect(() => setMenuOpen(false), [location.pathname]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMenuOpen(false);
+    const onDown = (e: PointerEvent) => !navRef.current?.contains(e.target as Node) && setMenuOpen(false);
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onDown);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("pointerdown", onDown); };
+  }, [menuOpen]);
 
   // On a phone the links scroll sideways: bring the current page's link into view.
   useEffect(() => {
@@ -40,11 +52,11 @@ export default function App() {
 
   return (
     <>
-      <nav className={`nav ${onLanding && overHero ? "nav-clear" : ""}`}>
+      <nav ref={navRef} className={`nav ${onLanding && overHero && !menuOpen ? "nav-clear" : ""} ${menuOpen ? "menu-open" : ""}`}>
         <NavLink to="/" className="brand">
           <Activity size={22} /> <span className="brand-text">SPANDAN</span>
         </NavLink>
-        <div className="nav-links" ref={linksRef}>
+        <div className="nav-links" id="nav-links" ref={linksRef}>
           <NavLink to="/setup">Setup</NavLink>
           <NavLink to="/machine">Machine</NavLink>
           <NavLink to="/signals">Signals</NavLink>
@@ -62,6 +74,10 @@ export default function App() {
               <Download size={14} /> Install app
             </button>
           )}
+          <button className="nav-menu" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen} aria-controls="nav-links"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}>
+            {menuOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
         </div>
       </nav>
       {/* pages swing in from depth and tip away on the way out */}
