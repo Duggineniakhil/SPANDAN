@@ -1,6 +1,6 @@
 /** The owner's report (run-hours, power cuts, health, alerts, repairs, money saved) and where it goes:
  *  always in the app; on Telegram (free) once connected; by email when an address is given. */
-import { Mail, Send } from "lucide-react";
+import { ChevronDown, Mail, Send } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, type ReportPeriod, type ReportSettings } from "../lib/api";
 
@@ -11,6 +11,9 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function ReportCard({ ownerId }: { ownerId: string }) {
   const [period, setPeriod] = useState<ReportPeriod>("weekly");
+  // Folded by default (it is long); the choice is remembered on this browser.
+  const [open, setOpen] = useState(() => localStorage.getItem("spandan.reportOpen") === "1");
+  const toggle = () => setOpen((o) => { localStorage.setItem("spandan.reportOpen", o ? "0" : "1"); return !o; });
   const [text, setText] = useState<string | null>(null);
   const [settings, setSettings] = useState<ReportSettings | null>(null);
   const [email, setEmail] = useState("");
@@ -63,14 +66,20 @@ export default function ReportCard({ ownerId }: { ownerId: string }) {
   return (
     <section className="card report-card" aria-label="Machine report">
       <div className="card-head">
-        <h2>Report</h2>
-        <div className="view-switch" role="tablist" aria-label="Report period">
+        <h2>
+          <button className="fold-btn" aria-expanded={open} aria-controls="report-body" onClick={toggle}>
+            Report <ChevronDown size={18} className={open ? "fold-open" : ""} />
+          </button>
+        </h2>
+        {open && <div className="view-switch" role="tablist" aria-label="Report period">
           {PERIODS.map((p) => (
             <button key={p.id} role="tab" aria-selected={period === p.id} className={period === p.id ? "active" : ""}
               onClick={() => setPeriod(p.id)}>{p.label}</button>
           ))}
-        </div>
+        </div>}
       </div>
+      {!open && <p className="muted small">Run-hours, power cuts, health, alerts, repairs and money saved. Send it now or set it to come by itself.</p>}
+      {open && <div id="report-body">
 
       <p className="muted small">So far this {period === "daily" ? "day" : period === "weekly" ? "week" : "month"}, in your language:</p>
       <pre className="report-text">{text === null ? "Loading…" : text || "No data for this period yet."}</pre>
@@ -109,6 +118,7 @@ export default function ReportCard({ ownerId }: { ownerId: string }) {
           </form>
         </div>
       )}
+      </div>}
 
       {note && <p className="small notice">{note}</p>}
       {error && <p className="small error">{error}</p>}
