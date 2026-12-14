@@ -1,0 +1,54 @@
+// Host test for panel.h (no ESP32 needed):
+//   g++ -std=c++17 -I firmware/include firmware/test/host/panel_test.cpp -o panel_test && ./panel_test
+#include <cstdio>
+
+#include "panel.h"
+
+using namespace spandan;
+
+static int fails = 0;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); fails++; } } while (0)
+
+int main() {
+  BoxState s = BoxState::Waiting;
+  int h = 0;
+
+  // STATE commands
+  CHECK(parseState("STATE ok 96", s, h) && s == BoxState::Ok && h == 96);
+  CHECK(parseState("STATE learning", s, h) && s == BoxState::Learning && h == -1);
+  CHECK(parseState("STATE alert 41", s, h) && s == BoxState::Alert && h == 41);
+  CHECK(parseState("STATE hot 88", s, h) && s == BoxState::Hot && h == 88);
+  CHECK(parseState("STATE ok 140", s, h) && s == BoxState::Ok && h == -1);  // out of range: no number shown
+  CHECK(parseState("STATE ok x", s, h) && h == -1);
+  CHECK(!parseState("STATE okay 50", s, h));
+  CHECK(!parseState("STATE", s, h));
+  CHECK(!parseState("START", s, h));
+
+  // no phone, or nothing heard for 5 minutes: waiting
+  CHECK(effectiveState(BoxState::Ok, true, 1000) == BoxState::Ok);
+  CHECK(effectiveState(BoxState::Ok, false, 1000) == BoxState::Waiting);
+  CHECK(effectiveState(BoxState::Alert, true, kStaleMs + 1) == BoxState::Waiting);
+
+  // LEDs: exactly one on
+  Leds l = ledsFor(BoxState::Ok);
+  CHECK(l.green && !l.yellow && !l.red);
+  l = ledsFor(BoxState::Learning);
+  CHECK(!l.green && l.yellow && !l.red);
+  l = ledsFor(BoxState::Waiting);
+  CHECK(!l.green && l.yellow && !l.red);
+  l = ledsFor(BoxState::Alert);
+  CHECK(!l.green && !l.yellow && l.red);
+  l = ledsFor(BoxState::Hot);
+  CHECK(!l.green && !l.yellow && l.red);
+
+  // beep once when a problem starts
+  CHECK(beepOnChange(BoxState::Ok, BoxState::Alert));
+  CHECK(beepOnChange(BoxState::Ok, BoxState::Hot));
+  CHECK(beepOnChange(BoxState::Alert, BoxState::Hot));
+  CHECK(!beepOnChange(BoxState::Alert, BoxState::Alert));
+  CHECK(!beepOnChange(BoxState::Alert, BoxState::Ok));
+  CHECK(!beepOnChange(BoxState::Waiting, BoxState::Learning));
+
+  std::printf(fails ? "%d FAILED\n" : "panel: all checks passed\n", fails);
+  return fails ? 1 : 0;
+}

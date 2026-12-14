@@ -1,0 +1,76 @@
+// SPANDAN sensor box panel: status LEDs, buzzer and OLED, driven by the state the phone sends (docs/03 §4).
+// Plain C++ with no Arduino headers, so the host test (test/host/panel_test.cpp) checks the same rules.
+//
+// The phone works out health and alerts; after every reading it writes "STATE <state> [health]" to CONTROL:
+//   STATE learning        learning the machine's normal vibration
+//   STATE ok 96           monitoring, health 96 %
+//   STATE alert 41        unusual vibration (3 readings in a row over the threshold)
+//   STATE hot 88          motor running hot (temperature), vibration may be fine
+// With no phone connected, or no STATE for kStaleMs, the box shows "waiting" (yellow).
+#pragma once
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+namespace spandan {
+
+enum class BoxState : uint8_t { Waiting, Learning, Ok, Alert, Hot };
+
+constexpr uint32_t kStaleMs = 5u * 60u * 1000u;  // the phone sends STATE every reading (1/min while monitoring)
+
+struct Leds { bool green, yellow, red; };
+
+// Parses "STATE <name> [health]". health = -1 when absent or out of 0..100. Returns false for anything else.
+inline bool parseState(const char* cmd, BoxState& state, int& health) {
+  if (strncmp(cmd, "STATE ", 6) != 0) return false;
+  const char* p = cmd + 6;
+  struct { const char* name; BoxState s; } names[] = {
+      {"learning", BoxState::Learning}, {"ok", BoxState::Ok}, {"alert", BoxState::Alert}, {"hot", BoxState::Hot}};
+  for (auto& n : names) {
+    const size_t len = strlen(n.name);
+    if (strncmp(p, n.name, len) == 0 && (p[len] == 0 || p[len] == ' ')) {
+      state = n.s;
+      health = -1;
+      if (p[len] == ' ') {
+        char* end = nullptr;
+        const long h = strtol(p + len + 1, &end, 10);
+        if (end != p + len + 1 && h >= 0 && h <= 100) health = (int)h;
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+// What the box shows, given the phone's last state and how old it is.
+inline BoxState effectiveState(BoxState fromPhone, bool connected, uint32_t ageMs) {
+  return (!connected || ageMs > kStaleMs) ? BoxState::Waiting : fromPhone;
+}
+
+// Green = running normally, yellow = learning or no phone, red = alert or running hot.
+inline Leds ledsFor(BoxState s) {
+  switch (s) {
+    case BoxState::Ok: return {true, false, false};
+    case BoxState::Alert:
+    case BoxState::Hot: return {false, false, true};
+    default: return {false, true, false};
+  }
+}
+
+// Beep once when a problem starts (not on every reading while it lasts, not when it clears).
+inline bool beepOnChange(BoxState prev, BoxState next) {
+  const bool bad = next == BoxState::Alert || next == BoxState::Hot;
+  return bad && next != prev;
+}
+
+inline const char* stateText(BoxState s) {
+  switch (s) {
+    case BoxState::Learning: return "Learning";
+    case BoxState::Ok: return "Running OK";
+    case BoxState::Alert: return "CHECK MACHINE";
+    case BoxState::Hot: return "RUNNING HOT";
+    default: return "Waiting for phone";
+  }
+}
+
+}  // namespace spandan

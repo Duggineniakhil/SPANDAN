@@ -70,8 +70,8 @@ Service UUID `6e400001-b5a3-f393-e0a9-e50e24dcca9e` (custom)
 | Characteristic | UUID suffix | Props | Content |
 |----------------|-------------|-------|---------|
 | DATA | `...0003` | Notify | Chunk: `[seq u16][window_id u32][n u16][int16 x,y,z × n]` |
-| CONTROL | `...0002` | Write | Commands: `START`, `STOP`, `NOW` (window now), `SET_PERIOD <s>`, `SET_ODR <hz>`, `IDENTIFY` (blink LED) |
-| STATUS | `...0004` | Read/Notify | `{fw, uptime, odr, period, last_window_id, dropped_chunks}` |
+| CONTROL | `...0002` | Write | Commands: `START`, `STOP`, `NOW` (window now), `SET_PERIOD <s>`, `SET_ODR <hz>`, `IDENTIFY` (blink LED, beep), `STATE <learning\|ok\|alert\|hot> [health]` (what the box's LEDs, buzzer and OLED show) |
+| STATUS | `...0004` | Read/Notify | `{fw, uptime, odr, period, last_window_id, dropped_chunks, ..., temp_c}` (`temp_c`: motor °C from the DS18B20, `null` with no probe) |
 
 **Chunk framing (what the web app implements, `frontend/src/lib/ble.ts`).** All fields little-endian (ESP32 native).
 `seq` restarts at 0 for every window. Samples are raw ADXL345 full-resolution counts (3.9 mg/count), interleaved x, y, z.

@@ -919,3 +919,8 @@ p { line-height: 1.6; margin: 0; }
 .join-page .form label, .join-page .form input { min-width: 0; }
 .main-code b { font-family: var(--mono); letter-spacing: 0.1em; color: var(--volt-ink); }
 .main-code-btn { padding: 4px 10px; font-size: 0.8rem; }
+
+
+/* motor temperature tile: "normal" beside it, red while running hot */
+.mini-stats dd small { margin-left: 6px; font-size: 0.7rem; color: var(--muted); font-weight: 400; }
+.mini-stats .hot dd { color: var(--bad); }

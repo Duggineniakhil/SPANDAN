@@ -119,6 +119,20 @@ soldered** · breadboard (the S3 is wide: straddle two breadboards) · 6 jumper 
 
 Wire with the USB cable **unplugged**. Never put a jumper from a GPIO pin onto 3V3 or GND.
 
+### Optional: temperature, LEDs, buzzer, screen (ESP32-S3)
+
+| Part | Wire to |
+|---|---|
+| DS18B20 red / black / yellow (data) | 3V3 / GND / **GPIO 38**, plus a **4.7 kΩ** resistor between GPIO 38 and 3V3 |
+| Green LED | **GPIO 39** → 220–330 Ω resistor → LED long leg; short leg → GND |
+| Yellow LED | **GPIO 40**, same way |
+| Red LED | **GPIO 45**, same way |
+| Buzzer | + → **GPIO 48**, − → GND |
+| OLED (SSD1306) | VCC 3V3, GND, SDA → **GPIO 1**, SCL → **GPIO 3** |
+
+Leave the micro-SD slot empty (GPIO 38–40 are its lines). Tape the DS18B20 probe flat on the motor body next to
+the bearing. Each part is optional; the serial log says what was found: `Panel: temperature DS18B20, OLED SSD1306`.
+
 ### USB driver and port
 Plug the board in. On the S3 use the USB port marked **COM** (not "USB"). Open **Device Manager → Ports (COM &
 LPT)**:

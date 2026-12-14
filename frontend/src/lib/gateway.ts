@@ -5,9 +5,9 @@
  * Demo speed: one window every `intervalMs` stands for one minute on a real mill.
  */
 import { ApiError, api, type BatchResult, type TelemetryRow } from "./api";
-import { AlertRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, score, topContributors, type Baseline } from "./detector";
+import { AlertRule, HotRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, medianTemp, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
-import { BleSensor } from "./ble";
+import { BleSensor, type BoxState } from "./ble";
 import type { RunLogRow } from "./runlog";
 import { MicSensor } from "./mic";
 import { FS, generateWindow, type FaultType, type Window } from "./signal";
@@ -106,6 +106,8 @@ export interface GatewayState {
   health: number | null;
   scoreValue: number | null;
   alertActive: boolean;
+  temperatureC: number | null;   // motor body, from the sensor box's DS18B20 (or the simulator); null = no probe
+  hot: boolean;                  // "motor running hot" warning (detector.ts HotRule), separate from health
   contributors: { name: string; z: number }[];
   history: Point[];
   queued: number;
@@ -123,6 +125,8 @@ export class Gateway {
   private baselineSamples: Record<string, number>[] = [];
   private queue: TelemetryRow[] = [];
   private alertRule = new AlertRule(3);
+  private hotRule = new HotRule(3);
+  private learnTemps: number[] = [];
   private smoothHealth: number | null = null;
   // The server has this device's baseline (completeBaseline went through). Only then does the server going back
   // to "baseline" mean a repair elsewhere (mechanic's job card), not our own unfinished upload.
@@ -154,7 +158,7 @@ export class Gateway {
     this.state = {
       phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "simulated", sensorName: null, bleLinked: false, testBoard: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
       windowCount: 0, lastReadingAt: null, baselineProgress: 0, baseline: saved, lastWave: null, spectrum: null,
-      envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, contributors: [],
+      envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, temperatureC: null, hot: false, contributors: [],
       history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [],
     };
     this.ready = this.restore();
@@ -247,9 +251,11 @@ export class Gateway {
     this.baselineOnServer = false;
     this.baselineSamples = [];
     this.alertRule = new AlertRule(3);
+    this.hotRule = new HotRule(3);
+    this.learnTemps = [];
     this.smoothHealth = null;
     this.set({ phase: "baseline", baseline: null, baselineProgress: 0, fault: "none", severity: 0, history: [],
-      alertActive: false, scoreValue: null, health: null, contributors: [] });
+      alertActive: false, hot: false, scoreValue: null, health: null, contributors: [] });
     if (tellServer) {
       try {
         await api.startBaseline(this.machineId);
@@ -311,7 +317,7 @@ export class Gateway {
    *  the simulator's, so the machine's normal is learned again from real readings. */
   async connectBluetooth() {
     const ble = await BleSensor.pair(this.rpm, {
-      onWindow: (w) => void this.ingest(w),
+      onWindow: (w) => void this.ingest(w, { temperatureC: this.ble?.temperatureC ?? null }),
       onDropped: (id, reason) => {
         this.set({ droppedWindows: this.state.droppedWindows + 1 });
         this.log("error", `Sensor window ${id} discarded (${reason}).`);
@@ -479,7 +485,7 @@ export class Gateway {
     }
     let severity = s.severity;
     if (s.fault !== "none" && s.progressive) severity = Math.min(1, severity + 0.015);
-    await this.ingest(generateWindow(s.fault, severity, this.rpm), { severity });
+    await this.ingest(generateWindow(s.fault, severity, this.rpm), { severity, temperatureC: simulatedTemp(s.fault, severity) });
   }
 
   /** One sensor window (simulated or from the real node) → features → score → alert → queue. */
@@ -498,19 +504,24 @@ export class Gateway {
     const patch: Partial<GatewayState> = {
       ...extra, windowCount, lastReadingAt: Date.now(), lastWave: w.y.subarray(0, 640), spectrum, envSpectrum, rpm: rpmEstimate,
     };
+    const temp = extra.temperatureC ?? null;
+    const tempRow = temp === null ? {} : { temperature_c: Math.round(temp * 10) / 10 };
+    patch.temperatureC = temp;
 
     if (s.phase === "baseline") {
       this.baselineSamples.push(features);
+      if (temp !== null) this.learnTemps.push(temp);
       patch.baselineProgress = this.baselineSamples.length / BASELINE_WINDOWS;
-      this.queueRow({ row_id: crypto.randomUUID(), ts: new Date(t).toISOString(), features, rpm_estimate: rpmEstimate });
+      this.queueRow({ row_id: crypto.randomUUID(), ts: new Date(t).toISOString(), features, rpm_estimate: rpmEstimate, ...tempRow });
       if (this.baselineSamples.length >= BASELINE_WINDOWS) {
-        const baseline = fitAutoencoder(this.baselineSamples);
+        const baseline: Baseline = { ...fitAutoencoder(this.baselineSamples), tempC: medianTemp(this.learnTemps) };
         saveBaseline(this.machineId, s.source, baseline);
         patch.baseline = baseline;
         patch.phase = "monitoring";
         this.set(patch);
-        this.log("ok", `Baseline learned. Alert threshold ${baseline.threshold.toFixed(2)}.`);
+        this.log("ok", `Baseline learned. Alert threshold ${baseline.threshold.toFixed(2)}.${baseline.tempC !== undefined ? ` Normal motor temperature ${baseline.tempC.toFixed(1)} °C.` : ""}`);
         this.sensorPeriod(MONITOR_PERIOD_S);
+        this.tellBox();
         try {
           await api.completeBaseline(this.machineId, baseline.threshold, MODEL_VERSION);
           this.baselineOnServer = true;
@@ -534,8 +545,15 @@ export class Gateway {
       patch.history = [...s.history, { t, score: sc, health, threshold: s.baseline.threshold }].slice(-MAX_HISTORY);
       this.queueRow({
         row_id: crypto.randomUUID(), ts: new Date(t).toISOString(), features,
-        anomaly_score: sc, health_index: health, rpm_estimate: rpmEstimate, model_version: MODEL_VERSION,
+        anomaly_score: sc, health_index: health, rpm_estimate: rpmEstimate, model_version: MODEL_VERSION, ...tempRow,
       });
+      if (temp !== null) {
+        const hot = this.hotRule.update(temp, s.baseline.tempC);
+        patch.hot = this.hotRule.active;
+        const over = s.baseline.tempC !== undefined ? `, ${(temp - s.baseline.tempC).toFixed(0)} °C above normal` : "";
+        if (hot === "raised") this.log("alert", `Motor running hot: ${temp.toFixed(1)} °C${over}. Check the load and the cooling.`);
+        else if (hot === "cleared") this.log("ok", `Motor temperature back to normal (${temp.toFixed(1)} °C).`);
+      }
       if (change === "raised") {
         const why = contributors.map((c) => c.name).join(", ");
         this.log("alert", `Unusual vibration for 3 readings in a row (score ${sc.toFixed(1)}). Biggest changes: ${why}.`);
@@ -556,7 +574,16 @@ export class Gateway {
     }
 
     this.set(patch);
+    this.tellBox();
     if (this.queue.length >= SYNC_EVERY && this.state.online) void this.sync();
+  }
+
+  /** The sensor box's LEDs, buzzer and screen follow what the app shows (firmware panel.h). */
+  private tellBox() {
+    const s = this.state;
+    if (s.source !== "bluetooth" || !this.ble) return;
+    const state: BoxState = s.phase === "baseline" ? "learning" : s.alertActive ? "alert" : s.hot ? "hot" : "ok";
+    this.ble.sendState(state, state === "learning" ? null : s.health).catch(() => undefined); // older firmware: ignored
   }
 
   private queueRow(row: TelemetryRow) {
@@ -617,4 +644,10 @@ function loadBaseline(machineId: string, source: Source): Baseline | null {
   } catch {
     return null;
   }
+}
+
+/** Simulator: a motor at 38 °C that heats up with the fault (a failing bearing most), like the test board. */
+export function simulatedTemp(fault: FaultType, severity: number): number {
+  const heat = fault === "bearing_outer" ? 30 : fault === "none" ? 0 : 6;
+  return Math.round((38 + heat * severity + (Math.random() - 0.5) * 0.6) * 10) / 10;
 }

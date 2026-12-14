@@ -45,6 +45,7 @@ export interface TelemetryRow {
   health_index?: number;
   rpm_estimate?: number;
   model_version?: string;
+  temperature_c?: number;
 }
 
 export interface BatchResult {

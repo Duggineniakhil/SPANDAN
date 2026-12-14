@@ -58,7 +58,7 @@ export default function MachinePage() {
         }
         const use3D = can3D();
         const learning = state.phase === "baseline";
-        const status = state.sensorSilent ? "Sensor silent" : learning ? "Learning normal vibration" : state.alertActive ? "Fault warning"
+        const status = state.sensorSilent ? "Sensor silent" : learning ? "Learning normal vibration" : state.alertActive ? "Fault warning" : state.hot ? "Running hot"
           : state.phase === "monitoring" && state.baseline && (state.scoreValue ?? 0) > state.baseline.threshold ? "Unusual vibration"
           : state.phase === "monitoring" ? "Running normally" : "Idle";
         return (
@@ -82,6 +82,10 @@ export default function MachinePage() {
                 <div><dt>Threshold</dt><dd>{state.baseline?.threshold.toFixed(2) ?? "—"}</dd></div>
                 <div><dt>Speed</dt><dd>{Math.round(state.rpm)} rpm</dd></div>
                 <div><dt>Readings</dt><dd>{state.windowCount}</dd></div>
+                {state.temperatureC !== null && (
+                  <div className={state.hot ? "hot" : ""}><dt>Motor temp</dt>
+                    <dd>{state.temperatureC.toFixed(1)} °C{state.baseline?.tempC !== undefined && <small> normal {state.baseline.tempC.toFixed(0)}</small>}</dd></div>
+                )}
               </dl>
             </Tilt>
 

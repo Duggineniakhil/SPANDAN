@@ -3,7 +3,7 @@
  * the "not set up / can't load / loading" states. Pages render inside it once the sensor is ready.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, SlidersHorizontal, Unplug } from "lucide-react";
+import { Bell, SlidersHorizontal, Thermometer, Unplug } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import DemoDrawer, { demoSummary } from "./DemoDrawer";
@@ -97,6 +97,16 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
       )}
       {banner && (
         <AnimatePresence>
+          {state.hot && !state.alertActive && (
+            <motion.div className="alert-banner" initial={{ opacity: 0, y: -20, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -20 }}>
+              <Thermometer size={22} />
+              <div>
+                <strong>{machine.name} is running hot: {state.temperatureC?.toFixed(1)} °C</strong>
+                {state.baseline?.tempC !== undefined && <> ({((state.temperatureC ?? 0) - state.baseline.tempC).toFixed(0)} °C above its normal)</>}.{" "}
+                <span className="muted">Check the load (overload, jammed feed) and the cooling (vents blocked by flour dust).</span>
+              </div>
+            </motion.div>
+          )}
           {state.alertActive && (
             <motion.div className="alert-banner" initial={{ opacity: 0, y: -20, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -20 }}>
               <Bell className="ring-bell" size={22} />

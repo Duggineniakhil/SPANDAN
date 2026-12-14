@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.locales import LOCALES
 from app.approval.state import transition
 from app.audit import audit
+from app.analytics.temperature import temperature_context
 from app.models import AnomalyEvent, Dealer, Diagnosis, Machine, Mechanic, MechanicSlot, Owner, Part, Plan, Quote, Telemetry
 from app.sim.replies import dealer_reply, mechanic_reply
 from app.sim.seed import IST, SITE
@@ -130,6 +131,7 @@ def get_machine_context(ctx: AgentContext) -> dict:
             "idle_windows_ist": ctx.owner.idle_windows or "none given (any time is fine)",
         },
         "latest_health_percent": round(latest.health_index) if latest else None,
+        "motor_temperature": temperature_context(ctx.db, ctx.machine),  # None: no probe on this sensor box
         "diagnosis": {
             "likely_faults": d.faults if d else [],
             "days_left": {"low": d.rul_days_low, "high": d.rul_days_high, "status": d.rul_status} if d else None,

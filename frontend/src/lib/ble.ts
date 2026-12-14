@@ -131,6 +131,9 @@ interface Server { getPrimaryService(uuid: string): Promise<{ getCharacteristic(
 type Bluetooth = { requestDevice(o: unknown): Promise<Device> };
 const bluetooth = (): Bluetooth | undefined => (globalThis.navigator as unknown as { bluetooth?: Bluetooth } | undefined)?.bluetooth;
 
+/** What the phone tells the sensor box to show (firmware include/panel.h). */
+export type BoxState = "learning" | "ok" | "alert" | "hot";
+
 export const bluetoothSupported = () => !!bluetooth() && (globalThis.isSecureContext ?? false);
 
 export interface SensorEvents {
@@ -149,6 +152,9 @@ export class BleSensor {
   private periodS: number | null = null; // asked for by the app; sent again after a reconnect
   /** A node built with no accelerometer (`-fake` firmware): it makes its own signal and takes FAULT commands. */
   testBoard = false;
+  /** Motor temperature from the box's DS18B20 (°C, from its STATUS), or null with no probe / older firmware. */
+  temperatureC: number | null = null;
+  private boxState: string | null = null; // last STATE sent; sent again after a reconnect
   private constructor(private device: Device, rpm: number, private ev: SensorEvents) {
     this.assembler = new WindowAssembler(rpm);
     device.addEventListener("gattserverdisconnected", () => { ev.onConnection(false); void this.reconnect(); });
@@ -177,12 +183,21 @@ export class BleSensor {
     });
     await data.startNotifications();
     try {
-      const status = await (await service.getCharacteristic(STATUS_UUID)).readValue();
-      this.testBoard = JSON.parse(new TextDecoder().decode(status)).sensor === "simulated";
+      const statusChr = await service.getCharacteristic(STATUS_UUID);
+      const read = (v: DataView) => {
+        const st = JSON.parse(new TextDecoder().decode(v));
+        this.temperatureC = typeof st.temp_c === "number" ? st.temp_c : null;
+        return st;
+      };
+      this.testBoard = read(await statusChr.readValue()).sensor === "simulated";
+      // the node sends its STATUS after every window: the temperature for that reading
+      statusChr.addEventListener("characteristicvaluechanged", () => { try { if (statusChr.value) read(statusChr.value); } catch { /* skip */ } });
+      await statusChr.startNotifications().catch(() => undefined);
     } catch { /* older firmware or unreadable status: treat it as a real sensor */ }
     const control = await service.getCharacteristic(CONTROL_UUID);
     await control.writeValue(new TextEncoder().encode("START"));
     if (this.periodS !== null) await control.writeValue(new TextEncoder().encode(`SET_PERIOD ${this.periodS}`));
+    if (this.boxState !== null) await control.writeValue(new TextEncoder().encode(this.boxState)).catch(() => undefined);
     this.control = control;
     this.ev.onConnection(true);
     await this.pullRunLog(service, control).catch(() => undefined); // older firmware has no run log: fine
@@ -218,6 +233,13 @@ export class BleSensor {
   /** Pause / resume the node's readings (STOP / START). START also takes a reading straight away. */
   async setSending(on: boolean) {
     await this.control?.writeValue(new TextEncoder().encode(on ? "START" : "STOP"));
+  }
+
+  /** What the sensor box's LEDs, buzzer and screen show (firmware panel.h). Older firmware ignores it. */
+  async sendState(state: BoxState, health: number | null) {
+    const cmd = `STATE ${state}${health === null ? "" : ` ${Math.round(health)}`}`;
+    this.boxState = cmd;
+    await this.control?.writeValue(new TextEncoder().encode(cmd));
   }
 
   /** Test board only: make its signal show a fault (same model as the simulator), then take a reading now. */

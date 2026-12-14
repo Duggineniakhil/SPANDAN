@@ -61,7 +61,7 @@ describe("gateway with the real sensor", () => {
     const setPeriod = vi.fn(async (_s: number) => {});
     vi.spyOn(BleSensor, "pair").mockImplementation(async (_rpm, ev) => {
       events = ev;
-      return { name: "SPANDAN-1A2B", disconnect() {}, setPeriod } as unknown as BleSensor;
+      return { name: "SPANDAN-1A2B", disconnect() {}, setPeriod, sendState: async () => {} } as unknown as BleSensor;
     });
 
     const gw = new Gateway("m-ble", 2880, 1000, new MemoryReadingStore());
@@ -91,7 +91,7 @@ describe("gateway with the real sensor", () => {
   it("Pause stops the Bluetooth sensor and nothing is learned until Resume", async () => {
     vi.spyOn(api, "startBaseline").mockResolvedValue(undefined as never);
     const setSending = vi.fn(async (_on: boolean) => {});
-    vi.spyOn(BleSensor, "pair").mockResolvedValue({ name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {}, setSending } as unknown as BleSensor);
+    vi.spyOn(BleSensor, "pair").mockResolvedValue({ name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {}, setSending, sendState: async () => {} } as unknown as BleSensor);
     const gw = new Gateway("m-hold", 2880, 1000, new MemoryReadingStore());
     await gw.connectBluetooth();
     gw.stopReadings();
@@ -109,7 +109,7 @@ describe("gateway with the real sensor", () => {
 
   it("the Readings counter starts again at 0 when a sensor is paired", async () => {
     vi.spyOn(api, "startBaseline").mockResolvedValue(undefined as never);
-    vi.spyOn(BleSensor, "pair").mockResolvedValue({ name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {} } as unknown as BleSensor);
+    vi.spyOn(BleSensor, "pair").mockResolvedValue({ name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {}, sendState: async () => {} } as unknown as BleSensor);
     const gw = new Gateway("m-count", 2880, 1000, new MemoryReadingStore());
     gw.pause();
     for (let i = 0; i < 5; i++) await gw.ingest(sample()); // simulator readings before pairing
@@ -130,7 +130,7 @@ describe("gateway with the real sensor", () => {
     let events: SensorEvents | null = null;
     vi.spyOn(BleSensor, "pair").mockImplementation(async (_rpm, ev) => {
       events = ev;
-      return { name: "SPANDAN-1A2B", testBoard: false, disconnect() {}, setPeriod: async () => {} } as unknown as BleSensor;
+      return { name: "SPANDAN-1A2B", testBoard: false, disconnect() {}, setPeriod: async () => {}, sendState: async () => {} } as unknown as BleSensor;
     });
     const gw = new Gateway("m-reload", 2880, 1000, new MemoryReadingStore());
     await gw.connectBluetooth();
@@ -163,7 +163,7 @@ describe("gateway with the real sensor", () => {
   it("sends injected faults to the test board, never to a real sensor", async () => {
     vi.spyOn(api, "startBaseline").mockResolvedValue(undefined as never);
     const make = (testBoard: boolean) => {
-      const board = { name: "SPANDAN-1A2B", testBoard, disconnect() {}, setPeriod: vi.fn(async () => {}), sendFault: vi.fn(async () => {}) };
+      const board = { name: "SPANDAN-1A2B", testBoard, disconnect() {}, setPeriod: vi.fn(async () => {}), sendFault: vi.fn(async () => {}), sendState: vi.fn(async () => {}) };
       vi.spyOn(BleSensor, "pair").mockResolvedValueOnce(board as unknown as BleSensor);
       return board;
     };

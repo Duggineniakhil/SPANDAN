@@ -125,6 +125,7 @@ class Telemetry(Base):
     health_index: Mapped[float | None] = mapped_column(Float)
     rpm_estimate: Mapped[float | None] = mapped_column(Float)
     model_version: Mapped[str | None] = mapped_column(String(60))
+    temperature_c: Mapped[float | None] = mapped_column(Float)  # motor body (DS18B20 on the sensor box), if fitted
     received_at: Mapped[datetime] = _created_at()
 
 

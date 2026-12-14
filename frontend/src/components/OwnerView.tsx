@@ -52,6 +52,10 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
       detail: `It still runs, but it may get worse. Get a mechanic to check it.${by}` };
   }
   if (state.alertActive) return { tone: "warn", title: "Unusual vibration", detail: "Checking what it is. You'll get a message in your language." };
+  if (state.hot) {
+    return { tone: "warn", label: "Running hot", title: "Your motor is running hot",
+      detail: `It is at ${state.temperatureC?.toFixed(0)} °C. Check that it is not overloaded and that its cooling vents are not blocked by flour dust.` };
+  }
   if (event?.status === "resolved" && job?.job_card) {
     return { tone: "ok", title: "Repaired and running", detail: "The sensor is learning how the repaired machine sounds." };
   }
