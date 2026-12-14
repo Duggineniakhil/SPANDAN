@@ -35,8 +35,8 @@ export default function MachinePage() {
 
   return (
     <MachineFrame kicker="Machine" showSource actions={viewSwitch} banner={!ownerView}>
-      {({ machine, owner, gw, state }) => {
-        const setup = <SetupCard gw={gw} state={state} />;
+      {({ machine, owner, gw, state, openDemo }) => {
+        const setup = <SetupCard gw={gw} state={state} onTryDemo={openDemo} />;
         if (ownerView && owner) {
           return (
             <>

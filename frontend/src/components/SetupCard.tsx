@@ -8,7 +8,7 @@ import { BASELINE_WINDOWS, LEARN_PERIOD_S, bleErrorText, type Gateway, type Gate
 import { bluetoothSupported } from "../lib/ble";
 import LearningControls from "./LearningControls";
 
-export default function SetupCard({ gw, state }: { gw: Gateway; state: GatewayState }) {
+export default function SetupCard({ gw, state, onTryDemo }: { gw: Gateway; state: GatewayState; onTryDemo: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const watching = state.phase === "monitoring";
@@ -86,7 +86,7 @@ export default function SetupCard({ gw, state }: { gw: Gateway; state: GatewaySt
               <div className="setup-actions">
                 {connectButton}
                 {state.source === "none" && (
-                  <button className="link-btn" onClick={() => void gw.useSimulator()}>No sensor box yet? Try the demo</button>
+                  <button className="link-btn" onClick={onTryDemo}>No sensor box yet? Try the demo</button>
                 )}
               </div>
               {!bluetoothSupported() && <span className="muted small">This browser has no Bluetooth. Use Chrome on Android or a laptop.</span>}

@@ -11,7 +11,7 @@ import { api, session, type Machine, type Owner } from "../lib/api";
 import { inputText, type Gateway, type GatewayState } from "../lib/gateway";
 import { useMachine } from "../lib/machine";
 
-export interface Ready { machine: Machine; owner: Owner | null; gw: Gateway; state: GatewayState }
+export interface Ready { machine: Machine; owner: Owner | null; gw: Gateway; state: GatewayState; openDemo: () => void }
 
 export default function MachineFrame({ kicker, showSource = false, actions, banner = true, children }: {
   kicker: string;
@@ -127,7 +127,7 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
           )}
         </AnimatePresence>
       )}
-      {children({ machine, owner, gw, state })}
+      {children({ machine, owner, gw, state, openDemo: () => setDemoOpen(true) })}
     </div>
   );
 }

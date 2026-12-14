@@ -57,6 +57,10 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
   if (event?.status === "resolved" && job?.job_card) {
     return { tone: "ok", title: "Repaired and running", detail: "The sensor is learning how the repaired machine sounds." };
   }
+  if (state.phase !== "monitoring") {  // no sensor or nothing learned yet: we can't say it is fine
+    return { tone: "learning", label: "Not watching yet", title: "Not watching this machine yet",
+      detail: "Connect the sensor box and let it learn the normal sound. Health shows here after that." };
+  }
   return { tone: "ok", title: "Your machine is running normally", detail: "Nothing to do. You'll get a message if anything changes." };
 }
 
