@@ -79,6 +79,11 @@ export default function App() {
           {role === "mechanic" && (
             <button className="nav-logout" onClick={() => void mechanicLogout().then(() => navigate("/"))}><LogOut size={14} /> Log out</button>
           )}
+          {/* owners have no account: leaving only forgets the role; this phone stays linked to the mill */}
+          {(role === "owner" || role === "admin") && (
+            <button className="nav-logout" title={role === "owner" ? "Back to the start page. This phone stays linked to your mill." : "Back to the start page"}
+              onClick={() => { setRole(null); navigate("/"); }}><LogOut size={14} /> Log out</button>
+          )}
         </div>
         <div className="nav-actions">
           {bar.pickRole && ROLES.filter((r) => r.id !== "admin").map((r) => (
