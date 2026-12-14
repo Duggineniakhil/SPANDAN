@@ -4,8 +4,9 @@
  * checked against the mechanic's number on the server.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { CalendarClock, Check, ClipboardCheck, IndianRupee, MapPin, Package, Search, Wrench, X } from "lucide-react";
+import { CalendarClock, Check, ClipboardCheck, IndianRupee, MapPin, Package, Search, UserPlus, Wrench, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 import JobCardForm, { ACTUAL_FAULTS } from "../components/JobCardForm";
 import { FAULT_NAMES, when } from "../components/RepairPanel";
 import { api, type ActualFault, type MechanicInfo, type MechanicJob } from "../lib/api";
@@ -71,6 +72,7 @@ export default function MechanicPage() {
           <span className="kicker">Mechanic · sandbox, no sign-up yet</span>
           <h1>{me ? `Hello, ${me.name}` : "Mechanic jobs"}</h1>
           <p className="muted small">Jobs SPANDAN booked after the owner said yes. Accept, do the repair, then file the job card.</p>
+          <Link to="/mechanic/join" className="join-link"><UserPlus size={15} /> New mechanic? See how to join SPANDAN</Link>
         </div>
         <div className="mech-picker" role="tablist" aria-label="Mechanic">
           {mechanics.map((m) => (
