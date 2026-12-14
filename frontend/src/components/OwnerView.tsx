@@ -179,7 +179,8 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
     <div className="owner-view">
       <motion.section className={`owner-status tone-${status.tone}`} key={status.title}
         initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
-        <HealthRing health={learning ? null : state.health} size={180} label={learning ? "learning…" : "health"} />
+        <HealthRing health={learning ? null : state.health} size={180} label={learning ? "learned" : "health"}
+          learning={learning ? state.baselineProgress : undefined} />
         <div className="owner-status-text">
           <span className="kicker"><Icon size={14} /> {status.label ?? LABEL[status.tone]}</span>
           <h2>{status.title}</h2>

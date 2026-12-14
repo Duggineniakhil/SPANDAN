@@ -96,6 +96,7 @@ export interface GatewayState {
   severity: number;
   progressive: boolean;
   windowCount: number;
+  lastReadingAt: number | null;  // when the last reading arrived (ms), for the "next reading in …" countdown
   baselineProgress: number;
   baseline: Baseline | null;
   lastWave: Float64Array | null;
@@ -151,7 +152,7 @@ export class Gateway {
     this.silence = new SilenceWatch(SILENT_AFTER_READINGS * intervalMs, Date.now());
     this.state = {
       phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "simulated", sensorName: null, bleLinked: false, testBoard: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
-      windowCount: 0, baselineProgress: 0, baseline: saved, lastWave: null, spectrum: null,
+      windowCount: 0, lastReadingAt: null, baselineProgress: 0, baseline: saved, lastWave: null, spectrum: null,
       envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, contributors: [],
       history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [],
     };
@@ -477,7 +478,7 @@ export class Gateway {
     const windowCount = s.windowCount + 1;
     const t = Date.now();
     const patch: Partial<GatewayState> = {
-      ...extra, windowCount, lastWave: w.y.subarray(0, 640), spectrum, envSpectrum, rpm: rpmEstimate,
+      ...extra, windowCount, lastReadingAt: Date.now(), lastWave: w.y.subarray(0, 640), spectrum, envSpectrum, rpm: rpmEstimate,
     };
 
     if (s.phase === "baseline") {

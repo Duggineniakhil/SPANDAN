@@ -812,3 +812,9 @@ p { line-height: 1.6; margin: 0; }
 .fold-btn svg { transition: transform 0.2s; transform: rotate(-90deg); }
 .fold-btn svg.fold-open { transform: none; }
 @media (prefers-reduced-motion: reduce) { .fold-btn svg { transition: none; } }
+
+/* Bluetooth reading countdown under the health ring */
+.reading-clock { display: flex; gap: 6px; align-items: center; justify-content: center; margin: 0; }
+.reading-clock .pulse { color: var(--volt-ink); animation: reading-pulse 1s ease-out; }
+@keyframes reading-pulse { from { transform: scale(1.6); } to { transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .reading-clock .pulse { animation: none; } }

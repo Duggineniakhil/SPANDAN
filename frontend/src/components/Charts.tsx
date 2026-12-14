@@ -16,12 +16,17 @@ function shade(hex: string, k: number): string {
   return `#${ch(16)}${ch(8)}${ch(0)}`;
 }
 
-export function HealthRing({ health, size = 220, label }: { health: number | null; size?: number; label?: string }) {
+/** Machine health 0–100 %. With `learning` (0–1) it shows how much of "normal" is learned instead, in a neutral
+ *  colour: a low number then means "just started", not "bad". */
+export function HealthRing({ health, size = 220, label, learning }: {
+  health: number | null; size?: number; label?: string; learning?: number;
+}) {
   const r = 42;
   const c = 2 * Math.PI * r;
-  const h = health ?? 0;
+  const learnPct = learning === undefined ? null : Math.round(Math.min(1, Math.max(0, learning)) * 100);
+  const h = learnPct ?? health ?? 0;
   const cc = useChartColors();
-  const color = healthColor(health, cc);
+  const color = learnPct !== null ? cc.mid : healthColor(health, cc);
   // Extruded in CSS 3D: the arc is stacked LAYERS deep (back layers darker), the stack tilts back and sways.
   const LAYERS = 7;
   return (
@@ -45,8 +50,8 @@ export function HealthRing({ health, size = 220, label }: { health: number | nul
         })}
       </div>
       <div className="health-ring-label">
-        <motion.span key={health ?? "none"} initial={{ scale: 0.8, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }} className="health-value" style={{ color }}>
-          {health === null ? "—" : `${h}%`}
+        <motion.span key={learnPct ?? health ?? "none"} initial={{ scale: 0.8, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }} className="health-value" style={{ color }}>
+          {learnPct !== null ? `${learnPct}%` : health === null ? "—" : `${h}%`}
         </motion.span>
         <span className="health-caption">{label ?? "machine health"}</span>
       </div>

@@ -9,6 +9,7 @@ import MaintenanceCard from "../components/MaintenanceCard";
 import OwnerView from "../components/OwnerView";
 import RepairPanel from "../components/RepairPanel";
 import ReportCard from "../components/ReportCard";
+import ReadingClock from "../components/ReadingClock";
 import RunHoursCard from "../components/RunHoursCard";
 import { Tilt } from "../components/Tilt";
 import { BASELINE_WINDOWS } from "../lib/gateway";
@@ -53,7 +54,8 @@ export default function MachinePage() {
         return (
           <div className="monitor-grid">
             <Tilt className={`card health-card ${use3D ? "" : "solo"}`} max={6} lift={10}>
-              <HealthRing health={learning ? null : state.health} label={learning ? "learning…" : "machine health"} />
+              <HealthRing health={learning ? null : state.health} label={learning ? "learned" : "machine health"}
+                learning={learning ? state.baselineProgress : undefined} />
               <div className="status-chip" style={{ borderColor: learning ? cc.mid : healthColor(state.health, cc), color: learning ? cc.mid : healthColor(state.health, cc) }}>
                 <span className="dot" style={{ background: "currentColor" }} /> {status}
               </div>
@@ -63,6 +65,7 @@ export default function MachinePage() {
                   <span>{Math.round(state.baselineProgress * BASELINE_WINDOWS)} / {BASELINE_WINDOWS} readings</span>
                 </div>
               )}
+              <ReadingClock state={state} />
               <dl className="mini-stats">
                 <div><dt>Anomaly score</dt><dd>{state.scoreValue?.toFixed(2) ?? "—"}</dd></div>
                 <div><dt>Threshold</dt><dd>{state.baseline?.threshold.toFixed(2) ?? "—"}</dd></div>
