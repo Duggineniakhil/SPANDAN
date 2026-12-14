@@ -11,7 +11,9 @@ import MechanicJoin from "./pages/MechanicJoin";
 import MechanicPage from "./pages/MechanicPage";
 import MechanicProfile from "./pages/MechanicProfile";
 import RolePicker from "./components/RolePicker";
-import { barButtons, mechanicLogout, mechanicRedirect, navItems, PICKER_EVENT, useRole } from "./lib/role";
+import { barButtons, mechanicLogout, mechanicRedirect, navItems, PICKER_EVENT, ROLES, roleTarget, setRole, useRole } from "./lib/role";
+import { mechanicSession, session } from "./lib/api";
+import OwnerFleet from "./pages/OwnerFleet";
 import Messages from "./pages/Messages";
 import Setup from "./pages/Setup";
 import Signals from "./pages/Signals";
@@ -79,7 +81,11 @@ export default function App() {
           )}
         </div>
         <div className="nav-actions">
-          {bar.logIn && <button className="nav-login" onClick={() => setPicker(true)}>Log in</button>}
+          {bar.pickRole && ROLES.filter((r) => r.id !== "admin").map((r) => (
+            <button key={r.id} className="nav-login" onClick={() => { setRole(r.id); navigate(roleTarget(r.id, { ownerSession: !!session.get(), mechanicSession: !!mechanicSession.get() })); }}>
+              {r.id === "owner" ? "Owner" : "Mechanic"}
+            </button>
+          ))}
           {bar.switchRole && (
             <button className="nav-theme" onClick={() => setPicker(true)} aria-label="Switch role" title="Switch role"><ArrowLeftRight size={15} /></button>
           )}
@@ -113,7 +119,8 @@ export default function App() {
               <Route path="/machine" element={<MachinePage />} />
               <Route path="/signals" element={<Signals />} />
               <Route path="/messages" element={<Messages />} />
-              <Route path="/fleet" element={<Dashboard />} />
+              <Route path="/fleet" element={role === "owner" ? <OwnerFleet /> : <Dashboard />} />
+              <Route path="/mechanic/demo" element={<MechanicPage demo />} />
               <Route path="/mechanic" element={<MechanicPage />} />
               <Route path="/mechanic/join" element={<MechanicJoin />} />
               <Route path="/mechanic/welcome" element={<MechanicWelcome />} />

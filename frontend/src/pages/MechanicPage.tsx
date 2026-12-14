@@ -22,8 +22,10 @@ const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 export const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** A mechanic signed in here sees their own jobs; otherwise (support, demo) the sandbox picker below. */
-export default function MechanicPage() {
+/** `demo`: "Demo: skip login" from the mechanic welcome page opens the sandbox mechanics (no account needed). */
+export default function MechanicPage({ demo = false }: { demo?: boolean }) {
   const role = useRole();
+  if (demo) return <Sandbox />;
   if (role === "mechanic") return mechanicSession.get() ? <MechanicHome /> : <Navigate to="/mechanic/welcome" replace />;
   return <Sandbox />;
 }
@@ -80,7 +82,7 @@ function Sandbox() {
     <div className="page mechanic-page">
       <header className="monitor-head">
         <div>
-          <span className="kicker">Demo mechanic · support only · real mechanics log in from the Log in button</span>
+          <span className="kicker">Demo mechanic · no login · pick a mechanic below</span>
           <h1>{me ? `Hello, ${me.name}` : "Mechanic jobs"}</h1>
           <p className="muted small">Jobs SPANDAN booked after the owner said yes. Accept, do the repair, then file the job card.</p>
           <Link to="/mechanic/join" className="join-link"><UserPlus size={17} strokeWidth={2.2} /> New mechanic? See how to join SPANDAN</Link>

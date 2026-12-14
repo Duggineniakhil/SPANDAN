@@ -57,10 +57,12 @@ def test_admin_routes_refuse_device_tokens(client, owner, method, path):
     assert getattr(phone, method)(f"{path}?owner_id={owner['id']}").status_code == 403
 
 
-def test_device_cannot_register_a_machine(client, owner):
+def test_main_phone_adds_machines_only_for_its_own_owner(client, owner, other_machine):
     _, phone = _device(client, owner["id"])
-    r = phone.post("/api/v1/machines", json={"owner_id": owner["id"], "name": "x", "sensor_id": "s-x"})
-    assert r.status_code == 403
+    mine = phone.post("/api/v1/machines", json={"owner_id": owner["id"], "name": "Second grinder", "sensor_id": "s-own-2"})
+    assert mine.status_code == 201
+    theirs = phone.post("/api/v1/machines", json={"owner_id": other_machine["owner_id"], "name": "x", "sensor_id": "s-x"})
+    assert theirs.status_code == 403
 
 
 def test_mixed_case_json_content_type_is_still_checked(client, owner, other_machine):

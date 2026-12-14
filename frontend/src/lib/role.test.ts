@@ -32,9 +32,8 @@ describe("role picker", () => {
     expect(roleTarget("admin", none)).toBe("/fleet");
   });
   it("shows Log in only on the landing page before a role is chosen, the switch icon after", () => {
-    expect(barButtons(null, true)).toEqual({ logIn: true, switchRole: false });
-    expect(barButtons(null, false)).toEqual({ logIn: false, switchRole: false });
-    expect(barButtons("owner", true)).toEqual({ logIn: false, switchRole: true });
+    expect(barButtons(null)).toEqual({ pickRole: true, switchRole: true });
+    expect(barButtons("owner")).toEqual({ pickRole: false, switchRole: true });
   });
   it("remembers the role", () => {
     expect(getRole()).toBeNull();
@@ -55,9 +54,11 @@ describe("mechanic role", () => {
     }
     expect(mechanicRedirect("mechanic", "/mechanic/profile")).toBeNull();
     expect(mechanicRedirect("owner", "/machine")).toBeNull();
-    for (const p of ["/mechanic", "/fleet", "/admin/mechanics"]) expect(mechanicRedirect("owner", p)).toBe("/machine");
-    expect(navItems("owner").map((n) => n.label)).toEqual(["Setup", "Machine", "Signals", "Messages"]);
-    expect(navItems("admin").map((n) => n.label)).toContain("Mechanic (demo)");
+    for (const p of ["/mechanic", "/mechanic/demo", "/admin/mechanics"]) expect(mechanicRedirect("owner", p)).toBe("/machine");
+    expect(mechanicRedirect("owner", "/fleet")).toBeNull();  // the owner's own machines
+    expect(navItems("owner").map((n) => n.label)).toEqual(["Setup", "Machine", "Signals", "Messages", "Fleet"]);
+    expect(navItems("admin").map((n) => n.label)).toEqual(["Fleet", "Mechanics", "Setup"]);
+    expect(navItems(null)).toEqual([]);
     expect(mechanicRedirect("admin", "/fleet")).toBeNull();
   });
   it("keeps its session apart from the owner's", () => {

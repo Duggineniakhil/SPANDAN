@@ -53,22 +53,20 @@ export const mechanicRedirect = (role: Role | null, path: string) => {
 };
 /** Support-only pages: every machine, the mechanics list and the demo mechanic (sandbox, admin token). */
 const isSupportPage = (path: string) =>
-  path === "/mechanic" || path === "/fleet" || path === "/dashboard" || path === "/admin" || path.startsWith("/admin/");
+  path === "/mechanic" || path === "/mechanic/demo" || path === "/dashboard" || path === "/admin" || path.startsWith("/admin/");
 
 export interface NavItem { to: string; label: string }
 export function navItems(role: Role | null): NavItem[] {
   if (role === "mechanic") return [{ to: "/mechanic", label: "My jobs" }, { to: "/mechanic/profile", label: "Profile" }];
-  const owner: NavItem[] = [
-    { to: "/setup", label: "Setup" }, { to: "/machine", label: "Machine" }, { to: "/signals", label: "Signals" },
-    { to: "/messages", label: "Messages" },
-  ];
-  if (role === "owner") return owner;
-  // Support (and a visitor who has not picked a role yet, e.g. a demo): every page, the demo mechanic labelled
-  return [...owner, { to: "/fleet", label: "Fleet" }, { to: "/admin/mechanics", label: "Mechanics" },
-    { to: "/mechanic", label: "Mechanic (demo)" }];
+  if (role === "owner") {
+    return [{ to: "/setup", label: "Setup" }, { to: "/machine", label: "Machine" }, { to: "/signals", label: "Signals" },
+      { to: "/messages", label: "Messages" }, { to: "/fleet", label: "Fleet" }];  // Fleet: all of this owner's machines
+  }
+  if (role === "admin") return [{ to: "/fleet", label: "Fleet" }, { to: "/admin/mechanics", label: "Mechanics" }, { to: "/setup", label: "Setup" }];
+  return [];  // no role yet: the bar offers Owner / Mechanic instead
 }
-/** Top bar: "Log in" on the landing page until a role is chosen; the ⇄ switch once one is. */
-export const barButtons = (role: Role | null, onLanding: boolean) => ({ logIn: role === null && onLanding, switchRole: role !== null });
+/** Top bar: Owner and Mechanic buttons until a role is chosen; the ⇄ switch (also offers support) always. */
+export const barButtons = (role: Role | null, _onLanding?: boolean) => ({ pickRole: role === null, switchRole: true });
 
 /** Sign the mechanic out: tell the server (best effort), forget the token and the role. */
 export async function mechanicLogout() {

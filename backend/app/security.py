@@ -39,7 +39,7 @@ MEMBER_WRITES = re.compile(rf"^/api/v1/(telemetry/batch|events/anomaly"
                            rf"|machines/{_ID}/(windows|run-log))$")  # learning (baseline) is the main phone's job
 # Never reachable with a device token, whatever ids the request names (fleet-wide or operator-only).
 ADMIN_ONLY = re.compile(r"^/api/v1/(audit|fleet|stats|sim/.*|approval/sweep)$")
-ADMIN_ONLY_POST = re.compile(r"^/api/v1/(owners|machines)$")  # onboarding
+ADMIN_ONLY_POST = re.compile(r"^/api/v1/owners$")  # onboarding a new owner; a main phone may add machines for its own owner
 # The only routes a mechanic token may call: (methods, path). "me" or its own id; job ids must be its jobs.
 MECHANIC_ROUTES = (
     (("GET", "PATCH"), re.compile(rf"^/api/v1/mechanics/(me|{_ID})$")),

@@ -52,6 +52,7 @@ export function MechanicWelcome() {
       <div className="auth-stack">
         <Link to="/mechanic/login" className="btn btn-primary wide"><LogIn size={18} /> Log in</Link>
         <Link to="/mechanic/signup" className="btn btn-ghost wide"><UserPlus size={18} /> Sign up as a mechanic</Link>
+        <Link to="/mechanic/demo" className="btn btn-ghost wide">Demo: skip login</Link>
         <Link to="/mechanic/join" className="muted small">How do I get jobs?</Link>
         <p className="muted small">Mill owner instead? <button type="button" className="auth-link" onClick={openRolePicker}>Switch</button></p>
       </div>
