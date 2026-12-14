@@ -76,7 +76,11 @@ def test_run_minutes_per_ist_day_and_empty_days():
     out = summarize(recs, 3, NOW)
     assert [d["date"] for d in out["days"]] == ["2026-12-13", "2026-12-12", "2026-12-11"]
     assert (out["days"][0]["run_minutes"], out["days"][0]["logged_minutes"]) == (2, 3)
-    assert out["days"][1] == {"date": "2026-12-12", "run_minutes": 0, "logged_minutes": 0, "power_cuts": []}
+    assert out["days"][1] == {"date": "2026-12-12", "run_minutes": 0, "logged_minutes": 0, "power_cuts": [],
+                              "timeline": "-" * 96}
+    tl = out["days"][0]["timeline"]
+    # 01:30 IST ran -> slot 6; 10:30 IST: one running + one stopped minute -> counts as ran (half) -> slot 42
+    assert len(tl) == 96 and tl[6] == "R" and tl[42] == "R" and tl.count("-") == 94
     assert out["last_record_at"] == "2026-12-13T05:01:00Z"
 
 

@@ -299,7 +299,8 @@ export function errorText(status: number, detail?: unknown): string {
 
 /** Daily run-hours and power cuts from the sensor's minute log (server: GET /machines/{id}/run-hours). */
 export interface PowerCut { from: string | null; to: string | null; minutes: number | null }
-export interface RunDay { date: string; run_minutes: number; logged_minutes: number; power_cuts: PowerCut[] }
+/** timeline: 96 characters, one per 15 min of the IST day: R ran, S stopped, - no log. */
+export interface RunDay { date: string; run_minutes: number; logged_minutes: number; power_cuts: PowerCut[]; timeline?: string }
 export interface RunHours { days: RunDay[]; undated_power_cuts: number; last_record_at: string | null }
 
 /** A mechanic the owner can call when no plan could be made (server: GET /events/{id}/mechanics). */
