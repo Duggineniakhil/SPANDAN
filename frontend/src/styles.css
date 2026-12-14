@@ -889,8 +889,10 @@ p { line-height: 1.6; margin: 0; }
 }
 
 /* ---------- mechanic sign-up (preview) ---------- */
-.join-link { display: inline-flex; gap: 6px; align-items: center; margin-top: 10px; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--volt-ink); }
-.join-link:hover { text-decoration: underline; }
+.join-link { display: inline-flex; gap: 8px; align-items: center; margin-top: 12px; padding: 8px 12px; border: 1px solid var(--volt-ink); background: var(--volt-soft); font-family: var(--mono); font-size: 0.74rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text); text-decoration: none; }
+.join-link svg { color: var(--volt-ink); flex: none; }
+.join-link:hover { background: var(--volt); color: var(--on-volt); }
+.join-link:hover svg { color: var(--on-volt); }
 .join-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 8px; }
 .join-side { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
 .join-chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -935,4 +937,3 @@ p { line-height: 1.6; margin: 0; }
 .setup-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 4px; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--volt-ink); font: inherit; text-decoration: underline; cursor: pointer; }
 .demo-badge { display: inline-block; margin-left: 10px; padding: 3px 8px; border: 1px solid var(--volt-ink); background: var(--volt-soft); color: var(--volt-ink); font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; vertical-align: middle; }
-.real-sensor { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }

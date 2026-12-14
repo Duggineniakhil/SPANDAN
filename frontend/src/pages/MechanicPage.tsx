@@ -72,7 +72,7 @@ export default function MechanicPage() {
           <span className="kicker">Mechanic · sandbox, no sign-up yet</span>
           <h1>{me ? `Hello, ${me.name}` : "Mechanic jobs"}</h1>
           <p className="muted small">Jobs SPANDAN booked after the owner said yes. Accept, do the repair, then file the job card.</p>
-          <Link to="/mechanic/join" className="join-link"><UserPlus size={15} /> New mechanic? See how to join SPANDAN</Link>
+          <Link to="/mechanic/join" className="join-link"><UserPlus size={17} strokeWidth={2.2} /> New mechanic? See how to join SPANDAN</Link>
         </div>
         <div className="mech-picker" role="tablist" aria-label="Mechanic">
           {mechanics.map((m) => (

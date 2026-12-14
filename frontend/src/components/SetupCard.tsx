@@ -12,7 +12,8 @@ export default function SetupCard({ gw, state }: { gw: Gateway; state: GatewaySt
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const watching = state.phase === "monitoring";
-  if (watching && !state.needsReconnect) return null;
+  const demo = state.source === "simulated";
+  if (watching && !state.needsReconnect && !(demo && state.main)) return null;
 
   if (!state.main) {
     return (
@@ -34,6 +35,29 @@ export default function SetupCard({ gw, state }: { gw: Gateway; state: GatewaySt
     }
   }
 
+  const connectButton = (
+    <button className="btn btn-primary" disabled={busy || !bluetoothSupported()} onClick={() => void connect()}>
+      <Bluetooth size={15} /> {busy ? "Connecting…" : state.needsReconnect ? "Reconnect sensor" : "Connect sensor box"}
+    </button>
+  );
+
+  if (watching && demo && !state.needsReconnect) {
+    return (
+      <section className="card setup-card" aria-label="Setup">
+        <h2>Showing demo data</h2>
+        <ol className="setup-steps">
+          <li className="setup-step active">
+            <b>Connect the sensor box</b>
+            <span className="muted small">These readings are made up. Switch the box on, clip it on the motor, then tap the button.</span>
+            <div className="setup-actions">{connectButton}</div>
+            {!bluetoothSupported() && <span className="muted small">This browser has no Bluetooth. Use Chrome on Android or a laptop.</span>}
+            {error && <span className="error small">{error}</span>}
+          </li>
+        </ol>
+      </section>
+    );
+  }
+
   const linked = state.source === "simulated" || state.source === "microphone" || (state.source === "bluetooth" && state.bleLinked);
   const learning = state.phase === "baseline";
   const mins = Math.round((BASELINE_WINDOWS * LEARN_PERIOD_S) / 60 * 10) / 10;
@@ -47,16 +71,20 @@ export default function SetupCard({ gw, state }: { gw: Gateway; state: GatewaySt
         <li className={step(linked, !linked)}>
           <b>{linked && <Check size={14} />} Connect the sensor box</b>
           {linked ? (
-            <span className="muted small">{state.source === "simulated" ? "Using demo data." : state.sensorName ?? "Connected."}</span>
+            demo ? (
+              <>
+                <span className="muted small">Using demo data. Have the sensor box? Connect it instead.</span>
+                <div className="setup-actions">{connectButton}</div>
+                {error && <span className="error small">{error}</span>}
+              </>
+            ) : <span className="muted small">{state.sensorName ?? "Connected."}</span>
           ) : reconnecting ? (
             <span className="muted small">Reconnecting to {state.sensorName}…</span>
           ) : (
             <>
               <span className="muted small">Switch the box on, clip it on the motor, then tap the button.</span>
               <div className="setup-actions">
-                <button className="btn btn-primary" disabled={busy || !bluetoothSupported()} onClick={() => void connect()}>
-                  <Bluetooth size={15} /> {busy ? "Connecting…" : state.needsReconnect ? "Reconnect sensor" : "Connect sensor box"}
-                </button>
+                {connectButton}
                 {state.source === "none" && (
                   <button className="link-btn" onClick={() => void gw.useSimulator()}>No sensor box yet? Try the demo</button>
                 )}

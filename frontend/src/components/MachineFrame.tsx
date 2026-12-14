@@ -3,14 +3,13 @@
  * the "not set up / can't load / loading" states. Pages render inside it once the sensor is ready.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { Bell, Bluetooth, SlidersHorizontal, Thermometer, Unplug } from "lucide-react";
+import { Bell, SlidersHorizontal, Thermometer, Unplug } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import DemoDrawer, { demoSummary } from "./DemoDrawer";
 import { api, session, type Machine, type Owner } from "../lib/api";
-import { bleErrorText, inputText, type Gateway, type GatewayState } from "../lib/gateway";
+import { inputText, type Gateway, type GatewayState } from "../lib/gateway";
 import { useMachine } from "../lib/machine";
-import { bluetoothSupported } from "../lib/ble";
 
 export interface Ready { machine: Machine; owner: Owner | null; gw: Gateway; state: GatewayState }
 
@@ -73,7 +72,6 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
           <span className="kicker">{showSource ? `${kicker} · ${input.source}` : kicker}</span>
           <h1>{machine.name}{state.source === "simulated" && <span className="demo-badge" title="Readings are made up by the built-in simulator">Demo data</span>}</h1>
           <p className="muted small">{machine.motor_rpm} RPM · bearing {machine.bearing_model} · {input.cadence}</p>
-          {state.source === "simulated" && state.main && <RealSensorButton gw={gw} />}
         </div>
         <div className="head-actions">
           {mine.length > 1 && (
@@ -160,20 +158,3 @@ function RetryButton({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/** While the demo runs: leave it for the real box at any time (its own saved normal is used, or it learns once). */
-function RealSensorButton({ gw }: { gw: Gateway }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (!bluetoothSupported()) return null;
-  return (
-    <div className="real-sensor">
-      <button className="btn btn-primary" disabled={busy} onClick={() => {
-        setBusy(true); setError(null);
-        gw.connectBluetooth().catch((e) => setError(bleErrorText(e))).finally(() => setBusy(false));
-      }}>
-        <Bluetooth size={14} /> {busy ? "Connecting…" : "Connect real sensor"}
-      </button>
-      {error && <span className="error small">{error}</span>}
-    </div>
-  );
-}
