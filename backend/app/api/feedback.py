@@ -1,13 +1,15 @@
 """Repair feedback endpoints (M2-32, M2-33)."""
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.approval.decision import same_number
 from app.db import get_db
-from app.feedback import FeedbackError, job_view, log_maintenance, mark_false_alarm, owner_fixed, submit_job_card
-from app.models import Machine, MaintenanceRecord
+from app.feedback import (FeedbackError, job_view, log_maintenance, mark_false_alarm, owner_fixed, rate_job,
+                          submit_job_card)
+from app.models import Machine, MaintenanceRecord, Mechanic
 from app.schemas import (
     AnomalyEventOut,
     FalseAlarmIn,
@@ -19,16 +21,25 @@ from app.schemas import (
     MaintenanceOut,
     OwnerFixedIn,
     OwnerFixedOut,
+    RatingIn,
+    RatingOut,
 )
+from app.security import Principal, authorize
 
 router = APIRouter(tags=["feedback"])
 
 
 @router.post("/jobs/{job_id}/job-card", response_model=JobCardOut)
-def job_card(job_id: uuid.UUID, body: JobCardIn, db: Session = Depends(get_db)) -> JobCardOut:
+def job_card(job_id: uuid.UUID, body: JobCardIn, db: Session = Depends(get_db),
+             who: Principal = Depends(authorize)) -> JobCardOut:
     """After the repair: what was actually wrong and what was replaced. Accepted from the booked mechanic's
     or the owner's number (403), once (409). Resolves the alert, stores the label, and puts the machine
-    into a new baseline: the phone must learn normal vibration again before it monitors."""
+    into a new baseline: the phone must learn normal vibration again before it monitors.
+    With a mechanic login (only its own job, app/security.py), from_phone must be that mechanic's number."""
+    if who.mechanic_id is not None:
+        m = db.get(Mechanic, who.mechanic_id)
+        if m is None or not same_number(body.from_phone, m.phone):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "A mechanic files the job card from their own number")
     try:
         r = submit_job_card(db, job_id, actual_fault=body.actual_fault, parts_replaced=body.parts_replaced,
                             notes=body.notes, from_phone=body.from_phone)
@@ -36,6 +47,20 @@ def job_card(job_id: uuid.UUID, body: JobCardIn, db: Session = Depends(get_db)) 
         raise HTTPException(e.status, e.message)
     return JobCardOut(job=JobOut(**job_view(db, r.job)), event_status=r.event.status, machine_state=r.machine.state,
                       diagnosis_correct=r.diagnosis_correct)
+
+
+@router.post("/jobs/{job_id}/rating", response_model=RatingOut, status_code=status.HTTP_201_CREATED)
+def rating(job_id: uuid.UUID, body: RatingIn, db: Session = Depends(get_db),
+           who: Principal = Depends(authorize)) -> RatingOut:
+    """The owner rates the mechanic (1-5 stars, tags from a fixed list, a short note): the owner's main phone or
+    support, only after the job card is filed (409), once per job (409)."""
+    try:
+        r = rate_job(db, job_id, stars=body.stars, tags=list(body.tags), note=body.note,
+                     actor="operator" if who.admin else "owner")
+    except FeedbackError as e:
+        raise HTTPException(e.status, e.message)
+    return RatingOut(job_id=r.job_id, mechanic_id=r.mechanic_id, stars=r.stars, tags=r.tags, note=r.note,
+                     created_at=r.created_at)
 
 
 @router.post("/alerts/{event_id}/false-alarm", response_model=FalseAlarmOut)

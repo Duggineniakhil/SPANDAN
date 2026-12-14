@@ -139,6 +139,7 @@ app.include_router(api)
 # Twilio's callback carries no bearer token; it is checked by signature instead
 app.include_router(sms.router, prefix="/api/v1")
 app.include_router(owners.pair_router, prefix="/api/v1")  # no token: the pairing code is the proof
+app.include_router(mechanics.auth_router, prefix="/api/v1")  # no token: mechanic sign-up, login, password reset
 
 
 @app.get("/health", tags=["meta"], responses={503: {"description": "The database is not reachable"}})

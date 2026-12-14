@@ -41,6 +41,8 @@ def book_visit(db: Session, event_id: uuid.UUID, mechanic_id: uuid.UUID, *, from
     mech = db.get(Mechanic, mechanic_id)
     if mech is None:
         raise refuse(404, "Mechanic not found")
+    if mech.status != "active" or not mech.available:
+        raise refuse(409, f"{mech.name} is not taking jobs now. Choose another mechanic.")
     now = now_utc()
     slot = db.scalars(select(MechanicSlot).where(
         MechanicSlot.mechanic_id == mech.id, MechanicSlot.status == "free", MechanicSlot.start_at >= now + MIN_LEAD)

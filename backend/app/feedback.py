@@ -18,7 +18,10 @@ from app.approval.messages import fault_text, notify_owner
 from app.approval.state import release_slot, transition
 from app.audit import audit
 from app.events import OPEN_STATUSES
-from app.models import AnomalyEvent, Diagnosis, FeedbackLabel, Job, Machine, MaintenanceRecord, Mechanic, MechanicSlot, Owner, Plan
+from sqlalchemy.exc import IntegrityError
+
+from app.models import (AnomalyEvent, Diagnosis, FeedbackLabel, Job, Machine, MaintenanceRecord, Mechanic, MechanicRating,
+                        MechanicSlot, Owner, Plan)
 
 # FOR NO KEY UPDATE: we change status columns, never keys, so we must not wait on rows that merely
 # reference these (e.g. the agent's quotes hold a key-share lock on the event while it plans).
@@ -50,7 +53,36 @@ def job_view(db: Session, job: Job) -> dict:
     slot = db.get(MechanicSlot, job.slot_id)
     return {"id": job.id, "plan_id": job.plan_id, "status": job.status, "mechanic": db.get(Mechanic, job.mechanic_id).name,
             "start": slot.start_at, "end": slot.end_at, "job_card": job.job_card, "accepted_at": job.accepted_at,
-            "part_status": job.part_status, "checked_fault": job.checked_fault}
+            "part_status": job.part_status, "checked_fault": job.checked_fault, "rating": _rating_view(db, job.id)}
+
+
+def _rating_view(db: Session, job_id: uuid.UUID) -> dict | None:
+    r = db.scalars(select(MechanicRating).where(MechanicRating.job_id == job_id)).first()
+    return None if r is None else {"stars": r.stars, "tags": list(r.tags or []), "note": r.note}
+
+
+def rate_job(db: Session, job_id: uuid.UUID, *, stars: int, tags: list[str], note: str | None,
+             actor: str) -> MechanicRating:
+    """The owner's stars for the mechanic: only after the job card is filed, once per job (409). Commits."""
+    job = db.get(Job, job_id)
+    if job is None:
+        raise FeedbackError(404, "Job not found")
+    if job.status != "done":
+        raise FeedbackError(409, "Rate the mechanic after the job card is filed")
+    plan = db.get(Plan, job.plan_id)
+    rating = MechanicRating(id=uuid.uuid4(), job_id=job.id, mechanic_id=job.mechanic_id, owner_id=plan.owner_id,
+                            stars=stars, tags=sorted(set(tags)), note=(note or "").strip() or None,
+                            created_at=datetime.now(UTC))
+    db.add(rating)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise FeedbackError(409, "This job is already rated")
+    audit(db, actor=actor, action="mechanic_rated", entity="job", entity_id=job.id,
+          details={"mechanic_id": str(job.mechanic_id), "stars": stars, "tags": rating.tags})
+    db.commit()
+    return rating
 
 
 def event_jobs(db: Session, event_id: uuid.UUID) -> list[dict]:

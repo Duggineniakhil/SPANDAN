@@ -65,8 +65,12 @@ async def sweep_loop(interval_s: float) -> None:
     while True:
         try:
             def _run() -> SweepResult:
+                from app.mechanics import top_up_slots  # app.mechanics imports the approval package
+
                 with SessionLocal() as db:
-                    return sweep(db)
+                    result = sweep(db)
+                    top_up_slots(db)  # self-registered mechanics' calendars stay 14 days ahead
+                    return result
             r = await asyncio.to_thread(_run)
             if r.reminded or r.expired:
                 log.info("approval sweep: %s reminded, %s expired", r.reminded, r.expired)

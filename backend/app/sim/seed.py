@@ -1,16 +1,17 @@
 """Sandbox directory of dealers, parts, mechanics and mechanic calendars around Mysuru.
 
 All names are fictional. `reset()` wipes and recreates the sandbox; slots are generated
-relative to "now" so the demo always has upcoming free slots.
+relative to "now" so the demo always has upcoming free slots. Self-registered mechanics (sandbox=False), their
+slots and jobs are kept.
 """
 import random
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
 
-from sqlalchemy import delete, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from app.models import Dealer, Job, Mechanic, MechanicSlot, Message, Part, Quote
+from app.models import Dealer, Job, Mechanic, MechanicRating, MechanicSlot, Message, Part, Quote
 
 IST = timezone(timedelta(hours=5, minutes=30))
 SITE = (12.2958, 76.6394)  # default mill location (Mysuru) when the owner has none
@@ -60,12 +61,14 @@ def reset(db: Session, now: datetime | None = None, seed: int = 11) -> dict[str,
     rnd = random.Random(seed)
 
     # Jobs reference slots; quotes reference dealers. Plans keep their own copy of details.
-    db.execute(delete(Job))
+    sandbox = select(Mechanic.id).where(Mechanic.sandbox.is_(True))
+    db.execute(delete(MechanicRating).where(MechanicRating.mechanic_id.in_(sandbox)))
+    db.execute(delete(Job).where(Job.mechanic_id.in_(sandbox)))
     db.execute(delete(Message).where(Message.to_kind.in_(("dealer", "mechanic"))))  # sandbox inboxes
     db.execute(delete(Quote))
-    db.execute(update(MechanicSlot).values(held_for_event_id=None))
-    db.execute(delete(MechanicSlot))
-    db.execute(delete(Mechanic))
+    db.execute(update(MechanicSlot).where(MechanicSlot.mechanic_id.in_(sandbox)).values(held_for_event_id=None))
+    db.execute(delete(MechanicSlot).where(MechanicSlot.mechanic_id.in_(sandbox)))
+    db.execute(delete(Mechanic).where(Mechanic.sandbox.is_(True)))
     db.execute(delete(Part))
     db.execute(delete(Dealer))
 
@@ -81,7 +84,8 @@ def reset(db: Session, now: datetime | None = None, seed: int = 11) -> dict[str,
     slots = 0
     today = now.astimezone(IST).replace(hour=0, minute=0, second=0, microsecond=0)
     for name, phone, skills, rate, lat, lng in MECHANICS:
-        mech = Mechanic(id=uuid.uuid4(), name=name, phone=phone, skills=skills, rate_inr=rate, lat=lat, lng=lng, sandbox=True)
+        mech = Mechanic(id=uuid.uuid4(), name=name, phone=phone, skills=skills, rate_inr=rate, lat=lat, lng=lng, sandbox=True,
+                        radius_km=3000)  # demo mechanics serve any test mill, wherever its location is
         db.add(mech)
         for d in range(DAYS_AHEAD + 1):
             for h in SLOT_HOURS:

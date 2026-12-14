@@ -193,7 +193,8 @@ def test_sweep_endpoint(client, plan_id):
 
 STATES = ["draft", "pending", "approved", "rejected", "expired", "executed", "cancelled"]
 ALLOWED = {("draft", "pending"), ("draft", "cancelled"), ("pending", "approved"), ("pending", "rejected"),
-           ("pending", "expired"), ("pending", "cancelled"), ("approved", "executed"), ("approved", "cancelled")}
+           ("pending", "expired"), ("pending", "cancelled"), ("approved", "executed"), ("approved", "cancelled"),
+           ("executed", "cancelled")}  # the booked mechanic declined the job before inspecting
 
 
 def test_transition_table_is_the_documented_one():
@@ -205,7 +206,7 @@ def test_transition_table_is_the_documented_one():
 @pytest.mark.parametrize("frm", STATES)
 @pytest.mark.parametrize("to", STATES)
 def test_every_transition(plan_id, frm, to):
-    """All 49 pairs: the 8 allowed ones move and are audited; every other one is refused and changes nothing.
+    """All 49 pairs: the 9 allowed ones move and are audited; every other one is refused and changes nothing.
     In particular nothing reaches 'approved' except from 'pending', and terminal states never move."""
     with SessionLocal() as db:
         plan = db.get(Plan, plan_id)

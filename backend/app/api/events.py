@@ -1,4 +1,6 @@
 import uuid
+from datetime import UTC, datetime
+
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -10,9 +12,10 @@ from app.approval.decision import DecisionError
 from app.approval.visit import book_visit
 from app.events import OPEN_STATUSES, open_event, plan_in_background, too_many_agent_runs
 from app.feedback import event_jobs
+from app.matching import rank_for_event
 from app.models import AnomalyEvent, Diagnosis, Machine, Mechanic, Owner, Plan
 from app.schemas import (AnomalyEventDetail, AnomalyEventIn, AnomalyEventOut, BookVisitIn, DecisionOut,
-                         DiagnosisOut, JobOut, MechanicContactOut, PlannerResultOut, PlanOut)
+                         DiagnosisOut, JobOut, MechanicContactOut, MechanicMatchOut, PlannerResultOut, PlanOut)
 
 router = APIRouter(prefix="/events", tags=["events"])
 
@@ -86,13 +89,25 @@ def mechanics_to_call(event_id: uuid.UUID, limit: int = Query(3, ge=1, le=10),
     fault = diag.faults[0]["fault"] if diag and diag.faults else None
     skill = FAULT_SKILL.get(fault)  # None (unclear cause): anyone can inspect
     rows = []
-    for m in db.scalars(select(Mechanic)):
+    for m in db.scalars(select(Mechanic).where(Mechanic.status == "active", Mechanic.available.is_(True))):
         if skill and skill not in m.skills:
             continue
         rows.append(MechanicContactOut(id=m.id, name=m.name, phone=m.phone, skills=m.skills, rate_inr=m.rate_inr,
                                        distance_km=_km(owner.lat, owner.lng, m.lat, m.lng)))
     rows.sort(key=lambda r: (r.distance_km is None, r.distance_km or 0, r.rate_inr))
     return rows[:limit]
+
+
+@router.get("/{event_id}/mechanic-matches", response_model=list[MechanicMatchOut])
+def mechanic_matches(event_id: uuid.UUID, limit: int = Query(5, ge=1, le=20),
+                     db: Session = Depends(get_db)) -> list[dict]:
+    """Mechanics ranked for this alert (rules, app/matching.py): skill, area, free slot before the deadline,
+    within the owner's spending limit; scored by rating, distance, earliest slot, price and reliability.
+    Each comes with short reasons. Nothing is booked."""
+    event = db.get(AnomalyEvent, event_id)
+    if event is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
+    return rank_for_event(db, event, datetime.now(UTC))[:limit]
 
 
 @router.post("/{event_id}/book-mechanic", response_model=DecisionOut)

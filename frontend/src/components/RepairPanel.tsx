@@ -227,6 +227,11 @@ export function PlanCard({ plan, owner, busy = null, onDecide, onVoice, onReplan
           <li><Wrench size={16} /><div>
             <b>{mech.mechanic}</b>
             <span className="muted small">{when(mech.start)} – {new Date(mech.end).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })} · machine stopped{mech.outside_idle_hours && <b> · during working hours (no idle-time slot before the deadline)</b>}</span>
+            {mech.match && mech.match.reasons.length > 0 && (
+              <ul className="match-why small muted" aria-label="Why this mechanic">
+                {mech.match.reasons.map((r) => <li key={r}>{r}</li>)}
+              </ul>
+            )}
             {contact && (
               <span className="muted small mech-contact">
                 <a href={`tel:${contact.phone}`}><Phone size={12} /> {contact.phone}</a>

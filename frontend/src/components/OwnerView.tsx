@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { HealthRing } from "./Charts";
 import { FixForm } from "./MaintenanceCard";
 import NextSteps from "./NextSteps";
+import RatingForm from "./RatingForm";
 import { FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
 import { api, isMainPhone, type EventDetail, type Machine, type MechanicContact, type Owner, type Plan, type PlanAction } from "../lib/api";
 import { BASELINE_WINDOWS, type GatewayState } from "../lib/gateway";
@@ -227,6 +228,10 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
           )}
           {notice && <p className="small notice">{notice}</p>}
         </section>
+      )}
+
+      {event?.jobs[0]?.job_card && (
+        <RatingForm jobId={event.jobs[0].id} mechanic={event.jobs[0].mechanic} rating={event.jobs[0].rating} onRated={() => void refresh()} />
       )}
 
       <section className="owner-messages">

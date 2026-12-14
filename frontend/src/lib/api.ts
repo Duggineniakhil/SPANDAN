@@ -82,7 +82,8 @@ export interface Diagnosis {
 
 export type PlanAction =
   | { type: "buy_part"; dealer: string; dealer_id: string; quote_id: string; part_code: string; description: string; qty: number; unit_price_inr: number; price_inr: number; lead_time_days: number | null; payment: string }
-  | { type: "book_mechanic"; mechanic: string; mechanic_id: string; slot_id: string; start: string; end: string; rate_inr: number; outside_idle_hours?: boolean }
+  | { type: "book_mechanic"; mechanic: string; mechanic_id: string; slot_id: string; start: string; end: string; rate_inr: number; outside_idle_hours?: boolean;
+      match?: { score: number; reasons: string[] } }
   | { type: "schedule_downtime"; start: string; end: string };
 
 export interface Plan {
@@ -140,6 +141,7 @@ export interface Job {
   // The plan's part: on_hold until the mechanic checks the machine, then ordered or cancelled (null: no part)
   part_status?: "on_hold" | "ordered" | "cancelled" | null;
   checked_fault?: string | null; // what the mechanic found
+  rating?: Rating | null;         // the owner's rating (null: not rated yet)
 }
 
 /** Sandbox mechanics (fictional) and their jobs, for the mechanic screen. Admin token, like the dashboard. */
@@ -151,6 +153,29 @@ export interface MechanicInfo {
   rate_inr: number;
   sandbox: boolean;
   open_jobs: number;
+  // support list (admin) only
+  status?: MechanicStatus; email?: string | null; rating_avg?: number | null; rating_count?: number; jobs_done?: number; created_at?: string;
+}
+
+export type MechanicStatus = "active" | "new" | "suspended";
+export interface MechanicHours { days: number[]; start: string; end: string } // days: 0 = Mon … 6 = Sun
+/** A signed-in mechanic (server: GET /mechanics/me). */
+export interface MechanicMe {
+  id: string; name: string; phone: string; email: string; area: string; lat: number; lng: number;
+  radius_km: number; skills: string[]; rate_inr: number; hours: MechanicHours; available: boolean; status: MechanicStatus;
+  rating_avg: number | null; rating_count: number; jobs_done: number; earned_inr_month: number; created_at: string;
+}
+export interface MechanicSignup {
+  name: string; phone: string; email: string; password: string; area: string; lat: number; lng: number;
+  radius_km: number; skills: string[]; rate_inr: number; hours: MechanicHours;
+}
+
+export const RATING_TAGS = ["on_time", "fair_price", "explained_well", "clean_work", "late", "overcharged"] as const;
+export type RatingTag = (typeof RATING_TAGS)[number];
+export interface Rating { stars: number; tags: RatingTag[]; note: string | null }
+export interface MechanicMatch {
+  mechanic_id: string; name: string; score: number; rating_avg: number | null; rating_count: number; distance_km: number | null;
+  slot_id: string; slot_start: string; rate_inr: number; reasons: string[];
 }
 
 export interface MechanicJob extends Job {
@@ -164,6 +189,7 @@ export interface MechanicJob extends Job {
   predicted_fault: string | null;
   summary_en: string;
   rate_inr: number | null;
+  rating?: Rating | null; // the owner's rating of this job
   part: { part_code: string; description: string | null; qty: number; dealer: string; price_inr: number; payment: string | null } | null;
 }
 
@@ -334,11 +360,18 @@ const auth = (): Record<string, string> => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
 
+// A signed-in mechanic has their own token, kept apart from the owner's device token.
+const mechAuth = (): Record<string, string> => {
+  const token = mechanicSession.get()?.token;
+  return token ? { Authorization: `Bearer ${token}` } : {};
+};
+
 // admin: judge dashboard routes span every owner, so they skip the device token and use the admin one.
-async function request<T>(path: string, init?: RequestInit & { admin?: boolean }): Promise<T> {
+// mech: the signed-in mechanic's token.
+async function request<T>(path: string, init?: RequestInit & { admin?: boolean; mech?: boolean }): Promise<T> {
   const res = await send(path, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.admin ? {} : auth()), ...(init?.headers ?? {}) },
+    headers: { "Content-Type": "application/json", ...(init?.mech ? mechAuth() : init?.admin ? {} : auth()), ...(init?.headers ?? {}) },
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -349,6 +382,12 @@ async function request<T>(path: string, init?: RequestInit & { admin?: boolean }
 
 const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
+// no token of any kind: the mechanic sign-in calls
+const postOpen = <T>(path: string, body: unknown) =>
+  request<T>(path, { method: "POST", body: JSON.stringify(body), admin: true });
+export type Who = "admin" | "mech";
+const who = (as?: Who) => (as === "admin" ? { admin: true } : as === "mech" ? { mech: true } : {});
+export interface MechanicAuth { token: string; mechanic: MechanicMe }
 const patch = <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
 
 export const api = {
@@ -429,18 +468,42 @@ export const api = {
   audit: (machineId: string, limit = 400) => request<AuditEntry[]>(`/api/v1/audit?machine_id=${machineId}&limit=${limit}`, { admin: true }),
   // Feedback: the mechanic's job card, the owner's false alarm
   // admin: sent from the mechanic screen, which may show any owner's job (the server still checks from_phone)
-  jobCard: (jobId: string, body: { actual_fault: ActualFault; parts_replaced: string[]; notes: string; from_phone: string }, admin = false) =>
+  // as: "admin" (sandbox screen, any owner's job) or "mech" (the signed-in mechanic); default the owner's device token
+  jobCard: (jobId: string, body: { actual_fault: ActualFault; parts_replaced: string[]; notes: string; from_phone: string }, as?: Who) =>
     request<{ job: Job; event_status: string; machine_state: string; diagnosis_correct: boolean | null }>(
-      `/api/v1/jobs/${jobId}/job-card`, { method: "POST", body: JSON.stringify(body), admin }),
-  // Mechanic screen (sandbox mechanics, no sign-up yet)
+      `/api/v1/jobs/${jobId}/job-card`, { method: "POST", body: JSON.stringify(body), ...who(as) }),
+  // Mechanic screen: sandbox mechanics with the admin token, or the signed-in mechanic with their own (as = "mech")
   mechanics: () => request<MechanicInfo[]>("/api/v1/mechanics", { admin: true }),
-  mechanicJobs: (mechanicId: string) => request<MechanicJob[]>(`/api/v1/mechanics/${mechanicId}/jobs`, { admin: true }),
-  acceptJob: (mechanicId: string, jobId: string) =>
-    request<MechanicJob>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/accept`, { method: "POST", admin: true }),
+  mechanicJobs: (mechanicId: string, as: Who = "admin") => request<MechanicJob[]>(`/api/v1/mechanics/${mechanicId}/jobs`, who(as)),
+  acceptJob: (mechanicId: string, jobId: string, as: Who = "admin") =>
+    request<MechanicJob>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/accept`, { method: "POST", ...who(as) }),
+  declineJob: (mechanicId: string, jobId: string, reason?: string) =>
+    request<unknown>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/decline`,
+      { method: "POST", body: JSON.stringify(reason ? { reason } : {}), mech: true }),
   // After checking the machine: confirmed → the held part is ordered; otherwise say what it is (part cancelled)
-  inspectJob: (mechanicId: string, jobId: string, body: { confirmed: boolean; actual_fault?: ActualFault }) =>
+  inspectJob: (mechanicId: string, jobId: string, body: { confirmed: boolean; actual_fault?: ActualFault }, as: Who = "admin") =>
     request<MechanicJob>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/inspection`,
-      { method: "POST", body: JSON.stringify(body), admin: true }),
+      { method: "POST", body: JSON.stringify(body), ...who(as) }),
+  // Mechanic accounts (own token)
+  mechanicRegister: (body: MechanicSignup) => postOpen<MechanicAuth>("/api/v1/mechanic-auth/register", body),
+  mechanicLogin: (email: string, password: string) => postOpen<MechanicAuth>("/api/v1/mechanic-auth/login", { email, password }),
+  mechanicForgot: (email: string) => postOpen<{ sent: boolean }>("/api/v1/mechanic-auth/forgot", { email }),
+  mechanicReset: (email: string, code: string, new_password: string) =>
+    postOpen<MechanicAuth>("/api/v1/mechanic-auth/reset", { email, code, new_password }),
+  mechanicLogout: () => request<unknown>("/api/v1/mechanic-auth/logout", { method: "POST", mech: true }),
+  mechanicMe: () => request<MechanicMe>("/api/v1/mechanics/me", { mech: true }),
+  updateMechanic: (id: string, body: Partial<Pick<MechanicMe, "available" | "rate_inr" | "skills" | "radius_km" | "email" | "area" | "hours">>) =>
+    request<MechanicMe>(`/api/v1/mechanics/${id}`, { method: "PATCH", body: JSON.stringify(body), mech: true }),
+  // Support (admin token)
+  suspendMechanic: (id: string) => request<unknown>(`/api/v1/mechanics/${id}/suspend`, { method: "POST", admin: true }),
+  restoreMechanic: (id: string) => request<unknown>(`/api/v1/mechanics/${id}/restore`, { method: "POST", admin: true }),
+  removeMechanic: (id: string) => request<unknown>(`/api/v1/mechanics/${id}`, { method: "DELETE", admin: true }),
+  mechanicResetCode: (id: string) =>
+    request<{ code: string; expires_at: string }>(`/api/v1/mechanics/${id}/reset-code`, { method: "POST", admin: true }),
+  // Owner's rating of a finished repair (main phone); 409 = already rated
+  rateJob: (jobId: string, body: { stars: number; tags: RatingTag[]; note?: string }) =>
+    post<Rating>(`/api/v1/jobs/${jobId}/rating`, body),
+  mechanicMatches: (eventId: string) => request<MechanicMatch[]>(`/api/v1/events/${eventId}/mechanic-matches`),
   falseAlarm: (eventId: string, from_phone: string, note = "") =>
     post<FalseAlarmResult>(`/api/v1/alerts/${eventId}/false-alarm`, { from_phone, note }),
   ownerFixed: (eventId: string, body: OwnerFixBody) =>
@@ -485,4 +548,14 @@ export const session = {
     const cur = this.get();
     if (cur) localStorage.setItem("spandan.session", JSON.stringify({ ...cur, machineId }));
   },
+};
+
+/** The signed-in mechanic, kept apart from the owner's session (a phone may be both, one role at a time). */
+export const mechanicSession = {
+  get(): { token: string; mechanic: MechanicMe } | null {
+    const raw = localStorage.getItem("spandan.mechanicSession");
+    try { return raw ? JSON.parse(raw) : null; } catch { return null; }
+  },
+  set(v: { token: string; mechanic: MechanicMe }) { localStorage.setItem("spandan.mechanicSession", JSON.stringify(v)); },
+  clear() { localStorage.removeItem("spandan.mechanicSession"); },
 };

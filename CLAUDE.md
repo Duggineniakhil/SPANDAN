@@ -47,6 +47,13 @@ cd frontend && npx vitest run && npx tsc -b
   Device roles: `main` (Setup phone: approves, edits, manages phones; only admin can remove it or issue a
   `role=main` code to replace it) and `member` (joined with a code: reads, plus sensor uploads in
   `security.MEMBER_WRITES`; never learning/baseline). Fleet-wide routes (`security.ADMIN_ONLY`) refuse device tokens even when an owned id is named. Undelivered owner messages are audited `message_undelivered` and counted on Fleet.
+- Mechanics sign up themselves (`POST /mechanic-auth/register`, email + password, scrypt + per-user salt; no SMS, no Google).
+  Their tokens are `devices` rows with role `mechanic` (mechanic_id set, owner_id null) and reach only
+  `security.MECHANIC_ROUTES` for their own id and jobs (job card: from_phone must be their own number). Login: 5 wrong → 423
+  for 15 min. Reset code: 6 digits, hashed, 15 min, single use, email only; `/forgot` always answers `{sent:true}`.
+  No-token exceptions also include `POST /mechanic-auth/{register,login,forgot,reset}`. Suspend/restore/remove/reset-code and
+  `GET /mechanics` are admin only. Owners rate a job once, from the main phone, after the job card. Mechanic matching
+  (`app/matching.py`) is rules + weighted score, never the LLM. Owners have no accounts (unchanged).
 - Owner messages reach the phone via an outbox (`app/sms/delivery.py` for Twilio, `app/telegram.py` for Telegram,
   per-channel rows in `message_deliveries`); text replies (SMS, WhatsApp, Telegram) use the same intent rules and
   `decide()` as voice and taps. A Telegram chat counts as the owner only after `/start <code>` from the app.

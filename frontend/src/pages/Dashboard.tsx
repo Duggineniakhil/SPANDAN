@@ -5,7 +5,7 @@
  */
 import { Activity, AlertTriangle, Bot, Cpu, Mic, RefreshCw, User, Wrench } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { healthColor } from "../components/Charts";
 import { useChartColors } from "../lib/theme";
@@ -114,6 +114,7 @@ export default function Dashboard() {
           <h1>Every machine, every decision</h1>
         </div>
         <span className="muted small"><RefreshCw size={13} className={tick % 2 ? "spin-once" : ""} /> live · every {REFRESH_MS / 1000} s</span>
+        <Link to="/admin/mechanics" className="btn btn-ghost small"><Wrench size={15} /> Mechanics (support)</Link>
       </header>
       <ServerNote error={error} />
       {stats && <Kpis s={stats} />}

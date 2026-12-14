@@ -217,12 +217,19 @@ def find_repair_slots(ctx: AgentContext, skill: str, from_hour_ist: int | None =
 
     every, idle = narrow(every), narrow(idle)
     rows, outside = (idle, False) if idle else (every, bool(every))
+    from app.matching import rank  # app.matching imports this module
+
+    ranked = rank(ctx.db, ctx.event, ctx.owner, skill, deadline, max_rate_inr, ctx.now, earliest=earliest)
+    scores = {c["mechanic_id"]: c["score"] for c in ranked}
     slots = [{
         "slot_id": str(s.id), "mechanic": m.name, "rate_inr": m.rate_inr, "start": _ist(s.start_at), "end": _ist(s.end_at),
+        "mechanic_score": scores.get(m.id),
     } for s, m in rows[:3]]
     if not slots:
         raise ToolError("No free mechanic slot with that skill before the deadline.")
-    out = {"skill": skill, "deadline": _ist(deadline) if deadline else None, "slots": slots}
+    out = {"skill": skill, "deadline": _ist(deadline) if deadline else None, "slots": slots,
+           "best_mechanics": [{"mechanic": c["name"], "score": c["score"], "slot_id": str(c["slot_id"]),
+                               "reasons": c["reasons"]} for c in ranked[:3]]}
     if outside:
         out["note"] = ("No free slot falls inside the owner's idle hours before the deadline. These slots stop the "
                        "mill during working hours: say so plainly in the voice_script.")
@@ -232,13 +239,17 @@ def find_repair_slots(ctx: AgentContext, skill: str, from_hour_ist: int | None =
 def _free_slots(ctx: AgentContext, skill: str, deadline: datetime | None,
                 earliest: datetime | None = None) -> tuple[list, list]:
     """(all free slots before the deadline, those inside the owner's idle hours), ranked earliest then cheaper.
-    Idle-hour slots are preferred; the rest are offered only when none exist, so a failing machine still gets a plan."""
+    Idle-hour slots are preferred; the rest are offered only when none exist, so a failing machine still gets a plan.
+    Only mechanics who are active, available and cover the mill's location (app/matching.py)."""
+    from app.matching import reachable  # app.matching imports this module
+
     stmt = (select(MechanicSlot, Mechanic).join(Mechanic, MechanicSlot.mechanic_id == Mechanic.id)
             .where(MechanicSlot.status == "free", MechanicSlot.start_at >= (earliest or ctx.now + MIN_LEAD),
                    skill == any_(Mechanic.skills)))
     if deadline:
         stmt = stmt.where(MechanicSlot.start_at <= deadline)
-    rows = sorted(ctx.db.execute(stmt).all(), key=lambda r: (r[0].start_at, r[1].rate_inr))
+    rows = sorted((r for r in ctx.db.execute(stmt).all() if reachable(ctx.owner, r[1])),
+                  key=lambda r: (r[0].start_at, r[1].rate_inr))
     return rows, [(s, m) for s, m in rows if _in_idle_window(ctx.owner, s.start_at, s.end_at)]
 
 
@@ -295,6 +306,10 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
     if slot is None:
         errors.append("unknown slot_id")
     else:
+        from app.matching import reachable
+
+        if not reachable(ctx.owner, mech):
+            errors.append(f"{mech.name} is not taking jobs here now (away, suspended or too far)")
         if slot.status != "free":
             errors.append("that slot is no longer free")
         if slot.start_at < ctx.now + MIN_LEAD:
@@ -356,6 +371,12 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
         ctx.failed_submissions += 1
         raise ToolError("Plan rejected by the rules: " + "; ".join(errors))
 
+    from app.matching import rank
+
+    match = next(({"score": c["score"], "reasons": c["reasons"]} for c in rank(
+        ctx.db, ctx.event, ctx.owner, FAULT_SKILL.get(fault_code), deadline, None, ctx.now)
+        if c["mechanic_id"] == mech.id), None)
+
     actions: list[dict[str, Any]] = []
     if quote:
         actions.append({
@@ -367,7 +388,7 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
     actions.append({
         "type": "book_mechanic", "mechanic_id": str(mech.id), "mechanic": mech.name, "slot_id": str(slot.id),
         "start": slot.start_at.isoformat(), "end": slot.end_at.isoformat(), "rate_inr": mech.rate_inr,
-        "outside_idle_hours": outside_idle,
+        "outside_idle_hours": outside_idle, "match": match,
     })
     actions.append({"type": "schedule_downtime", "start": slot.start_at.isoformat(), "end": slot.end_at.isoformat()})
 
@@ -422,7 +443,8 @@ TOOLS: list[ToolSpec] = [
                    "qty": {"type": "integer", "minimum": 1, "maximum": 4}}, ["dealer_id", "part_code", "qty"]), request_quote),
     ToolSpec("find_repair_slots",
              "Find free mechanic slots with a skill, before the repair deadline, inside the owner's idle hours when possible. "
-             "Ranked earliest first. Optional from_hour_ist / until_hour_ist narrow the time of day (e.g. the owner "
+             "Ranked earliest first; best_mechanics lists the best-matched mechanics (rating, distance, price, "
+             "reliability) with reasons. Optional from_hour_ist / until_hour_ist narrow the time of day (e.g. the owner "
              "asked for the afternoon: from_hour_ist 14). If the chosen part is not in stock, pass its lead_time_days as "
              "part_lead_time_days so only slots after it arrives are returned. On a tight budget, pass max_rate_inr "
              "(spending limit minus the part's price) to see only mechanics you can afford.",

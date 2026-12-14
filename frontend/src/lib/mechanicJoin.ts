@@ -32,3 +32,9 @@ export function millsInRange<T extends Point>(shop: Point, radiusKm: number, mil
     .filter((m) => m.km <= radiusKm)
     .sort((a, b) => a.km - b.km);
 }
+
+export const SKILLS = [
+  { id: "bearing", label: "Bearings" }, { id: "belt", label: "Belts" }, { id: "alignment", label: "Alignment" },
+  { id: "balancing", label: "Balancing" }, { id: "motor", label: "Motor rewinding" }, { id: "electrical", label: "Electrical" },
+  { id: "tightening", label: "Bolts and mounts" }, { id: "general", label: "General" },
+];

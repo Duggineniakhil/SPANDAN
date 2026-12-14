@@ -31,7 +31,7 @@ MACHINE_STATES = ("setup", "baseline", "monitoring", "alert", "maintenance")
 EVENT_STATUSES = ("open", "diagnosed", "planned", "resolved", "false_alarm")
 PLAN_STATES = ("draft", "pending", "approved", "rejected", "expired", "executed", "cancelled")
 SLOT_STATUSES = ("free", "held", "booked")
-JOB_STATUSES = ("scheduled", "done", "no_show")
+JOB_STATUSES = ("scheduled", "done", "no_show", "declined")  # declined: the mechanic said no before inspecting
 PART_STATUSES = ("on_hold", "ordered", "cancelled")  # the plan's part: held until the mechanic confirms the fault
 AUDIT_ACTORS = ("system", "agent", "owner", "mechanic", "operator", "device")
 MESSAGE_RECIPIENTS = ("owner", "dealer", "mechanic")
@@ -39,7 +39,10 @@ RAW_WINDOW_KINDS = ("baseline", "alert")
 REPORT_FREQUENCIES = ("off", "daily", "weekly", "monthly")
 REPORT_PERIODS = ("daily", "weekly", "monthly")
 DELIVERY_CHANNELS = ("telegram", "email")
-DEVICE_ROLES = ("main", "member")  # main: the Setup phone, manages everything; member: watches and runs the sensor
+DEVICE_ROLES = ("main", "member", "mechanic")  # main: the Setup phone; member: watches and runs the sensor;
+# mechanic: a signed-in mechanic (no owner)
+MECHANIC_STATUSES = ("active", "suspended", "removed")
+RATING_TAGS = ("on_time", "fair_price", "explained_well", "clean_work", "late", "overcharged")
 
 
 def _in(column: str, values: tuple[str, ...]) -> str:
@@ -78,12 +81,16 @@ class Owner(Base):
 
 
 class Device(Base):
-    """A phone or browser acting for one owner. Only the SHA-256 of its token is stored (doc 07)."""
+    """A phone or browser acting for one owner, or a mechanic's login (role 'mechanic', mechanic_id set).
+    Only the SHA-256 of its token is stored (doc 07)."""
     __tablename__ = "devices"
-    __table_args__ = (CheckConstraint(_in("role", DEVICE_ROLES), name="role_valid"),)
+    __table_args__ = (CheckConstraint(_in("role", DEVICE_ROLES), name="role_valid"),
+                      CheckConstraint("(owner_id IS NULL) <> (mechanic_id IS NULL) "
+                                      "AND (mechanic_id IS NULL) = (role <> 'mechanic')", name="one_holder"))
 
     id: Mapped[uuid.UUID] = _uuid_pk()
-    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id"), index=True)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("owners.id"), index=True)
+    mechanic_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("mechanics.id"), index=True)
     name: Mapped[str] = mapped_column(String(60))
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     role: Mapped[str] = mapped_column(String(10), default="main", server_default="main")
@@ -208,16 +215,60 @@ class Part(Base):
 
 
 class Mechanic(Base):
+    """Sandbox mechanics (seeded, no login) or self-registered ones (email + password)."""
     __tablename__ = "mechanics"
+    __table_args__ = (CheckConstraint(_in("status", MECHANIC_STATUSES), name="status_valid"),)
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     name: Mapped[str] = mapped_column(String(120))
-    phone: Mapped[str] = mapped_column(String(20))
+    phone: Mapped[str] = mapped_column(String(20))  # contact only, never a login
     skills: Mapped[list[str]] = mapped_column(ARRAY(String(40)), default=list)
     rate_inr: Mapped[int] = mapped_column(Integer)
     lat: Mapped[float | None] = mapped_column(Float)
     lng: Mapped[float | None] = mapped_column(Float)
     sandbox: Mapped[bool] = mapped_column(Boolean, default=True)
+    email: Mapped[str | None] = mapped_column(String(254), unique=True)  # lowercase; the login name
+    password_hash: Mapped[str | None] = mapped_column(String(200))  # None only for sandbox mechanics (no login)
+    area: Mapped[str | None] = mapped_column(String(120))
+    radius_km: Mapped[int] = mapped_column(Integer, default=10, server_default="10")
+    hours: Mapped[dict | None] = mapped_column(JSONB)  # {"days": [0..6, 0 = Monday], "start": "HH:MM", "end": "HH:MM"} IST
+    available: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("true"))
+    status: Mapped[str] = mapped_column(String(10), default="active", server_default="active")
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _created_at()
+
+
+class MechanicResetCode(Base):
+    """6-digit password reset code (15 min, one use, 5 tries). Only its SHA-256 is stored."""
+    __tablename__ = "mechanic_reset_codes"
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    mechanic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mechanics.id"), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tries: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = _created_at()
+
+
+class MechanicRating(Base):
+    """The owner's stars for a finished job (one per job)."""
+    __tablename__ = "mechanic_ratings"
+    __table_args__ = (
+        CheckConstraint("stars BETWEEN 1 AND 5", name="stars_valid"),
+        CheckConstraint("tags <@ ARRAY[" + ", ".join(f"'{t}'" for t in RATING_TAGS) + "]::varchar[]", name="tags_valid"),
+        CheckConstraint("note IS NULL OR length(note) <= 500", name="note_valid"),
+    )
+
+    id: Mapped[uuid.UUID] = _uuid_pk()
+    job_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("jobs.id"), unique=True)
+    mechanic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mechanics.id"), index=True)
+    owner_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("owners.id"))
+    stars: Mapped[int] = mapped_column(Integer)
+    tags: Mapped[list[str]] = mapped_column(ARRAY(String(20)), default=list)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = _created_at()
 
 
 class MechanicSlot(Base):

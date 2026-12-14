@@ -14,7 +14,7 @@ TRANSITIONS: dict[str, frozenset[str]] = {
     "approved": frozenset({"executed", "cancelled"}),
     "rejected": frozenset(),
     "expired": frozenset(),
-    "executed": frozenset(),
+    "executed": frozenset({"cancelled"}),  # the booked mechanic declined before inspecting (app/mechanics.py)
     "cancelled": frozenset(),
 }
 
