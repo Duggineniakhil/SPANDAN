@@ -51,7 +51,7 @@ export function HealthRing({ health, size = 220, label, learning }: {
       </div>
       <div className="health-ring-label">
         <motion.span key={learnPct ?? health ?? "none"} initial={{ scale: 0.8, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }} className="health-value" style={{ color }}>
-          {learnPct !== null ? `${learnPct}%` : health === null ? "—" : `${h}%`}
+          {learnPct !== null ? `${learnPct}%` : `${h}%`}
         </motion.span>
         <span className="health-caption">{label ?? "machine health"}</span>
       </div>
