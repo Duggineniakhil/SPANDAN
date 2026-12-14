@@ -818,3 +818,20 @@ p { line-height: 1.6; margin: 0; }
 .reading-clock .pulse { color: var(--volt-ink); animation: reading-pulse 1s ease-out; }
 @keyframes reading-pulse { from { transform: scale(1.6); } to { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .reading-clock .pulse { animation: none; } }
+
+/* Pause / resume / start again while learning */
+.learning-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin-top: 10px; }
+.learning-controls p { flex-basis: 100%; text-align: center; margin: 0; }
+.owner-status-text .learning-controls { justify-content: flex-start; }
+.owner-status-text .learning-controls p { text-align: left; }
+
+/* Owner tab records: run hours across the top, repairs and report side by side below (one column on phones) */
+.owner-records { display: grid; gap: 12px; margin-top: 8px; }
+.records-title { font-size: 1.05rem; margin: 8px 0 0; }
+.records-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.records-grid > .run-card { grid-column: 1 / -1; }
+.records-grid > .card { margin: 0; }
+@media (max-width: 860px) { .records-grid { grid-template-columns: minmax(0, 1fr); } }
+.maint-card.maint-empty { display: grid; gap: 10px; padding: 18px; }
+.maint-card.maint-empty .btn { justify-self: start; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }

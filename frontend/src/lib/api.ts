@@ -371,7 +371,7 @@ export const api = {
   ownerReport: (ownerId: string, period: ReportPeriod, current = false) =>
     request<OwnerReport>(`/api/v1/owners/${ownerId}/report?period=${period}&current=${current}`),
   sendReport: (ownerId: string, period: ReportPeriod) =>
-    post<{ report: OwnerReport; message_id: string; channels: string[] }>(`/api/v1/owners/${ownerId}/report/send?period=${period}`),
+    post<{ report: OwnerReport; message_id: string; channels: string[]; skipped: Record<string, string> }>(`/api/v1/owners/${ownerId}/report/send?period=${period}`),
   reportSettings: (ownerId: string) => request<ReportSettings>(`/api/v1/owners/${ownerId}/report-settings`),
   saveReportSettings: (ownerId: string, body: Partial<Pick<ReportSettings, "email" | "report_frequency">>) =>
     request<ReportSettings>(`/api/v1/owners/${ownerId}/report-settings`, { method: "PATCH", body: JSON.stringify(body) }),

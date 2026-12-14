@@ -544,14 +544,16 @@ def test_get_report_not_stored(api, owner, machine):
         assert db.scalars(select(Report)).first() is None
 
 
-def test_send_now_makes_message_emails_and_is_rate_limited(api, owner, machine):
+def test_send_now_makes_message_emails_and_is_rate_limited(api, owner, machine, telegram_on):
     client, fake = api
     url = f"/api/v1/owners/{owner['id']}/report/send"
     r = client.post(url, params={"period": "weekly"})
     assert r.status_code == 200 and r.json()["channels"] == ["app"] and fake.sent == []  # no email on file
+    assert r.json()["skipped"] == {"email": "no email address saved", "telegram": "not connected"}
     set_owner(owner, email="ramesh@example.com", telegram_chat_id=5)
     r = client.post(url)
     assert r.json()["channels"] == ["app", "telegram", "email"]
+    assert r.json()["skipped"] == {}
     assert [s[0] for s in fake.sent] == ["ramesh@example.com"]
     assert r.json()["report"]["current"] is True
     msgs = client.get(f"/api/v1/owners/{owner['id']}/messages").json()
@@ -561,6 +563,14 @@ def test_send_now_makes_message_emails_and_is_rate_limited(api, owner, machine):
     assert client.post(url).status_code == 429  # 5 a day
     with SessionLocal() as db:
         assert db.scalars(select(Report)).first() is None  # a running period is never stored
+
+
+def test_send_now_says_why_telegram_was_skipped_without_a_bot(api, owner, machine):
+    client, _ = api
+    set_owner(owner, telegram_chat_id=5)  # linked earlier, but this server has no bot token
+    r = client.post(f"/api/v1/owners/{owner['id']}/report/send")
+    assert r.json()["channels"] == ["app"]
+    assert "TELEGRAM_BOT_TOKEN" in r.json()["skipped"]["telegram"]
 
 
 def test_telegram_link_and_unlink(api, owner, telegram_on):

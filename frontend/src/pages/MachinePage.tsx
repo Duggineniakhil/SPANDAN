@@ -9,6 +9,7 @@ import MaintenanceCard from "../components/MaintenanceCard";
 import OwnerView from "../components/OwnerView";
 import RepairPanel from "../components/RepairPanel";
 import ReportCard from "../components/ReportCard";
+import LearningControls from "../components/LearningControls";
 import ReadingClock from "../components/ReadingClock";
 import RunHoursCard from "../components/RunHoursCard";
 import { Tilt } from "../components/Tilt";
@@ -40,9 +41,14 @@ export default function MachinePage() {
             <>
               <OwnerView machine={machine} owner={owner} state={state} onFalseAlarm={(t, pct) => gw.applyThreshold(t, pct)}
                 onRepaired={() => void gw.afterRepair()} />
-              <RunHoursCard machineId={machine.id} />
-              <MaintenanceCard machineId={machine.id} phone={owner.phone} onRepaired={() => void gw.afterRepair()} />
-              <ReportCard ownerId={owner.id} />
+              <section className="owner-records" aria-label="Machine records">
+                <h2 className="records-title">Records</h2>
+                <div className="records-grid">
+                  <RunHoursCard machineId={machine.id} />
+                  <MaintenanceCard machineId={machine.id} phone={owner.phone} onRepaired={() => void gw.afterRepair()} />
+                  <ReportCard ownerId={owner.id} />
+                </div>
+              </section>
             </>
           );
         }
@@ -66,6 +72,7 @@ export default function MachinePage() {
                 </div>
               )}
               <ReadingClock state={state} />
+              <LearningControls gw={gw} state={state} />
               <dl className="mini-stats">
                 <div><dt>Anomaly score</dt><dd>{state.scoreValue?.toFixed(2) ?? "—"}</dd></div>
                 <div><dt>Threshold</dt><dd>{state.baseline?.threshold.toFixed(2) ?? "—"}</dd></div>

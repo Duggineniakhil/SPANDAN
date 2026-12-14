@@ -213,7 +213,10 @@ def deliver_report(db: Session, owner: Owner, report: dict, email: EmailClient |
     Returns the message and the channels used. Adds to the session; the caller commits."""
     msg = send(db, to_kind="owner", to_id=owner.id, kind="report", lang=owner.language,
                text=render_text(report, owner.language))
-    channels = ["app"] + (["telegram"] if owner.telegram_chat_id else [])
+    from app.telegram import telegram_enabled  # here: app.telegram imports this module
+
+    # Telegram only when the bot is configured: a linked chat alone would just sit in the outbox
+    channels = ["app"] + (["telegram"] if owner.telegram_chat_id and telegram_enabled() else [])
     if email and owner.email:
         subject, body, text = render_email(report, owner.language)
         row = MessageDelivery(id=uuid.uuid4(), message_id=msg.id, channel="email", attempts=0,

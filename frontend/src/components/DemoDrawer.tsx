@@ -129,7 +129,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
             <section className="demo-section">
               <h3>Sensor</h3>
               <div className="demo-row">
-                <button className="btn btn-ghost" onClick={() => (state.running ? gw.pause() : gw.start())}>
+                <button className="btn btn-ghost" onClick={() => (state.running ? gw.stopReadings() : gw.resumeReadings())}>
                   {state.running ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}
                 </button>
                 <button className={`btn ${state.online ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setOnline(!state.online)}>

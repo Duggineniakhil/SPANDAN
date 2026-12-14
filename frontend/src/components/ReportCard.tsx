@@ -42,8 +42,14 @@ export default function ReportCard({ ownerId }: { ownerId: string }) {
 
   const sendNow = () => run(async () => {
     const r = await api.sendReport(ownerId, period);
-    return `Sent: ${r.channels.join(", ")}.`;
+    const sent = r.channels.map((c) => c === "app" ? "this app" : c === "email" ? `email (${settings?.email ?? ""})` : "Telegram");
+    const why = Object.entries(r.skipped ?? {}).map(([c, reason]) => `${c === "email" ? "Email" : "Telegram"}: ${reason}`);
+    return `Sent to ${sent.join(", ")}.${why.length ? ` Not sent — ${why.join("; ")}.` : ""}`;
   });
+  // Where "Send it to me now" will go, so the owner knows before pressing it.
+  const goesTo = ["this app",
+    ...(settings?.telegram_linked && settings.telegram_enabled ? ["Telegram"] : []),
+    ...(settings?.email && settings.email_enabled ? [`email (${settings.email})`] : [])];
 
   const saveSettings = (patch: Partial<Pick<ReportSettings, "email" | "report_frequency">>) => run(async () => {
     if (patch.email && !EMAIL.test(patch.email)) throw new Error("That email address doesn't look right.");
@@ -86,6 +92,7 @@ export default function ReportCard({ ownerId }: { ownerId: string }) {
 
       <div className="report-actions">
         <button className="btn" disabled={busy} onClick={sendNow}><Send size={15} /> Send it to me now</button>
+        <span className="muted small">Goes to: {goesTo.join(" · ")}{settings && !settings.email ? ". Add an email below to get it by email too." : ""}</span>
       </div>
 
       {settings && (

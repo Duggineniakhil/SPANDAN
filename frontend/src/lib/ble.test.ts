@@ -88,6 +88,25 @@ describe("gateway with the real sensor", () => {
     gw.dispose();
   });
 
+  it("Pause stops the Bluetooth sensor and nothing is learned until Resume", async () => {
+    vi.spyOn(api, "startBaseline").mockResolvedValue(undefined as never);
+    const setSending = vi.fn(async (_on: boolean) => {});
+    vi.spyOn(BleSensor, "pair").mockResolvedValue({ name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {}, setSending } as unknown as BleSensor);
+    const gw = new Gateway("m-hold", 2880, 1000, new MemoryReadingStore());
+    await gw.connectBluetooth();
+    gw.stopReadings();
+    expect(setSending).toHaveBeenLastCalledWith(false); // STOP sent to the node
+    await gw.ingest(sample()); // a reading that was already on its way
+    expect(gw.state.windowCount).toBe(0);
+    expect(gw.state.running).toBe(false);
+    gw.resumeReadings();
+    expect(setSending).toHaveBeenLastCalledWith(true);
+    gw.pause();
+    await gw.ingest(sample());
+    expect(gw.state.windowCount).toBe(1);
+    gw.dispose();
+  });
+
   it("the Readings counter starts again at 0 when a sensor is paired", async () => {
     vi.spyOn(api, "startBaseline").mockResolvedValue(undefined as never);
     vi.spyOn(BleSensor, "pair").mockResolvedValue({ name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {} } as unknown as BleSensor);

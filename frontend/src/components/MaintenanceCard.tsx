@@ -108,12 +108,18 @@ export default function MaintenanceCard({ machineId, phone, onRepaired }: { mach
       onDone={() => { setAdding(false); void load(); onRepaired(); }} />
   );
 
-  // No repair yet: no card, only a small link (alert fixes use "I fixed it myself" on the alert itself).
+  // No repair yet: a small card (alert fixes use "I fixed it myself" on the alert itself).
   if (rows !== null && rows.length === 0) {
     return (
-      <div className="maint-empty">
-        {form || <button className="link-button" onClick={() => setAdding(true)}><Wrench size={14} /> Did some maintenance (greasing, belt, bolts)? Write it down</button>}
-      </div>
+      <section className="card maint-card maint-empty" aria-label="Repairs and maintenance">
+        <div className="card-head"><h2>Repairs &amp; maintenance</h2></div>
+        {form || (
+          <>
+            <p className="muted small">Nothing written down yet. Greased the bearing, changed a belt, tightened bolts? Note it here.</p>
+            <button className="btn btn-ghost" onClick={() => setAdding(true)}><Wrench size={15} /> Add a repair I did</button>
+          </>
+        )}
+      </section>
     );
   }
   if (rows === null) return null; // loading, or the first load failed: show nothing rather than an empty card

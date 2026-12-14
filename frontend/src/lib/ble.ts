@@ -215,6 +215,11 @@ export class BleSensor {
     await this.control?.writeValue(new TextEncoder().encode(`SET_PERIOD ${seconds}`));
   }
 
+  /** Pause / resume the node's readings (STOP / START). START also takes a reading straight away. */
+  async setSending(on: boolean) {
+    await this.control?.writeValue(new TextEncoder().encode(on ? "START" : "STOP"));
+  }
+
   /** Test board only: make its signal show a fault (same model as the simulator), then take a reading now. */
   async sendFault(fault: string, severity: number) {
     await this.control?.writeValue(new TextEncoder().encode(`FAULT ${fault} ${severity.toFixed(2)}`));

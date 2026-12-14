@@ -135,6 +135,7 @@ export class Gateway {
   private recent: Float64Array[] = []; // last raw windows (radial axis): sent with an alert for diagnosis
   private silence: SilenceWatch;
   private ble: BleSensor | null = null;
+  private paused = false; // set only by pause(): readings arriving then are not learned or scored
   private mic: MicSensor | null = null;
   /** The device's real network (browser online/offline events) and the demo switch that can force offline. */
   private netUp = typeof navigator === "undefined" || navigator.onLine !== false;
@@ -241,6 +242,8 @@ export class Gateway {
   }
 
   async startBaseline(tellServer = true) {
+    if (this.paused) this.ble?.setSending(true).catch(() => {});
+    this.paused = false;
     this.baselineOnServer = false;
     this.baselineSamples = [];
     this.alertRule = new AlertRule(3);
@@ -279,6 +282,20 @@ export class Gateway {
     this.silence.restart(Date.now()); // time spent paused is not sensor silence
     this.timer = setInterval(() => void this.tick(), this.intervalMs);
     this.set({ running: true });
+  }
+
+  /** The user's Pause: stops every input — the simulator's timer and the Bluetooth sensor (STOP) — and ignores
+   *  readings still on their way, so learning and monitoring really stand still. */
+  stopReadings() {
+    this.pause();
+    this.paused = true;
+    this.ble?.setSending(false).catch(() => {});
+  }
+
+  resumeReadings() {
+    this.paused = false;
+    this.ble?.setSending(true).catch(() => {});
+    this.start();
   }
 
   pause() {
@@ -467,6 +484,7 @@ export class Gateway {
 
   /** One sensor window (simulated or from the real node) → features → score → alert → queue. */
   async ingest(w: Window, extra: Partial<GatewayState> = {}) {
+    if (this.paused) return; // paused by the user: a reading already on its way is dropped
     if (this.silence.seen(Date.now()) === "back") {
       this.set({ sensorSilent: false, silentSince: null });
       this.log("ok", "Sensor is sending readings again.");
