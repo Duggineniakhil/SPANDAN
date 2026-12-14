@@ -613,3 +613,17 @@ def test_resend_and_bot_requests(monkeypatch):
     assert kw["json"] == {"from": "SPANDAN <a@b.dev>", "to": ["o@x.com"], "subject": "Sub", "html": "<b>h</b>", "text": "t"}
     assert BotApi("T0K").send_message(5, "hi") == "42"
     assert calls[1][0] == "https://api.telegram.org/botT0K/sendMessage" and calls[1][1]["json"] == {"chat_id": 5, "text": "hi"}
+
+
+def test_bot_long_poll_sends_telegrams_timeout_and_waits_longer(monkeypatch):
+    calls = []
+
+    def fake_post(url, **kw):
+        calls.append((url, kw))
+        return httpx.Response(200, json={"ok": True, "result": []}, request=httpx.Request("POST", url))
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert BotApi("T0K").get_updates(7, 25) == []
+    url, kw = calls[0]
+    assert url.endswith("/getUpdates")
+    assert kw["json"] == {"offset": 7, "timeout": 25, "allowed_updates": ["message"]}  # Telegram's long-poll seconds
+    assert kw["timeout"] == 35  # our HTTP wait: longer than the long poll

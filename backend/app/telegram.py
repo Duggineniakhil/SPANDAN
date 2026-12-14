@@ -40,8 +40,9 @@ class BotApi:
     def __init__(self, token: str):
         self.base = f"https://api.telegram.org/bot{token}"
 
-    def _call(self, method: str, timeout: float, **params) -> dict | list:
-        r = httpx.post(f"{self.base}/{method}", json=params, timeout=timeout)
+    def _call(self, method: str, http_timeout: float, **params) -> dict | list:
+        # http_timeout is ours; `timeout` may be a Telegram parameter (getUpdates long-poll seconds)
+        r = httpx.post(f"{self.base}/{method}", json=params, timeout=http_timeout)
         body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         if r.status_code >= 400 or not body.get("ok"):
             raise RuntimeError(f"Telegram {method} {r.status_code}: {str(body.get('description', r.text))[:200]}")
