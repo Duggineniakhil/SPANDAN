@@ -935,3 +935,4 @@ p { line-height: 1.6; margin: 0; }
 .setup-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 4px; }
 .link-btn { background: none; border: 0; padding: 0; color: var(--volt-ink); font: inherit; text-decoration: underline; cursor: pointer; }
 .demo-badge { display: inline-block; margin-left: 10px; padding: 3px 8px; border: 1px solid var(--volt-ink); background: var(--volt-soft); color: var(--volt-ink); font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; vertical-align: middle; }
+.real-sensor { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; }
