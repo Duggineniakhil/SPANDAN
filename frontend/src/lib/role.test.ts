@@ -55,6 +55,9 @@ describe("mechanic role", () => {
     }
     expect(mechanicRedirect("mechanic", "/mechanic/profile")).toBeNull();
     expect(mechanicRedirect("owner", "/machine")).toBeNull();
+    for (const p of ["/mechanic", "/fleet", "/admin/mechanics"]) expect(mechanicRedirect("owner", p)).toBe("/machine");
+    expect(navItems("owner").map((n) => n.label)).toEqual(["Setup", "Machine", "Signals", "Messages"]);
+    expect(navItems("admin").map((n) => n.label)).toContain("Mechanic (demo)");
     expect(mechanicRedirect("admin", "/fleet")).toBeNull();
   });
   it("keeps its session apart from the owner's", () => {

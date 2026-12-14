@@ -46,15 +46,26 @@ export function roleTarget(role: Role, has: { ownerSession: boolean; mechanicSes
 const OWNER_PAGES = ["/setup", "/machine", "/signals", "/messages", "/fleet", "/monitor", "/dashboard", "/admin"];
 export const isOwnerPage = (path: string) => OWNER_PAGES.some((p) => path === p || path.startsWith(`${p}/`));
 /** A mechanic who opens an owner page is sent to their own page. */
-export const mechanicRedirect = (role: Role | null, path: string) => (role === "mechanic" && isOwnerPage(path) ? "/mechanic" : null);
+export const mechanicRedirect = (role: Role | null, path: string) => {
+  if (role === "mechanic") return isOwnerPage(path) ? "/mechanic" : null;
+  if (role === "owner") return isSupportPage(path) ? "/machine" : null; // fleet, mechanics list, the demo mechanic
+  return null;
+};
+/** Support-only pages: every machine, the mechanics list and the demo mechanic (sandbox, admin token). */
+const isSupportPage = (path: string) =>
+  path === "/mechanic" || path === "/fleet" || path === "/dashboard" || path === "/admin" || path.startsWith("/admin/");
 
 export interface NavItem { to: string; label: string }
 export function navItems(role: Role | null): NavItem[] {
   if (role === "mechanic") return [{ to: "/mechanic", label: "My jobs" }, { to: "/mechanic/profile", label: "Profile" }];
-  return [
+  const owner: NavItem[] = [
     { to: "/setup", label: "Setup" }, { to: "/machine", label: "Machine" }, { to: "/signals", label: "Signals" },
-    { to: "/messages", label: "Messages" }, { to: "/fleet", label: "Fleet" }, { to: "/mechanic", label: "Mechanic" },
+    { to: "/messages", label: "Messages" },
   ];
+  if (role === "owner") return owner;
+  // Support (and a visitor who has not picked a role yet, e.g. a demo): every page, the demo mechanic labelled
+  return [...owner, { to: "/fleet", label: "Fleet" }, { to: "/admin/mechanics", label: "Mechanics" },
+    { to: "/mechanic", label: "Mechanic (demo)" }];
 }
 /** Top bar: "Log in" on the landing page until a role is chosen; the ⇄ switch once one is. */
 export const barButtons = (role: Role | null, onLanding: boolean) => ({ logIn: role === null && onLanding, switchRole: role !== null });

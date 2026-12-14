@@ -1,5 +1,5 @@
 /**
- * Mechanic screen (sandbox, no sign-up yet): pick a mechanic, see the jobs SPANDAN booked for them, accept,
+ * Demo mechanic screen (support only, admin token; real mechanics use their own login): pick a mechanic, see the jobs SPANDAN booked for them, accept,
  * then file the job card after the repair. Uses the admin token like the dashboard; the job card is still
  * checked against the mechanic's number on the server.
  */
@@ -80,7 +80,7 @@ function Sandbox() {
     <div className="page mechanic-page">
       <header className="monitor-head">
         <div>
-          <span className="kicker">Mechanic · sandbox, no sign-up yet</span>
+          <span className="kicker">Demo mechanic · support only · real mechanics log in from the Log in button</span>
           <h1>{me ? `Hello, ${me.name}` : "Mechanic jobs"}</h1>
           <p className="muted small">Jobs SPANDAN booked after the owner said yes. Accept, do the repair, then file the job card.</p>
           <Link to="/mechanic/join" className="join-link"><UserPlus size={17} strokeWidth={2.2} /> New mechanic? See how to join SPANDAN</Link>
