@@ -94,7 +94,7 @@ and works without them.
 | Green LED (+ 220–330 Ω) | GPIO 39 | GPIO 25 |
 | Yellow LED (+ 220–330 Ω) | GPIO 40 | GPIO 26 |
 | Red LED (+ 220–330 Ω) | GPIO 45 | GPIO 27 |
-| Buzzer (+) | GPIO 48 | GPIO 33 |
+| Active buzzer (+) | GPIO 48 | GPIO 33 |
 | SSD1306 OLED SDA / SCL (I2C 0x3C) | GPIO 1 / 3 | GPIO 21 / 22 |
 
 On the S3 camera board GPIO 38–40 are the micro-SD slot's lines: leave the slot empty. GPIO 45 is a boot strapping
@@ -105,6 +105,8 @@ What it shows (the app sends `STATE` after every reading; `include/panel.h`, tes
 - **LEDs:** green = running normally, yellow = learning or no phone (no `STATE` for 5 minutes), red = alert or
   motor running hot.
 - **Buzzer:** 3 short beeps when an alert or "running hot" starts (once, not every reading); 2 on `IDENTIFY`.
+  Use an **active** buzzer (it beeps by itself on steady power): the pin switches it on at full strength,
+  which is the loudest it gets from 3.3 V. A passive buzzer stays silent.
 - **OLED:** sensor name, Bluetooth link, status, health %, motor temperature, seconds since the last reading.
 - **Temperature:** read every 15 s, sent in STATUS with each window. The app learns the motor's normal temperature
   while it learns its vibration and warns "running hot" at 15 °C over normal or 80 °C (3 readings in a row). It is a

@@ -15,6 +15,7 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Arduino.h>
+#include <driver/gpio.h>
 #include <DallasTemperature.h>
 #include <NimBLEDevice.h>
 #include <LittleFS.h>
@@ -57,7 +58,7 @@ constexpr int PIN_TEMP = 13, PIN_GREEN = 25, PIN_YELLOW = 26, PIN_RED = 27, PIN_
 #endif
 constexpr uint8_t OLED_ADDR = 0x3C;
 constexpr uint32_t TEMP_PERIOD_MS = 15000;  // a reading at least every 15 s; one conversion takes ~0.4 s at 11 bits
-constexpr uint16_t BUZZ_HZ = 2700;
+constexpr uint32_t BEEP_US = 150000;  // active buzzer: steady power, it makes its own tone (loudest)
 constexpr uint32_t SPI_HZ = 5000000;
 
 // ---- sampling plan (docs/03 §3) ----
@@ -113,6 +114,7 @@ static volatile float tempC = NAN;  // last motor temperature, NAN = none
 static volatile spandan::BoxState phoneState = spandan::BoxState::Waiting;
 static volatile int phoneHealth = -1;
 static volatile uint32_t phoneStateAt = 0;
+static esp_timer_handle_t beepOff = nullptr;
 static volatile uint8_t beepReq = 0;     // beeps asked for (IDENTIFY); alerts beep from loop()
 static uint32_t lastWindowMs = 0;
 
@@ -511,6 +513,9 @@ static void sendLog(uint32_t from) {
 // ---------------- panel: temperature, LEDs, buzzer, OLED ----------------
 static void panelBegin() {
   for (int pin : {PIN_GREEN, PIN_YELLOW, PIN_RED, PIN_BUZZER}) { pinMode(pin, OUTPUT); digitalWrite(pin, LOW); }
+  gpio_set_drive_capability((gpio_num_t)PIN_BUZZER, GPIO_DRIVE_CAP_3);  // full pin current: louder
+  const esp_timer_create_args_t off = {.callback = [](void*) { digitalWrite(PIN_BUZZER, LOW); }, .name = "beep"};
+  esp_timer_create(&off, &beepOff);
   temps.begin();
   tempPresent = temps.getDeviceCount() > 0;
   if (tempPresent) {
@@ -589,7 +594,8 @@ static void updatePanel(uint32_t now) {
   shown = st;
   if (beepReq) { beepsLeft = beepReq; beepReq = 0; }
   if (beepsLeft && now >= nextBeep) {
-    tone(PIN_BUZZER, BUZZ_HZ, 150);  // stops by itself, even if a window is being taken
+    digitalWrite(PIN_BUZZER, HIGH);  // a timer switches it off, even if a window is being taken
+    esp_timer_start_once(beepOff, BEEP_US);
     beepsLeft--;
     nextBeep = now + 400;
   }

@@ -127,7 +127,7 @@ Wire with the USB cable **unplugged**. Never put a jumper from a GPIO pin onto 3
 | Green LED | **GPIO 39** → 220–330 Ω resistor → LED long leg; short leg → GND |
 | Yellow LED | **GPIO 40**, same way |
 | Red LED | **GPIO 45**, same way |
-| Buzzer | + → **GPIO 48**, − → GND |
+| Active buzzer | + → **GPIO 48**, − → GND (an active buzzer beeps by itself on power; a passive one stays silent) |
 | OLED (SSD1306) | VCC 3V3, GND, SDA → **GPIO 1**, SCL → **GPIO 3** |
 
 Leave the micro-SD slot empty (GPIO 38–40 are its lines). Tape the DS18B20 probe flat on the motor body next to
