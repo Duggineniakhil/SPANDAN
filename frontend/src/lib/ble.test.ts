@@ -88,6 +88,19 @@ describe("gateway with the real sensor", () => {
     gw.dispose();
   });
 
+  it("the Readings counter starts again at 0 when a sensor is paired", async () => {
+    vi.spyOn(api, "startBaseline").mockResolvedValue(undefined as never);
+    vi.spyOn(BleSensor, "pair").mockResolvedValue({ name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {} } as unknown as BleSensor);
+    const gw = new Gateway("m-count", 2880, 1000, new MemoryReadingStore());
+    gw.pause();
+    for (let i = 0; i < 5; i++) await gw.ingest(sample()); // simulator readings before pairing
+    expect(gw.state.windowCount).toBe(5);
+    await gw.connectBluetooth();
+    gw.pause();
+    expect(gw.state.windowCount).toBe(0);
+    gw.dispose();
+  });
+
   it("after a reload the simulator does not inherit the sensor's normal (no false alarm)", async () => {
     const mem = new Map<string, string>();
     vi.stubGlobal("localStorage", { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) });

@@ -308,7 +308,7 @@ export class Gateway {
     this.stopInputs();
     this.ble = ble;
     this.silence = new SilenceWatch(BLE_SILENT_AFTER_MS, Date.now());
-    this.set({ source: "bluetooth", sensorName: ble.name, testBoard: ble.testBoard, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
+    this.set({ windowCount: 0, source: "bluetooth", sensorName: ble.name, testBoard: ble.testBoard, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
     this.log("info", `Paired ${ble.name}. Learning this machine's normal vibration from the real sensor.`);
     await this.startBaseline();
   }
@@ -344,7 +344,7 @@ export class Gateway {
     this.mic = mic;
     this.recent = [];
     this.silence = new SilenceWatch(MIC_SILENT_AFTER_MS, Date.now());
-    this.set({ source: "microphone", sensorName: "Phone microphone", sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
+    this.set({ windowCount: 0, source: "microphone", sensorName: "Phone microphone", sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
     this.log("info", "Listening with the phone's microphone. Learning this machine's normal sound; no audio leaves the phone.");
     await this.startBaseline();
   }
@@ -360,7 +360,7 @@ export class Gateway {
   async useSimulator() {
     this.stopInputs();
     this.silence = new SilenceWatch(SILENT_AFTER_READINGS * this.intervalMs, Date.now());
-    this.set({ source: "simulated", sensorName: null, bleLinked: false, testBoard: false, sensorSilent: false, silentSince: null });
+    this.set({ windowCount: 0, source: "simulated", sensorName: null, bleLinked: false, testBoard: false, sensorSilent: false, silentSince: null });
     this.log("info", "Using the simulated sensor.");
     await this.startBaseline();
   }
