@@ -13,7 +13,7 @@ export default function SetupCard({ gw, state, onTryDemo }: { gw: Gateway; state
   const [error, setError] = useState<string | null>(null);
   const watching = state.phase === "monitoring";
   const demo = state.source === "simulated";
-  if (watching && !state.needsReconnect && !(demo && state.main)) return null;
+  if (watching && !state.needsReconnect && !state.chipFault && !(demo && state.main)) return null;
 
   if (!state.main) {
     return (
@@ -77,7 +77,12 @@ export default function SetupCard({ gw, state, onTryDemo }: { gw: Gateway; state
                 <div className="setup-actions">{connectButton}</div>
                 {error && <span className="error small">{error}</span>}
               </>
-            ) : <span className="muted small">{state.sensorName ?? "Connected."}</span>
+            ) : (
+              <>
+                <span className="muted small">{state.sensorName ?? "Connected."}</span>
+                {state.chipFault && <span className="error small">Sensor chip not found inside the box: check the wiring. Learning waits until it answers.</span>}
+              </>
+            )
           ) : reconnecting ? (
             <span className="muted small">Reconnecting to {state.sensorName}…</span>
           ) : (

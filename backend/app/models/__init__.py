@@ -103,6 +103,8 @@ class Machine(Base):
     bearing_model: Mapped[str | None] = mapped_column(String(40))
     # Sensor MAC, or a replay source ID while running on datasets
     sensor_id: Mapped[str | None] = mapped_column(String(64), unique=True)
+    # 16-byte key (32 hex) that locks the sensor box's Bluetooth to this owner's phones. Never in MachineOut or audit.
+    sensor_key: Mapped[str | None] = mapped_column(String(32))
     state: Mapped[str] = mapped_column(String(20), default="setup")
     anomaly_threshold: Mapped[float | None] = mapped_column(Float)
     # threshold set by the last baseline; false alarms raise anomaly_threshold from this (max +30 %)

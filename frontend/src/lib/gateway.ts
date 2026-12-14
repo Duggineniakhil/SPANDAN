@@ -7,7 +7,7 @@
 import { ApiError, api, type BatchResult, type TelemetryRow } from "./api";
 import { AlertRule, HotRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, medianTemp, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
-import { BleSensor, type BoxState, type SensorEvents } from "./ble";
+import { BleSensor, type BoxInfo, type BoxState, type SensorEvents } from "./ble";
 import type { RunLogRow } from "./runlog";
 import { MicSensor } from "./mic";
 import { FS, generateWindow, type FaultType, type Window } from "./signal";
@@ -94,6 +94,9 @@ export interface GatewayState {
   sensorName: string | null;     // the paired Bluetooth node, e.g. SPANDAN-1A2B
   bleLinked: boolean;            // Bluetooth link up right now (it reconnects by itself)
   testBoard: boolean;            // the paired node has no accelerometer: it makes its own signal and takes faults
+  chipFault: boolean;            // the box is up but cannot find its ADXL345 (wiring): it retries by itself
+  sensorFw: string | null;       // firmware version the box reports (null before it is read)
+  sensorCanUpdate: boolean;      // the box takes a firmware update over Bluetooth (older firmware cannot)
   droppedWindows: number;        // windows with a missing chunk or bad checksum, discarded
   sensorSilent: boolean;         // no reading for SILENT_AFTER_READINGS intervals (M1-18)
   silentSince: number | null;    // time of the last reading before the silence
@@ -155,6 +158,7 @@ export class Gateway {
   private recent: Float64Array[] = []; // last raw windows (radial axis): sent with an alert for diagnosis
   private silence: SilenceWatch;
   private ble: BleSensor | null = null;
+  private updatingFw = false; // a firmware update is being sent: keep the screen on
   private paused = false; // set only by pause(): readings arriving then are not learned or scored
   private mic: MicSensor | null = null;
   /** The device's real network (browser online/offline events) and the demo switch that can force offline. */
@@ -177,7 +181,7 @@ export class Gateway {
     if (this.pendingComplete) this.baselineOnServer = false;
     this.silence = new SilenceWatch(SILENT_AFTER_READINGS * intervalMs, Date.now());
     this.state = {
-      phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "none", main, otherTab: false, needsReconnect: false, sensorName: null, bleLinked: false, testBoard: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
+      phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "none", main, otherTab: false, needsReconnect: false, sensorName: null, bleLinked: false, testBoard: false, chipFault: false, sensorFw: null, sensorCanUpdate: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
       windowCount: 0, lastReadingAt: null, baselineProgress: 0, baseline: null, lastWave: null, spectrum: null,
       envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, temperatureC: null, hot: false, contributors: [],
       history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [],
@@ -416,7 +420,7 @@ export class Gateway {
     this.stopInputs();
     this.ble = ble;
     this.useSource("bluetooth", BLE_SILENT_AFTER_MS);
-    this.set({ sensorName: ble.name, testBoard: ble.testBoard, sensorConnected: true, fault: "none", severity: 0 });
+    this.set({ sensorName: ble.name, testBoard: ble.testBoard, sensorConnected: true, fault: "none", severity: 0, ...boxFields(ble.boxInfo) });
     saveSensor(this.machineId, { id: ble.id ?? "", name: ble.name });
     saveSource(this.machineId, "bluetooth");
     this.log("info", `Paired ${ble.name}.`);
@@ -436,7 +440,47 @@ export class Gateway {
         this.log(up ? "ok" : "error", up ? "Sensor connected over Bluetooth." : "Bluetooth link lost; reconnecting…");
       },
       onRunLog: (rows) => this.uploadRunLog(this.ble?.name ?? this.state.sensorName ?? "SPANDAN", rows),
+      getKey: async () => {
+        try { return (await api.sensorKey(this.machineId)).key; } catch (e) {
+          if (e instanceof ApiError && e.status === 404) return null; // no key yet: the box is not locked to anyone
+          throw e;
+        }
+      },
+      saveKey: async (key) => {
+        try { await api.setSensorKey(this.machineId, key); } catch {
+          this.log("info", "Couldn't lock the sensor to this owner yet (offline, or not the main phone). It will be tried on the next connection.");
+          return false;
+        }
+        this.log("ok", "Sensor locked to this owner: only this owner's phones can use it.");
+        return true;
+      },
+      onStatus: (i) => {
+        if (i.chipFault !== this.state.chipFault)
+          this.log(i.chipFault ? "error" : "ok", i.chipFault ? "Sensor chip not found: check the wiring. The box keeps trying." : "Sensor chip found.");
+        this.set(boxFields(i));
+      },
+      onProblem: (text) => { this.log("error", text); this.set({ bleLinked: false, needsReconnect: true }); },
     };
+  }
+
+  /** Puts a new firmware (.bin) on the sensor box over Bluetooth. Main phone only; keeps the screen on meanwhile.
+   *  Throws with a plain message if the box refuses; its old firmware keeps running then. */
+  async updateSensorFirmware(image: Uint8Array<ArrayBuffer>, onProgress: (sent: number, total: number) => void) {
+    if (!this.main) throw new Error("Only the main phone can update the sensor.");
+    if (!this.ble || !this.state.bleLinked) throw new Error("The sensor is not connected.");
+    this.updatingFw = true;
+    void this.syncWake();
+    this.log("info", "Updating the sensor firmware. Keep this screen on and stay close to the sensor.");
+    try {
+      await this.ble.updateFirmware(image, onProgress);
+      this.log("ok", "Sensor firmware sent. The sensor is restarting.");
+    } catch (e) {
+      this.log("error", `Sensor update failed: ${(e as Error).message}`);
+      throw e;
+    } finally {
+      this.updatingFw = false;
+      void this.syncWake();
+    }
   }
 
   /** After a reload: connect the remembered box again without a tap, if the browser allows it. Otherwise the page
@@ -447,7 +491,7 @@ export class Gateway {
       if (!ble) { this.set({ needsReconnect: true }); return; }
       if (this.disposed || this.state.source !== "bluetooth") { ble.disconnect(); return; }
       this.ble = ble;
-      this.set({ testBoard: ble.testBoard, sensorName: ble.name });
+      this.set({ testBoard: ble.testBoard, sensorName: ble.name, ...boxFields(ble.boxInfo) });
       this.sensorPeriod(this.state.phase === "baseline" ? LEARN_PERIOD_S : MONITOR_PERIOD_S);
       this.tellBox();
     } catch (e) {
@@ -487,7 +531,7 @@ export class Gateway {
     this.mic = mic;
     this.recent = [];
     this.useSource("microphone", MIC_SILENT_AFTER_MS);
-    this.set({ sensorName: "Phone microphone", bleLinked: false, testBoard: false, sensorConnected: true, fault: "none", severity: 0 });
+    this.set({ sensorName: "Phone microphone", bleLinked: false, testBoard: false, chipFault: false, sensorFw: null, sensorCanUpdate: false, sensorConnected: true, fault: "none", severity: 0 });
     saveSource(this.machineId, null); // the microphone needs a tap every time, so it is not remembered
     this.log("info", "Listening with the phone's microphone. No audio leaves the phone.");
     await this.settle(true);
@@ -505,7 +549,7 @@ export class Gateway {
     if (this.state.otherTab) return;
     this.stopInputs();
     this.useSource("simulated", SILENT_AFTER_READINGS * this.intervalMs);
-    this.set({ sensorName: null, bleLinked: false, testBoard: false, fault: "none", severity: 0 });
+    this.set({ sensorName: null, bleLinked: false, testBoard: false, chipFault: false, sensorFw: null, sensorCanUpdate: false, fault: "none", severity: 0 });
     saveSource(this.machineId, "simulated");
     this.log("info", "Using demo data. Nothing here comes from a real machine.");
     void this.syncWake();
@@ -516,7 +560,7 @@ export class Gateway {
   private async syncWake() {
     const wl = typeof navigator === "undefined" ? undefined : (navigator as { wakeLock?: { request(t: "screen"): Promise<NonNullable<Gateway["wake"]>> } }).wakeLock;
     if (!wl) return;
-    const want = !this.disposed && this.timer !== null && (this.state.source === "bluetooth" || this.state.source === "microphone");
+    const want = !this.disposed && (this.timer !== null || this.updatingFw) && (this.state.source === "bluetooth" || this.state.source === "microphone");
     if (!want) {
       const w = this.wake;
       this.wake = null;
@@ -850,6 +894,8 @@ function loadPending(m: string): { threshold: number; model_version: string } | 
 }
 const savePending = (m: string, p: { threshold: number; model_version: string } | null) => store.set(pendingKey(m), p && JSON.stringify(p));
 const clearBaseline = (m: string, source: Source) => store.set(baselineKey(m, source), null);
+
+const boxFields = (i?: BoxInfo) => ({ chipFault: i?.chipFault ?? false, sensorFw: i?.fw ?? null, sensorCanUpdate: i?.canUpdate ?? false });
 
 /** Plain words for a Bluetooth error, or null when the user just closed the picker. */
 export function bleErrorText(e: unknown): string | null {

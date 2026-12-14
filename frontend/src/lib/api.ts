@@ -377,6 +377,10 @@ export const api = {
     post<Machine>("/api/v1/machines", body),
   getMachine: (id: string) => request<Machine>(`/api/v1/machines/${id}`),
   listMachines: (ownerId: string) => request<Machine[]>(`/api/v1/machines?owner_id=${ownerId}`),
+  /** The key that locks the sensor box's Bluetooth to this owner's phones (404 = none yet). Never shown or logged. */
+  sensorKey: (machineId: string) => request<{ key: string }>(`/api/v1/machines/${machineId}/sensor-key`),
+  setSensorKey: (machineId: string, key: string) =>
+    request<{ ok: boolean }>(`/api/v1/machines/${machineId}/sensor-key`, { method: "PUT", body: JSON.stringify({ key }) }),
   startBaseline: (id: string) => post<Machine>(`/api/v1/machines/${id}/baseline/start`),
   completeBaseline: (id: string, anomaly_threshold: number, model_version: string) =>
     post<Machine>(`/api/v1/machines/${id}/baseline/complete`, { anomaly_threshold, model_version }),

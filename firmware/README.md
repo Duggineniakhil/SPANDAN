@@ -7,8 +7,10 @@ Spec: `docs/03_Hardware_Firmware_Spec.md`. The web app's side is `frontend/src/l
 |------|------|
 | `include/frame.h` | Chunk framing + CRC-32, plain C++ (shared by the firmware and the host test) |
 | `include/runlog.h` | Run-log record (20 bytes), ring math, LOG chunking, RMS/peak helpers, plain C++ |
+| `include/auth.h` | Owner key, lock state, `AUTH`/`CLAIM` rules, BOOT-hold timer, OTA command parsing and byte count, plain C++ |
 | `src/main.cpp` | ADXL345 over SPI, sampler task, BLE server, commands, status, LED, watchdog, run log |
 | `test/host/runlog_test.cpp` | Host test of `runlog.h`; also writes the fixture the web app decodes |
+| `test/host/auth_test.cpp` | Host test of `auth.h` (fake HMAC; the real one is mbedtls on the box) |
 | `test/host/frame_test.cpp` | Host test of `frame.h`; also writes the fixture the web app decodes |
 | `platformio.ini` | `esp32dev` / `esp32s3` (real sensor) and `esp32dev-fake` / `esp32s3-fake` (no accelerometer, synthetic signal) |
 
@@ -60,8 +62,19 @@ On an ESP32-S3 DevKit with two USB ports, flash and read logs through the one ma
 3. The app sends `START`; the node sends a window at once, then one every 60 s. The phone learns the machine's
    normal from 30 real windows (30 minutes), then monitors.
 
-LED: slow blink = waiting for the phone · solid = connected · fast blink = `IDENTIFY` · very fast blink at boot =
-ADXL345 not found (check wiring).
+LED: slow blink = waiting for the phone · solid = connected · fast blink = `IDENTIFY`.
+
+**ADXL345 not found:** Bluetooth still starts, so the app can say "Sensor chip not found: check the wiring". STATUS shows
+`fault: "adxl_missing"`, the red LED blinks, the buzzer beeps once a minute and the OLED says SENSOR CHIP MISSING. The
+chip is probed again every 5 s; when it answers the box starts normally. No windows or run-log minutes until then.
+
+**Owner lock:** the first phone that pairs claims the box (a key kept on the server, so all of the owner's phones can
+use it). Another owner's phone gets "This sensor box belongs to another owner. Hold its button for 10 seconds to reset
+it": hold **BOOT** (GPIO 0) for 10 s and the box forgets its key (three beeps).
+
+**Update the firmware over Bluetooth:** `pio run -e esp32dev` (or `esp32s3`), then in the app: Machine → Demo controls →
+**Update sensor firmware** (main phone only) → choose `.pio/build/<env>/firmware.bin`. Needs a box already running
+firmware 0.2.0 or newer; older boxes are flashed once with a cable. Keep the screen on and stay close until it finishes.
 
 ## Protocol summary
 
@@ -72,6 +85,11 @@ ADXL345 not found (check wiring).
   `SET_ODR <hz>` (only 3200 accepted for now: the app's features assume it), `IDENTIFY` (blink 5 s, beep twice).
   Panel: `STATE <learning|ok|alert|hot> [health 0–100]`, sent by the app after every reading (see Sensor box panel).
   Run log: `TIME <unix_s>`, `LOG <from_seq>`, `SET_RUN_RMS <mg>` (5–2000, saved).
+- **Lock** (see Owner lock): `HELLO`, `AUTH <hex>`, `CLAIM <32 hex>`, `UNCLAIM` on CONTROL. A claimed box starts each
+  connection locked (STATUS shows only `fw, auth, claimed, locked, nonce, err`) and refuses everything else until `AUTH`.
+- **OTA** (UUID `6e400006-b5a3-f393-e0a9-e50e24dcca9e`, write-without-response + notify): `OTA_BEGIN <size> <sha256 hex>`,
+  `OTA_END`, `OTA_ABORT` on CONTROL. Chunks (at most MTU-3, 244) on OTA. Notes: `READY <chunk bytes>`, `PROG <written>`
+  (every 4 KB), `DONE`, `ERR <why>`. Details in `docs/03_Hardware_Firmware_Spec.md`.
 - **STATUS** (read/notify, JSON, every 30 s and after each window, snapshot or command): `fw, uptime, odr, period,
   last_window_id, dropped_chunks, dropped_windows, started, sensor` and the run-log fields `boot` (u16 power-on
   count), `boot_epoch` (unix time at uptime 0 of this boot, 0 = unknown), `log_next` (next record number),
@@ -148,12 +166,18 @@ g++ -std=c++17 -I firmware/include firmware/test/host/runlog_test.cpp -o runlog_
 ./runlog_test frontend/src/lib/fixtures/esp32-runlog.hex
 g++ -std=c++17 -I firmware/include firmware/test/host/panel_test.cpp -o panel_test
 ./panel_test
-cd frontend && npx vitest run src/lib/esp32.test.ts
+g++ -std=c++17 -I firmware/include firmware/test/host/auth_test.cpp -o auth_test
+./auth_test
+cd frontend && npx vitest run src/lib/esp32.test.ts src/lib/boxlock.test.ts
 ```
 
 The first checks the framing (chunk sizes, seq, CRC, lost chunks) and rewrites the fixture; the second does the same
 for the run log (record bytes, ring math, LOG chunks, RMS/peak); the last decodes the fixtures with the app's
 decoder, so firmware and app are proven to agree. Rerun after changing `frame.h` or `runlog.h`.
 
-**Not yet tested on hardware**: the SPI driver, interrupt timing and real BLE throughput (~20 KB/s needed) need the
+The lock and OTA logic in `auth.h` is checked on the host; the web side (claim/AUTH flow against a fake box, OTA
+chunking and pacing, the HMAC against the RFC 4231 vector) in `frontend/src/lib/boxlock.test.ts`.
+
+**Not yet tested on hardware**: the lock (real mbedtls/PSA HMAC against the browser's), OTA (flash writes, throughput,
+reboot into the new image), the BOOT-button reset and the missing-chip path; also the SPI driver, interrupt timing and real BLE throughput (~20 KB/s needed) need the
 board. Phase 1 in docs/03 says to measure throughput on the target phone first.

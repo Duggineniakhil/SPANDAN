@@ -12,6 +12,9 @@
 // The phone pulls the records it has not seen with the LOG command.
 // Sensor box panel (panel.h, all optional): DS18B20 motor temperature (in STATUS as temp_c), green/yellow/red
 // LEDs, a buzzer and an SSD1306 OLED. The phone sends its state (STATE ok 96 ...) and the box shows it.
+// Owner key (auth.h): a claimed box starts every connection locked until the phone answers AUTH; BOOT held 10 s resets it.
+// OTA: the phone can send a new firmware over Bluetooth (OTA_BEGIN / chunks on OTA_UUID / OTA_END, SHA-256 checked).
+// ADXL345 missing: BLE starts anyway, the app is told (STATUS fault "adxl_missing") and the probe retries every 5 s.
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
 #include <Arduino.h>
@@ -22,15 +25,25 @@
 #include <Preferences.h>
 #include <SPI.h>
 #include <Wire.h>
+#include <Update.h>
+#include <esp_ota_ops.h>
+#include <esp_random.h>
 #include <esp_timer.h>
+#include <mbedtls/build_info.h>
+#include <mbedtls/md.h>
+#if __has_include(<psa/crypto.h>)
+#include <psa/crypto.h>  // mbedtls 4: md.h runs on PSA, which must be initialised first
+#define SPANDAN_PSA 1
+#endif
 #include <esp_mac.h>  // esp_read_mac (its own header since ESP-IDF 5 / Arduino-ESP32 3)
 
+#include "auth.h"
 #include "frame.h"
 #include "panel.h"
 #include "runlog.h"
 
 #ifndef FW_VERSION
-#define FW_VERSION "0.1.0"
+#define FW_VERSION "0.2.0"
 #endif
 
 // ---- wiring (docs/03 §2) ----
@@ -59,6 +72,12 @@ constexpr uint8_t OLED_ADDR = 0x3C;
 constexpr uint32_t TEMP_PERIOD_MS = 15000;  // a reading at least every 15 s; one conversion takes ~0.4 s at 11 bits
 constexpr uint16_t BUZZ_HZ = 2700;
 constexpr uint32_t SPI_HZ = 5000000;
+constexpr int PIN_BOOT = 0;                 // the BOOT button: held 10 s clears the owner key
+constexpr uint32_t CHIP_RETRY_MS = 5000;    // ADXL345 not found: look again this often
+constexpr uint32_t OTA_ACK_BYTES = 4096;    // a progress note to the phone every this many bytes written
+constexpr uint32_t OTA_IDLE_MS = 20000;     // no chunk for this long aborts the update
+constexpr size_t OTA_CHUNK = 244;           // largest chunk: MTU 247 - 3
+constexpr int OTA_QUEUE = 48;               // chunks the BLE task may queue while loop() writes flash
 
 // ---- sampling plan (docs/03 §3) ----
 constexpr uint32_t ODR_HZ = 3200;       // the app assumes 3,200 Hz (frontend/src/lib/signal.ts FS)
@@ -79,6 +98,7 @@ constexpr const char* LOG_FILE = "/runlog.bin";
 #define DATA_UUID "6e400003-b5a3-f393-e0a9-e50e24dcca9e"
 #define STATUS_UUID "6e400004-b5a3-f393-e0a9-e50e24dcca9e"
 #define LOG_UUID "6e400005-b5a3-f393-e0a9-e50e24dcca9e"
+#define OTA_UUID "6e400006-b5a3-f393-e0a9-e50e24dcca9e"  // write-without-response: firmware chunks; notify: READY/PROG/DONE/ERR
 
 struct Sample { int16_t x, y, z; };
 
@@ -87,7 +107,7 @@ static volatile bool sampling = false;      // sampler pushes only while a windo
 static volatile uint32_t sampleOverruns = 0;
 static SemaphoreHandle_t fifoReady;
 
-static NimBLECharacteristic *dataChr, *statusChr, *logChr;
+static NimBLECharacteristic *dataChr, *statusChr, *logChr, *otaChr;
 static volatile bool connected = false, started = false, sendNow = false;
 static volatile uint16_t peerMtu = 23, connHandle = 0;
 static volatile uint32_t periodS = DEFAULT_PERIOD_S, identifyUntil = 0;
@@ -103,6 +123,54 @@ static volatile uint32_t logFrom = 0;
 static uint32_t uptimeS() { return (uint32_t)(esp_timer_get_time() / 1000000); }  // 64-bit clock: no 49-day wrap
 static uint32_t windowId = 0, droppedChunks = 0, droppedWindows = 0;
 static char bleName[16] = "SPANDAN";
+
+// owner key and lock (auth.h). The BLE callbacks only set values and flags; NVS is written by loop().
+static spandan::Access acc;
+static volatile bool keySave = false, keyClear = false;
+static const char* lastErr = "";  // reason for the last refused command, shown in STATUS "err"
+static bool bleOpen() { return !acc.claimed || acc.unlocked; }  // unclaimed box, or this connection proved the key
+static void hmacSha256(const uint8_t* key, size_t kl, const uint8_t* msg, size_t ml, uint8_t out[32]) {
+#if MBEDTLS_VERSION_MAJOR >= 4  // mbedtls 4 keeps its HMAC calls private: use the PSA API
+  constexpr psa_algorithm_t alg = PSA_ALG_HMAC(PSA_ALG_SHA_256);
+  psa_key_attributes_t at = PSA_KEY_ATTRIBUTES_INIT;
+  psa_set_key_type(&at, PSA_KEY_TYPE_HMAC);
+  psa_set_key_bits(&at, kl * 8);
+  psa_set_key_usage_flags(&at, PSA_KEY_USAGE_SIGN_MESSAGE);
+  psa_set_key_algorithm(&at, alg);
+  mbedtls_svc_key_id_t id;
+  size_t n = 0;
+  memset(out, 0, 32);  // on any failure the answer is all zero, which never matches
+  if (psa_import_key(&at, key, kl, &id) != PSA_SUCCESS) return;
+  psa_mac_compute(id, alg, msg, ml, out, 32, &n);
+  psa_destroy_key(id);
+#else
+  mbedtls_md_context_t c;
+  mbedtls_md_init(&c);
+  mbedtls_md_setup(&c, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 1);
+  mbedtls_md_hmac_starts(&c, key, kl);
+  mbedtls_md_hmac_update(&c, msg, ml);
+  mbedtls_md_hmac_finish(&c, out);
+  mbedtls_md_free(&c);
+#endif
+}
+
+// ADXL345 present? (always true on the test board). Until it is found, no windows or run-log snapshots.
+#ifdef SPANDAN_FAKE_SENSOR
+static constexpr bool chipOk = true;
+#else
+static volatile bool chipOk = false;
+#endif
+
+// OTA over Bluetooth. The BLE task queues chunks; loop() writes them to flash (the BLE callbacks never touch flash).
+enum : uint8_t { OTA_IDLE, OTA_RECEIVING };
+struct OtaChunk { uint8_t len; uint8_t data[OTA_CHUNK]; };
+static volatile uint8_t otaMode = OTA_IDLE;
+static volatile bool otaBeginReq = false, otaEndReq = false, otaAbortReq = false, otaOverflow = false;
+static spandan::OtaBegin otaWanted;
+static spandan::OtaCount otaCount;
+static QueueHandle_t otaQueue = nullptr;
+static mbedtls_md_context_t otaSha;  // SHA-256 of the image as it arrives
+static uint32_t otaRxAt = 0;
 
 // panel: temperature, LEDs, buzzer, OLED (all optional hardware)
 static OneWire oneWire(PIN_TEMP);
@@ -157,7 +225,8 @@ uint8_t read8(uint8_t reg) { uint8_t v; read(reg, &v, 1); return v; }
 bool begin() {
   pinMode(PIN_CS, OUTPUT);
   digitalWrite(PIN_CS, HIGH);
-  SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS);
+  static bool spiStarted = false;  // begin() runs again every few seconds while the chip is missing
+  if (!spiStarted) { SPI.begin(PIN_SCK, PIN_MISO, PIN_MOSI, PIN_CS); spiStarted = true; }
   if (read8(DEVID) != 0xE5) return false;
   write(POWER_CTL, 0x00);    // standby while configuring
   write(BW_RATE, 0x0F);      // 3,200 Hz output data rate
@@ -235,6 +304,7 @@ void samplerTask(void*) {
   }
 #else
   for (;;) {
+    if (!chipOk) { vTaskDelay(pdMS_TO_TICKS(100)); continue; }  // nothing to read (a missing chip would give junk)
     // the watermark interrupt fires every 5 ms; the timeout also catches a missed edge
     xSemaphoreTake(fifoReady, pdMS_TO_TICKS(20));
     adxl::drain();
@@ -315,37 +385,53 @@ static bool notifyOn(NimBLECharacteristic* chr, const uint8_t* data, size_t len)
 static bool notifyChunk(const uint8_t* data, size_t len, void*) { return notifyOn(dataChr, data, len); }
 
 static void publishStatus() {
-  char temp[12] = "null";
-  if (!isnan(tempC)) snprintf(temp, sizeof temp, "%.1f", (double)tempC);
-  char json[480];
-  snprintf(json, sizeof json,
-           "{\"fw\":\"%s\",\"uptime\":%lu,\"odr\":%lu,\"period\":%lu,\"last_window_id\":%lu,\"dropped_chunks\":%lu,"
-           "\"dropped_windows\":%lu,\"started\":%s,\"sensor\":\"%s\",\"fault\":\"%s\","
-           "\"boot\":%u,\"boot_epoch\":%lu,\"log_next\":%lu,\"log_oldest\":%lu,\"run_rms\":%u,\"rtc\":%s,\"temp_c\":%s}",
-           FW_VERSION, (unsigned long)(millis() / 1000), (unsigned long)ODR_HZ, (unsigned long)periodS,
-           (unsigned long)windowId, (unsigned long)droppedChunks, (unsigned long)droppedWindows,
-           started ? "true" : "false",
+  char json[512];
+  if (acc.claimed && !acc.unlocked) {  // locked: only what the phone needs to unlock the box
+    char nonce[spandan::kNonceLen * 2 + 1];
+    spandan::toHex(acc.nonce, spandan::kNonceLen, nonce);
+    snprintf(json, sizeof json, "{\"fw\":\"%s\",\"auth\":1,\"claimed\":true,\"locked\":true,\"nonce\":\"%s\",\"err\":\"%s\"}",
+             FW_VERSION, nonce, lastErr);
+  } else {
+    char temp[12] = "null";
+    if (!isnan(tempC)) snprintf(temp, sizeof temp, "%.1f", (double)tempC);
+    snprintf(json, sizeof json,
+             "{\"fw\":\"%s\",\"uptime\":%lu,\"odr\":%lu,\"period\":%lu,\"last_window_id\":%lu,\"dropped_chunks\":%lu,"
+             "\"dropped_windows\":%lu,\"started\":%s,\"sensor\":\"%s\",\"fault\":\"%s\","
+             "\"boot\":%u,\"boot_epoch\":%lu,\"log_next\":%lu,\"log_oldest\":%lu,\"run_rms\":%u,\"rtc\":%s,\"temp_c\":%s,"
+             "\"auth\":1,\"ota\":1,\"claimed\":%s,\"locked\":false,\"err\":\"%s\"}",
+             FW_VERSION, (unsigned long)(millis() / 1000), (unsigned long)ODR_HZ, (unsigned long)periodS,
+             (unsigned long)windowId, (unsigned long)droppedChunks, (unsigned long)droppedWindows,
+             started ? "true" : "false",
 #ifdef SPANDAN_FAKE_SENSOR
-           "simulated", FAULT_NAMES[fakeFault]
+             "simulated", FAULT_NAMES[fakeFault]
 #else
-           "adxl345", "none"
+             "adxl345", chipOk ? "none" : "adxl_missing"
 #endif
-           ,
-           (unsigned)bootNo, (unsigned long)bootEpoch, (unsigned long)nextSeq, (unsigned long)spandan::oldestSeq(nextSeq),
-           (unsigned)runRms, rtcPresent ? "true" : "false", temp);
+             ,
+             (unsigned)bootNo, (unsigned long)bootEpoch, (unsigned long)nextSeq, (unsigned long)spandan::oldestSeq(nextSeq),
+             (unsigned)runRms, rtcPresent ? "true" : "false", temp, acc.claimed ? "true" : "false", lastErr);
+  }
   statusChr->setValue((const uint8_t*)json, strlen(json));
   if (connected) statusChr->notify(connHandle);
 }
 
 class ServerCb : public NimBLEServerCallbacks {
   void onConnect(NimBLEServer* s, NimBLEConnInfo& info) override {
+    if (connected) { s->disconnect(info.getConnHandle()); return; }  // one phone at a time: it must not reset the lock
     connHandle = info.getConnHandle();
+    uint8_t nonce[spandan::kNonceLen];
+    esp_fill_random(nonce, sizeof nonce);
+    acc.connect(nonce);  // a claimed box is locked again, with a new nonce
+    lastErr = "";
     connected = true;
     s->updateConnParams(info.getConnHandle(), 6, 12, 0, 400);  // 7.5–15 ms interval: enough for ~20 KB/s
+    publishStatus();
   }
-  void onDisconnect(NimBLEServer*, NimBLEConnInfo&, int) override {
+  void onDisconnect(NimBLEServer*, NimBLEConnInfo& info, int) override {
+    if (info.getConnHandle() != connHandle) return;  // the extra connection we refused
     connected = false;
     started = false;  // the phone sends START again after it reconnects
+    acc.unlocked = false;
     peerMtu = 23;
   }
   void onMTUChange(uint16_t mtu, NimBLEConnInfo&) override { peerMtu = mtu; }
@@ -355,9 +441,36 @@ class ControlCb : public NimBLECharacteristicCallbacks {
   // Commands (ASCII): START, STOP, NOW, SET_PERIOD <s>, SET_ODR <hz>, IDENTIFY, FAULT <name> <0..1> (test board),
   // TIME <unix_s>, LOG <from_seq>, SET_RUN_RMS <mg> (run log; the flash work is done by loop(), not here),
   // STATE <learning|ok|alert|hot> [health] (what the box's LEDs, buzzer and OLED show; panel.h)
-  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
+  // Lock/ownership: HELLO (new nonce), AUTH <hex>, CLAIM <32 hex>, UNCLAIM. OTA: OTA_BEGIN <size> <sha256>, OTA_END, OTA_ABORT.
+  // A claimed box that is not unlocked refuses everything but HELLO and AUTH.
+  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo& info) override {
     std::string cmd = c->getValue();
-    if (cmd == "START") { started = true; sendNow = true; }
+    lastErr = "";
+    if (!acc.allows(cmd.c_str())) { lastErr = "locked"; publishStatus(); return; }
+    if (cmd == "HELLO") esp_fill_random(acc.nonce, sizeof acc.nonce);
+    else if (cmd.rfind("AUTH ", 0) == 0) {
+      switch (acc.auth(hmacSha256, cmd.c_str() + 5)) {
+        case spandan::AuthResult::Hangup:
+          NimBLEDevice::getServer()->disconnect(info.getConnHandle());
+          return;
+        case spandan::AuthResult::Bad:
+          lastErr = "auth";
+          esp_fill_random(acc.nonce, sizeof acc.nonce);  // each try gets its own nonce
+          break;
+        default: break;
+      }
+    } else if (cmd.rfind("CLAIM ", 0) == 0) {
+      if (acc.claim(cmd.c_str() + 6)) keySave = true; else lastErr = "claim";
+    } else if (cmd == "UNCLAIM") { acc.unclaim(); keyClear = true; }
+    else if (cmd.rfind("OTA_BEGIN ", 0) == 0) {
+      const esp_partition_t* slot = esp_ota_get_next_update_partition(nullptr);
+      // only a claimed, unlocked box takes new firmware
+      if (!acc.claimed || otaMode != OTA_IDLE || otaBeginReq || !slot || !spandan::parseOtaBegin(cmd.c_str(), slot->size, otaWanted)) lastErr = "ota";
+      else otaBeginReq = true;
+    } else if (cmd == "OTA_END") {
+      if (otaMode == OTA_RECEIVING) otaEndReq = true; else lastErr = "ota";
+    } else if (cmd == "OTA_ABORT") otaAbortReq = true;
+    else if (cmd == "START") { started = true; sendNow = true; }
     else if (cmd == "STOP") started = false;
     else if (cmd == "NOW") sendNow = true;
     else if (cmd.rfind("SET_PERIOD ", 0) == 0) {
@@ -398,6 +511,18 @@ class ControlCb : public NimBLECharacteristicCallbacks {
   }
 };
 
+class OtaCb : public NimBLECharacteristicCallbacks {
+  void onWrite(NimBLECharacteristic* c, NimBLEConnInfo&) override {
+    if (otaMode != OTA_RECEIVING || otaEndReq || !acc.claimed || !acc.unlocked) return;
+    NimBLEAttValue v = c->getValue();
+    if (v.size() == 0 || v.size() > OTA_CHUNK) return;
+    OtaChunk ch;
+    ch.len = (uint8_t)v.size();
+    memcpy(ch.data, v.data(), ch.len);
+    if (xQueueSend(otaQueue, &ch, 0) != pdTRUE) otaOverflow = true;  // the phone sent faster than it was told to
+  }
+};
+
 static void startBle() {
   uint8_t mac[6];
   esp_read_mac(mac, ESP_MAC_BT);
@@ -416,6 +541,8 @@ static void startBle() {
   svc->createCharacteristic(CONTROL_UUID, NIMBLE_PROPERTY::WRITE | NIMBLE_PROPERTY::WRITE_NR)->setCallbacks(new ControlCb());
   statusChr = svc->createCharacteristic(STATUS_UUID, NIMBLE_PROPERTY::READ | NIMBLE_PROPERTY::NOTIFY);
   logChr = svc->createCharacteristic(LOG_UUID, NIMBLE_PROPERTY::NOTIFY);
+  otaChr = svc->createCharacteristic(OTA_UUID, NIMBLE_PROPERTY::WRITE_NR | NIMBLE_PROPERTY::NOTIFY);
+  otaChr->setCallbacks(new OtaCb());
   svc->start();
 
   NimBLEAdvertising* adv = NimBLEDevice::getAdvertising();
@@ -425,6 +552,104 @@ static void startBle() {
   adv->start();
   Serial.printf("Advertising as %s\n", name);
 }
+
+// ---------------- OTA (loop() only) ----------------
+static void otaNote(const char* msg) {
+  for (int tries = 0; tries < 40 && connected; tries++) {
+    if (otaChr->notify((const uint8_t*)msg, strlen(msg), connHandle)) return;
+    vTaskDelay(pdMS_TO_TICKS(2));
+  }
+}
+
+// Stops an update at any point: the running firmware stays and the other slot is left unused.
+static void otaAbort(const char* why) {
+  Update.abort();
+  mbedtls_md_free(&otaSha);
+  otaMode = OTA_IDLE;
+  otaEndReq = otaOverflow = false;
+  char msg[32];
+  snprintf(msg, sizeof msg, "ERR %s", why);
+  Serial.printf("OTA aborted: %s\n", why);
+  otaNote(msg);
+}
+
+static void otaService(uint32_t now) {
+  if (otaAbortReq) { otaAbortReq = false; if (otaMode != OTA_IDLE) otaAbort("aborted"); }
+  if (otaBeginReq) {
+    otaBeginReq = false;
+    started = false;
+    if (!otaQueue) otaQueue = xQueueCreate(OTA_QUEUE, sizeof(OtaChunk));
+    if (!otaQueue || !Update.begin(otaWanted.size)) {
+      lastErr = "ota";
+      Serial.printf("OTA: no room for %lu bytes\n", (unsigned long)otaWanted.size);
+      otaNote("ERR begin");
+      return;
+    }
+    xQueueReset(otaQueue);
+    mbedtls_md_init(&otaSha);
+    mbedtls_md_setup(&otaSha, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 0);
+    mbedtls_md_starts(&otaSha);
+    otaCount.begin(otaWanted.size);
+    otaOverflow = otaEndReq = false;
+    otaRxAt = now;
+    otaMode = OTA_RECEIVING;
+    char msg[24];
+    snprintf(msg, sizeof msg, "READY %u", (unsigned)(peerMtu > 23 ? (peerMtu - 3 < OTA_CHUNK ? peerMtu - 3 : OTA_CHUNK) : 20));
+    Serial.printf("OTA: receiving %lu bytes\n", (unsigned long)otaWanted.size);
+    otaNote(msg);
+    return;
+  }
+  if (otaMode == OTA_IDLE) return;
+  if (!connected) { otaAbort("disconnect"); return; }
+  if (otaOverflow) { otaAbort("overflow"); return; }
+  OtaChunk ch;
+  while (xQueueReceive(otaQueue, &ch, 0) == pdTRUE) {
+    if (!otaCount.add(ch.len)) { otaAbort("too_long"); return; }
+    if (Update.write(ch.data, ch.len) != ch.len) { otaAbort("write"); return; }
+    mbedtls_md_update(&otaSha, ch.data, ch.len);
+    otaRxAt = now;
+    if (otaCount.ackDue(OTA_ACK_BYTES)) {
+      char msg[24];
+      snprintf(msg, sizeof msg, "PROG %lu", (unsigned long)otaCount.got);
+      otaNote(msg);
+      otaCount.markAcked();
+    }
+  }
+  if (otaEndReq) {  // every queued chunk is written (the queue is empty): check the count and the SHA-256
+    otaEndReq = false;
+    uint8_t digest[32];
+    mbedtls_md_finish(&otaSha, digest);
+    if (!otaCount.complete()) { otaAbort("size"); return; }
+    if (!spandan::ctEqual(digest, otaWanted.sha, 32)) { otaAbort("hash"); return; }
+    mbedtls_md_free(&otaSha);
+    if (!Update.end(true)) { otaMode = OTA_IDLE; Serial.printf("OTA end failed: %s\n", Update.errorString()); otaNote("ERR end"); return; }
+    otaNote("DONE");
+    Serial.println("OTA done; restarting");
+    delay(500);  // let the phone get DONE
+    ESP.restart();
+  }
+  if (now - otaRxAt > OTA_IDLE_MS) otaAbort("timeout");
+}
+
+// ADXL345: probe it; retried every CHIP_RETRY_MS by loop() until it answers (0xE5). Tells the phone either way.
+#ifndef SPANDAN_FAKE_SENSOR
+static void probeChip(uint32_t now) {
+  static uint32_t lastTry = 0;
+  static bool told = false, irq = false;
+  if (chipOk || (lastTry && now - lastTry < CHIP_RETRY_MS)) return;
+  lastTry = now ? now : 1;
+  if (adxl::begin()) {
+    if (!irq) { pinMode(PIN_INT1, INPUT); attachInterrupt(PIN_INT1, onFifoWatermark, RISING); irq = true; }
+    chipOk = true;
+    Serial.println("ADXL345 found");
+    publishStatus();
+  } else if (!told) {
+    told = true;
+    Serial.println("FAULT adxl_missing: ADXL345 not found (check CS/SCK/MISO/MOSI wiring); trying again every 5 s");
+    publishStatus();
+  }
+}
+#endif
 
 // ---------------- one window ----------------
 static spandan::Framer framer(notifyChunk, nullptr);
@@ -558,11 +783,12 @@ static void drawOled(spandan::BoxState st, uint32_t now) {
   oled.setCursor(104, 0);
   oled.print(connected ? "BT" : "--");
   oled.setCursor(0, 12);
-  oled.print(spandan::stateText(st));
+  oled.print(chipOk ? spandan::stateText(st) : spandan::kFaultText);
   oled.setTextSize(3);
   oled.setCursor(0, 26);
   const int h = phoneHealth;
-  if (st != spandan::BoxState::Waiting && st != spandan::BoxState::Learning && h >= 0) oled.printf("%d%%", h);
+  if (!chipOk) oled.print("!");
+  else if (st != spandan::BoxState::Waiting && st != spandan::BoxState::Learning && h >= 0) oled.printf("%d%%", h);
   else oled.print("--");
   oled.setTextSize(1);
   oled.setCursor(0, 56);
@@ -581,12 +807,14 @@ static void updatePanel(uint32_t now) {
   static uint8_t beepsLeft = 0;
   static uint32_t nextBeep = 0, lastDraw = 0;
   const spandan::BoxState st = spandan::effectiveState(phoneState, connected, now - phoneStateAt);
-  const spandan::Leds l = spandan::ledsFor(st);
+  static uint32_t lastFaultBeep = 0;
+  const spandan::Leds l = chipOk ? spandan::ledsFor(st) : spandan::faultLeds(now);
   digitalWrite(PIN_GREEN, l.green);
   digitalWrite(PIN_YELLOW, l.yellow);
   digitalWrite(PIN_RED, l.red);
   if (spandan::beepOnChange(shown, st)) beepsLeft = 3;
   shown = st;
+  if (!chipOk && spandan::faultBeepDue(now, lastFaultBeep)) { beepsLeft = 1; lastFaultBeep = now ? now : 1; }
   if (beepReq) { beepsLeft = beepReq; beepReq = 0; }
   if (beepsLeft && now >= nextBeep) {
     tone(PIN_BUZZER, BUZZ_HZ, 150);  // stops by itself, even if a window is being taken
@@ -597,12 +825,21 @@ static void updatePanel(uint32_t now) {
 }
 
 // ---------------- setup / loop ----------------
+#ifdef CONFIG_APP_ROLLBACK_ENABLE
+extern "C" bool verifyRollbackLater() { return true; }  // setup() marks the image valid once BLE is up
+#endif
+
 void setup() {
   Serial.begin(115200);
   pinMode(PIN_LED, OUTPUT);
 
   // run log first: boot counter, then the BOOT record, before the sensor or the radio can fail
+#ifdef SPANDAN_PSA
+  psa_crypto_init();
+#endif
   prefs.begin("spandan", false);
+  acc.claimed = prefs.getBytes("okey", acc.key, spandan::kKeyLen) == spandan::kKeyLen;
+  pinMode(PIN_BOOT, INPUT_PULLUP);
   bootNo = prefs.getUShort("boot", 0) + 1;
   prefs.putUShort("boot", bootNo);
   nextSeq = prefs.getUInt("seq", 0);
@@ -629,17 +866,10 @@ void setup() {
 
   samples = xQueueCreate(4096, sizeof(Sample));
   fifoReady = xSemaphoreCreateBinary();
-#ifndef SPANDAN_FAKE_SENSOR
-  while (!adxl::begin()) {  // wrong wiring: blink fast and keep trying
-    Serial.println("ADXL345 not found (check CS/SCK/MISO/MOSI wiring)");
-    for (int i = 0; i < 10; i++) { digitalWrite(PIN_LED, i & 1); delay(100); }
-  }
-  pinMode(PIN_INT1, INPUT);
-  attachInterrupt(PIN_INT1, onFifoWatermark, RISING);
-#endif
   xTaskCreatePinnedToCore(samplerTask, "sampler", 4096, nullptr, 5, nullptr, 1);
-  startBle();
+  startBle();  // before the chip probe: a missing ADXL345 must not hide the box from the app
   publishStatus();
+  esp_ota_mark_app_valid_cancel_rollback();  // BLE is up: a new image is good (no-op unless rollback is enabled)
 }
 
 void loop() {
@@ -654,8 +884,22 @@ void loop() {
     if (rtcPresent) rtcWrite(bootEpoch + uptimeS());
   }
   if (runRmsDirty) { runRmsDirty = false; prefs.putUShort("rms_run", runRms); }
-  if (logReq) { logReq = false; if (connected) sendLog(logFrom); }
-  if (uptimeS() >= nextSnapS) {
+  if (keySave) { keySave = false; prefs.putBytes("okey", acc.key, spandan::kKeyLen); }
+  if (keyClear) { keyClear = false; prefs.remove("okey"); }
+  static spandan::HoldReset bootHold;
+  if (bootHold.update(digitalRead(PIN_BOOT) == LOW, now)) {  // physical access: forget the owner key
+    acc.unclaim();
+    prefs.remove("okey");
+    beepReq = 3;
+    Serial.println("Owner key cleared (BOOT held 10 s)");
+    publishStatus();
+  }
+  otaService(now);
+#ifndef SPANDAN_FAKE_SENSOR
+  probeChip(now);
+#endif
+  if (logReq) { logReq = false; if (connected && bleOpen()) sendLog(logFrom); }
+  if (uptimeS() >= nextSnapS && chipOk && otaMode == OTA_IDLE) {
     takeSnapshot();
     nextSnapS += LOG_PERIOD_S;
     if (nextSnapS <= uptimeS()) nextSnapS = uptimeS() + LOG_PERIOD_S;  // fell behind (long window / transfer)
@@ -671,7 +915,7 @@ void loop() {
 
   if (now - lastBeat >= HEARTBEAT_MS) { lastBeat = now; publishStatus(); }
 
-  if (connected && started && (sendNow || now - lastWindow >= periodS * 1000)) {
+  if (connected && started && bleOpen() && chipOk && otaMode == OTA_IDLE && (sendNow || now - lastWindow >= periodS * 1000)) {
     sendNow = false;
     lastWindow = now;
     takeWindow();

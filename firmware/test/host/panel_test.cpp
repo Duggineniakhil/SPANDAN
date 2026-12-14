@@ -49,6 +49,10 @@ int main() {
   CHECK(!beepOnChange(BoxState::Alert, BoxState::Ok));
   CHECK(!beepOnChange(BoxState::Waiting, BoxState::Learning));
 
+  // chip missing: red blinks 500 ms on / 500 ms off, one beep a minute
+  CHECK(!faultLeds(0).red && faultLeds(500).red && !faultLeds(1000).red && !faultLeds(0).green && !faultLeds(0).yellow);
+  CHECK(faultBeepDue(5000, 0) && !faultBeepDue(5000 + 59999, 5000) && faultBeepDue(5000 + 60000, 5000));
+
   std::printf(fails ? "%d FAILED\n" : "panel: all checks passed\n", fails);
   return fails ? 1 : 0;
 }

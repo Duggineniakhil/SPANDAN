@@ -73,6 +73,27 @@ Service UUID `6e400001-b5a3-f393-e0a9-e50e24dcca9e` (custom)
 | CONTROL | `...0002` | Write | Commands: `START`, `STOP`, `NOW` (window now), `SET_PERIOD <s>`, `SET_ODR <hz>`, `IDENTIFY` (blink LED, beep), `STATE <learning\|ok\|alert\|hot> [health]` (what the box's LEDs, buzzer and OLED show) |
 | STATUS | `...0004` | Read/Notify | `{fw, uptime, odr, period, last_window_id, dropped_chunks, ..., temp_c}` (`temp_c`: motor °C from the DS18B20, `null` with no probe) |
 
+| OTA | `...0006` | Write-without-response / Notify | Firmware update (below). Chunks in, `READY n` / `PROG bytes` / `DONE` / `ERR why` out |
+
+**Owner lock (firmware `include/auth.h`, app `ble.ts`).** The box keeps a 16-byte owner key in NVS. An unclaimed box works
+as before and takes `CLAIM <32 hex>` once. A claimed box starts every connection **locked**: its STATUS is only
+`{fw, auth:1, claimed:true, locked:true, nonce, err}` (`nonce` = 16 fresh random bytes as hex), it refuses every command
+but `HELLO` (new nonce) and `AUTH <64 hex>` = HMAC-SHA256(key, nonce bytes), and sends no readings or run log. A wrong
+`AUTH` sets `err:"auth"` and a new nonce; the 5th wrong one in a connection disconnects. One phone at a time (a second
+connection is refused so it cannot reset the lock). `UNCLAIM` (unlocked) or the BOOT button held 10 s clears the key.
+The key is stored with the machine (`PUT/GET /api/v1/machines/{id}/sensor-key`), so every phone of the owner can unlock the
+box. Firmware without `auth` in STATUS is old: the app skips all of this. Other STATUS fields: `claimed`, `locked`,
+`ota:1` (can take OTA), `err`, and `fault:"adxl_missing"` when the accelerometer is not found (BLE stays up, the box
+retries every 5 s, panel: red LED blinks, one beep a minute, OLED "SENSOR CHIP MISSING").
+
+**Firmware update over Bluetooth.** Only a claimed, unlocked box. `OTA_BEGIN <size> <sha256 hex>` (box erases the spare
+app slot, then notifies `READY <payload>`, payload = MTU-3, at most 244), then raw chunks on the OTA characteristic;
+the box notifies `PROG <bytes written>` every 4 KB and the app never runs more than 8 KB ahead; `OTA_END` makes the box
+check the byte count and the SHA-256, call `Update.end(true)`, notify `DONE` and restart. Any error, `OTA_ABORT`, a
+disconnect or 20 s of silence aborts: the running firmware stays. Needs two app slots: `esp32dev` sets
+`board_build.partitions = default.csv` (2 x 1.25 MB); the S3 board's default has two 3.3 MB slots. After boot the new
+image calls `esp_ota_mark_app_valid_cancel_rollback()` once BLE is up (it only matters if the bootloader has rollback on).
+
 **Chunk framing (what the web app implements, `frontend/src/lib/ble.ts`).** All fields little-endian (ESP32 native).
 `seq` restarts at 0 for every window. Samples are raw ADXL345 full-resolution counts (3.9 mg/count), interleaved x, y, z.
 The window ends with an **end chunk** on DATA: `[seq u16][window_id u32][n=0 u16][count u32][crc32 u32]`, where `count`

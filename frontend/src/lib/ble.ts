@@ -7,6 +7,11 @@
  *   [seq u16][window_id u32][n=0 u16][count u32][crc u32] end of window: samples sent, CRC32 of all sample bytes
  * A window with a missing chunk, a wrong count or a bad CRC is dropped and counted, never guessed at.
  * Works in Chrome on Android and desktop (Web Bluetooth, https or localhost); not in iOS Safari.
+ *
+ * Box lock (firmware include/auth.h): a box with an owner key starts each connection locked. Its STATUS then holds
+ * {auth:1, claimed:true, locked:true, nonce}; we write `AUTH <hex HMAC-SHA256(key, nonce)>` and read STATUS again.
+ * An unclaimed box is claimed with `CLAIM <32 hex>` (the key is saved on the server first). Firmware without
+ * `auth` in its STATUS is old: no lock, nothing to do.
  */
 import { LOG_UUID, LogCollector, type RunLogRow, lastAcked, saveAcked, toRows } from "./runlog";
 import { FS, type Window } from "./signal";
@@ -15,6 +20,8 @@ export const SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
 export const CONTROL_UUID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e";
 export const DATA_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 export const STATUS_UUID = "6e400004-b5a3-f393-e0a9-e50e24dcca9e";
+/** Firmware update: chunks written without response; the box answers READY / PROG / DONE / ERR by notification. */
+export const OTA_UUID = "6e400006-b5a3-f393-e0a9-e50e24dcca9e";
 export const NAME_PREFIX = "SPANDAN";
 /** ADXL345, full resolution: 3.9 mg per count at any range. */
 export const G_PER_COUNT = 0.0039;
@@ -33,6 +40,25 @@ export function crc32(bytes: Uint8Array, crc = 0): number {
   crc = ~crc >>> 0;
   for (const b of bytes) crc = CRC_TABLE[(crc ^ b) & 0xff] ^ (crc >>> 8);
   return ~crc >>> 0;
+}
+
+// --- owner key: lock the box to this owner's phones ---
+const hexOf = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
+const bytesOf = (hex: string) => Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16));
+
+/** A new 16-byte owner key as 32 lowercase hex characters. */
+export const randomKeyHex = () => hexOf(crypto.getRandomValues(new Uint8Array(16)));
+
+/** The answer to the box's challenge: HMAC-SHA256(key, nonce) as hex (both given as hex). */
+export async function hmacHex(keyHex: string, nonceHex: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", bytesOf(keyHex), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hexOf(new Uint8Array(await crypto.subtle.sign("HMAC", key, bytesOf(nonceHex))));
+}
+
+export const BOX_LOCKED_TEXT = "This sensor box belongs to another owner. Hold its button for 10 seconds to reset it.";
+/** The box refused our key (another owner's box, or its key was lost). Reconnecting will not help. */
+export class BoxLockedError extends Error {
+  constructor() { super(BOX_LOCKED_TEXT); this.name = "BoxLockedError"; }
 }
 
 export type Assembled = { kind: "window"; windowId: number; window: Window } | { kind: "dropped"; windowId: number; reason: string };
@@ -116,13 +142,83 @@ export function encodeWindow(windowId: number, w: Pick<Window, "x" | "y" | "z">,
   return chunks;
 }
 
+// --- firmware update over Bluetooth ---
+/** Bytes the box may be behind by (it reports progress every 4 KB): keeps its queue from overflowing. */
+export const OTA_WINDOW = 8192;
+const OTA_MAX_CHUNK = 244;
+
+/** Notes from the box (READY 244 / PROG 4096 / DONE / ERR why), in order. */
+export class NoteQueue {
+  private items: string[] = [];
+  private waiter: ((t: string) => void) | null = null;
+  push(t: string) { if (this.waiter) { const w = this.waiter; this.waiter = null; w(t); } else this.items.push(t); }
+  take(): string[] { const a = this.items; this.items = []; return a; }
+  wait(ms: number): Promise<string> {
+    const first = this.items.shift();
+    if (first !== undefined) return Promise.resolve(first);
+    return new Promise((ok, no) => {
+      const t = setTimeout(() => { this.waiter = null; no(new Error("The sensor stopped answering during the update.")); }, ms);
+      this.waiter = (x) => { clearTimeout(t); ok(x); };
+    });
+  }
+}
+
+type Bytes = Uint8Array<ArrayBuffer>;
+
+export interface OtaIo {
+  command(text: string): Promise<void>;
+  chunk(bytes: Bytes): Promise<void>;
+  notes: NoteQueue;
+}
+
+const otaFail = (note: string) => new Error(`The sensor refused the update (${note.slice(4)}). The old firmware is still running.`);
+
+/** Sends `image` to the box: OTA_BEGIN <size> <sha256>, chunks paced by the box's progress notes, OTA_END. Resolves on
+ *  DONE (the box then restarts). Throws on ERR or silence; the box keeps its running firmware in that case. */
+export async function sendFirmware(io: OtaIo, image: Bytes, onProgress: (sent: number, total: number) => void): Promise<void> {
+  const sha = hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256", image)));
+  await io.command(`OTA_BEGIN ${image.length} ${sha}`);
+  const ready = await io.notes.wait(30_000); // the box erases its spare slot first
+  if (ready.startsWith("ERR")) throw otaFail(ready);
+  if (!ready.startsWith("READY")) throw new Error("The sensor did not accept the update.");
+  const size = Number(ready.split(" ")[1]);
+  const payload = Math.max(20, Math.min(OTA_MAX_CHUNK, Number.isFinite(size) ? size : 20));
+  let sent = 0, acked = 0;
+  const see = (note: string) => {
+    if (note.startsWith("ERR")) throw otaFail(note);
+    if (note.startsWith("PROG")) acked = Number(note.split(" ")[1]) || acked;
+  };
+  while (sent < image.length) {
+    for (const n of io.notes.take()) see(n);
+    if (sent - acked >= OTA_WINDOW) { see(await io.notes.wait(15_000)); continue; }
+    const part = image.subarray(sent, sent + payload);
+    await io.chunk(part);
+    sent += part.length;
+    onProgress(sent, image.length);
+  }
+  await io.command("OTA_END");
+  for (;;) {
+    const n = await io.notes.wait(30_000); // checking the SHA-256 and the flash end
+    if (n === "DONE") return;
+    see(n);
+  }
+}
+
 // --- Web Bluetooth (only the parts used here; TypeScript's DOM types don't include it) ---
 interface Characteristic extends EventTarget {
   value?: DataView;
   startNotifications(): Promise<Characteristic>;
   writeValue(data: BufferSource): Promise<void>;
+  writeValueWithoutResponse?(data: BufferSource): Promise<void>;
   readValue(): Promise<DataView>;
 }
+/** The box's STATUS JSON (only the fields used here; a locked box sends just fw, auth, claimed, locked, nonce, err). */
+interface Status {
+  fw?: string; auth?: number; ota?: number; claimed?: boolean; locked?: boolean; nonce?: string; err?: string;
+  sensor?: string; fault?: string; temp_c?: number | null;
+}
+const readStatus = (v: DataView): Status => JSON.parse(new TextDecoder().decode(v));
+
 interface Device extends EventTarget {
   id?: string;
   name?: string;
@@ -138,12 +234,23 @@ export type BoxState = "learning" | "ok" | "alert" | "hot";
 
 export const bluetoothSupported = () => !!bluetooth() && (globalThis.isSecureContext ?? false);
 
+/** What the box says about itself in STATUS (shown in the demo drawer; the setup card reads chipFault). */
+export interface BoxInfo { fw: string | null; chipFault: boolean; canUpdate: boolean }
+
 export interface SensorEvents {
   onWindow(w: Window, windowId: number): void;
   onDropped(windowId: number, reason: string): void;
   onConnection(connected: boolean): void;
   /** Minute records the sensor logged while we were away (run log). Resolve with the highest seq the server kept. */
   onRunLog?(rows: RunLogRow[]): Promise<number | null>;
+  /** The key that locks this machine's box (from the server), or null when the server has none yet. Throws if unreachable. */
+  getKey?(): Promise<string | null>;
+  /** Saves a new key on the server; false = refused or unreachable (the box is then left unclaimed). */
+  saveKey?(key: string): Promise<boolean>;
+  /** Firmware version, chip fault and update support, when first read and whenever one changes. */
+  onStatus?(info: BoxInfo): void;
+  /** The link will not come back by itself (e.g. the box is locked to another owner). */
+  onProblem?(text: string): void;
 }
 
 /** One paired SPANDAN sensor node. Reconnects by itself if the link drops (doc 03 §4 reliability). */
@@ -158,6 +265,9 @@ export class BleSensor {
   temperatureC: number | null = null;
   private boxState: string | null = null; // last STATE sent; sent again after a reconnect
   private sending = true; // false after Pause: a reconnect must not start the readings again
+  private key: string | null = null; // the owner key, kept in memory only
+  private ota: Characteristic | null = null;
+  private info: BoxInfo = { fw: null, chipFault: false, canUpdate: false };
   private constructor(private device: Device, rpm: number, private ev: SensorEvents) {
     this.assembler = new WindowAssembler(rpm);
     device.addEventListener("gattserverdisconnected", () => { ev.onConnection(false); void this.reconnect(); });
@@ -165,6 +275,8 @@ export class BleSensor {
 
   get name() { return this.device.name ?? NAME_PREFIX; }
   get id() { return this.device.id; }
+  /** Firmware version, chip fault and whether the box can take a firmware update over Bluetooth. */
+  get boxInfo(): BoxInfo { return this.info; }
 
   /** Opens the browser's device picker (must be called from a tap). `onlyName` shows just the box paired before. */
   static async pair(rpm: number, ev: SensorEvents, onlyName?: string): Promise<BleSensor> {
@@ -172,7 +284,9 @@ export class BleSensor {
     if (!bt) throw new Error("This browser has no Bluetooth. Use Chrome on Android or a laptop.");
     const device = await bt.requestDevice({ filters: [onlyName ? { name: onlyName } : { namePrefix: NAME_PREFIX }], optionalServices: [SERVICE_UUID] });
     const s = new BleSensor(device, rpm, ev);
-    await s.open();
+    try {
+      await s.open();
+    } catch (e) { s.disconnect(); throw e; } // e.g. locked to another owner: let go of the box
     return s;
   }
 
@@ -212,25 +326,85 @@ export class BleSensor {
       else if (r?.kind === "dropped") this.ev.onDropped(r.windowId, r.reason);
     });
     await data.startNotifications();
+    let statusChr: Characteristic | null = null;
+    let st: Status | null = null;
     try {
-      const statusChr = await service.getCharacteristic(STATUS_UUID);
-      const read = (v: DataView) => {
-        const st = JSON.parse(new TextDecoder().decode(v));
-        this.temperatureC = typeof st.temp_c === "number" ? st.temp_c : null;
-        return st;
-      };
-      this.testBoard = read(await statusChr.readValue()).sensor === "simulated";
-      // the node sends its STATUS after every window: the temperature for that reading
-      statusChr.addEventListener("characteristicvaluechanged", () => { try { if (statusChr.value) read(statusChr.value); } catch { /* skip */ } });
-      await statusChr.startNotifications().catch(() => undefined);
+      statusChr = await service.getCharacteristic(STATUS_UUID);
+      st = readStatus(await statusChr.readValue());
     } catch { /* older firmware or unreadable status: treat it as a real sensor */ }
     const control = await service.getCharacteristic(CONTROL_UUID);
+    if (st?.auth && statusChr) st = await this.secure(statusChr, control, st); // locked or unclaimed box (newer firmware)
+    if (st && statusChr) {
+      this.ota = st.ota ? await service.getCharacteristic(OTA_UUID).catch(() => null) : null;
+      this.apply(st);
+      // the node sends its STATUS after every window: the temperature for that reading. A notification can be cut
+      // short by the MTU, so the full text is read again.
+      const chr = statusChr;
+      chr.addEventListener("characteristicvaluechanged", () => { void chr.readValue().then((v) => this.apply(readStatus(v))).catch(() => undefined); });
+      await chr.startNotifications().catch(() => undefined);
+    }
     await control.writeValue(new TextEncoder().encode(this.sending ? "START" : "STOP")); // paused stays paused
     if (this.periodS !== null) await control.writeValue(new TextEncoder().encode(`SET_PERIOD ${this.periodS}`));
     if (this.boxState !== null) await control.writeValue(new TextEncoder().encode(this.boxState)).catch(() => undefined);
     this.control = control;
     this.ev.onConnection(true);
     await this.pullRunLog(service, control).catch(() => undefined); // older firmware has no run log: fine
+  }
+
+  /** Unlocks a claimed box, or claims an unclaimed one (the key is saved on the server before the box gets it, so a
+   *  failed save never leaves a box locked with a key nobody has). Returns the box's fresh STATUS. */
+  private async secure(statusChr: Characteristic, control: Characteristic, st: Status): Promise<Status> {
+    const send = (t: string) => control.writeValue(new TextEncoder().encode(t));
+    if (!st.claimed) {
+      if (!this.ev.saveKey) return st;
+      const key = randomKeyHex();
+      if (!(await this.ev.saveKey(key))) return st; // member phone or offline: claim it on a later connect
+      await send(`CLAIM ${key}`);
+      this.key = key;
+      return readStatus(await statusChr.readValue());
+    }
+    for (let fresh = false; ; fresh = true) {
+      const key = fresh || !this.key ? await this.ev.getKey?.() ?? null : this.key; // second round: the cached key may be old
+      if (!key || !st.nonce) throw new BoxLockedError();
+      await send(`AUTH ${await hmacHex(key, st.nonce)}`);
+      st = readStatus(await statusChr.readValue());
+      if (!st.locked) { this.key = key; return st; }
+      this.key = null;
+      if (fresh || st.err !== "auth") throw new BoxLockedError();
+    }
+  }
+
+  private apply(st: Status) {
+    this.temperatureC = typeof st.temp_c === "number" ? st.temp_c : null;
+    if (st.sensor !== undefined) this.testBoard = st.sensor === "simulated";
+    const info: BoxInfo = { fw: typeof st.fw === "string" ? st.fw : null, chipFault: st.fault === "adxl_missing", canUpdate: !!st.ota && !!this.ota };
+    const old = this.info;
+    this.info = info;
+    if (info.fw !== old.fw || info.chipFault !== old.chipFault || info.canUpdate !== old.canUpdate) this.ev.onStatus?.(info);
+  }
+
+  /** Puts new firmware on the box (a .bin from PlatformIO). Throws if the box refuses; its old firmware keeps running.
+   *  The box restarts at the end; the link then comes back by itself. */
+  async updateFirmware(image: Bytes, onProgress: (sent: number, total: number) => void) {
+    const ota = this.ota, control = this.control;
+    if (!ota || !control) throw new Error("This sensor's firmware is too old to update over Bluetooth. Flash it once with a cable.");
+    const notes = new NoteQueue();
+    const listen = () => { if (ota.value) notes.push(new TextDecoder().decode(ota.value)); };
+    ota.addEventListener("characteristicvaluechanged", listen);
+    try {
+      await ota.startNotifications();
+      const enc = new TextEncoder();
+      await sendFirmware({
+        command: (t) => control.writeValue(enc.encode(t)),
+        chunk: (b) => (ota.writeValueWithoutResponse ? ota.writeValueWithoutResponse(b) : ota.writeValue(b)),
+        notes,
+      }, image, onProgress);
+    } catch (e) {
+      await control.writeValue(new TextEncoder().encode("OTA_ABORT")).catch(() => undefined);
+      throw e;
+    } finally {
+      ota.removeEventListener("characteristicvaluechanged", listen);
+    }
   }
 
   /** Sets the sensor's clock from ours, then asks for the minute records we have not uploaded yet. */
@@ -283,7 +457,10 @@ export class BleSensor {
     for (let i = 0; !this.stopped && i < 30; i++) {
       await new Promise((r) => setTimeout(r, Math.min(30_000, 2000 * 2 ** Math.min(i, 4))));
       if (this.stopped) return;
-      try { await this.open(); return; } catch { /* out of range or off: try again */ }
+      try { await this.open(); return; } catch (e) {
+        if (e instanceof BoxLockedError) { this.stopped = true; this.device.gatt?.disconnect(); this.ev.onProblem?.(e.message); return; }
+        /* out of range or off: try again */
+      }
     }
   }
 

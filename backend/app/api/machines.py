@@ -12,7 +12,7 @@ from app.config import get_settings
 from app.db import get_db
 from app.events import plan_in_background, rediagnose_if_unclear
 from app.models import Machine, Owner
-from app.schemas import BaselineComplete, MachineCreate, MachineOut, MachineUpdate, RawWindowsIn, RawWindowsOut
+from app.schemas import BaselineComplete, MachineCreate, MachineOut, MachineUpdate, RawWindowsIn, RawWindowsOut, SensorKey
 
 router = APIRouter(prefix="/machines", tags=["machines"])
 
@@ -71,6 +71,25 @@ def update_machine(machine_id: uuid.UUID, body: MachineUpdate, db: Session = Dep
               details={"before": before, "after": changes})
         db.commit()
     return machine
+
+
+@router.get("/{machine_id}/sensor-key", response_model=SensorKey)
+def get_sensor_key(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> SensorKey:
+    """The key that unlocks this machine's sensor box over Bluetooth. Any of the owner's phones may read it."""
+    machine = _get_machine(db, machine_id)
+    if machine.sensor_key is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No sensor key set")
+    return SensorKey(key=machine.sensor_key)
+
+
+@router.put("/{machine_id}/sensor-key")
+def set_sensor_key(machine_id: uuid.UUID, body: SensorKey, db: Session = Depends(get_db)) -> dict[str, bool]:
+    """Main phone or admin (member phones are refused by the default auth). The key is never audited."""
+    machine = _get_machine(db, machine_id, lock=True)
+    machine.sensor_key = body.key
+    audit(db, actor="owner", action="sensor_key_set", entity="machine", entity_id=machine.id, details={})
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("/{machine_id}/baseline/start", response_model=MachineOut)

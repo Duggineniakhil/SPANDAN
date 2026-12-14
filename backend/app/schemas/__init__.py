@@ -144,6 +144,10 @@ class MachineOut(BaseModel):
     created_at: datetime
 
 
+class SensorKey(StrictModel):
+    key: str = Field(pattern=r"^[0-9a-f]{32}$")  # 16 random bytes, lowercase hex
+
+
 class BaselineComplete(StrictModel):
     anomaly_threshold: float = Field(gt=0)
     model_version: str = Field(min_length=1, max_length=60)

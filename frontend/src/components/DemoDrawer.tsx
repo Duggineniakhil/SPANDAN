@@ -3,7 +3,7 @@
  * inject a fault. Kept in a side drawer so the monitor shows only what the owner would see.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { Bluetooth, BluetoothOff, CloudUpload, Cpu, Mic, Pause, Play, Plug, RotateCcw, Unplug, Wifi, WifiOff, X } from "lucide-react";
+import { Bluetooth, BluetoothOff, CloudUpload, Cpu, Download, Mic, Pause, Play, Plug, RotateCcw, Unplug, Wifi, WifiOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { bluetoothSupported } from "../lib/ble";
 import { micSupported } from "../lib/mic";
@@ -43,6 +43,21 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
   const canInject = state.source === "simulated" || state.testBoard; // the test board takes faults over Bluetooth; a real motor doesn't
   const [pairing, setPairing] = useState(false);
   const [pairError, setPairError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [fw, setFw] = useState<{ busy: boolean; pct: number; msg: string | null; ok: boolean }>({ busy: false, pct: 0, msg: null, ok: false });
+
+  async function updateFirmware(file: File | undefined) {
+    if (!file) return;
+    setFw({ busy: true, pct: 0, msg: null, ok: false });
+    try {
+      const image = new Uint8Array(await file.arrayBuffer());
+      await gw.updateSensorFirmware(image, (sent, total) => setFw((f) => ({ ...f, pct: Math.round((sent / total) * 100) })));
+      setFw({ busy: false, pct: 100, msg: "Sensor updated. It is restarting and will reconnect by itself.", ok: true });
+    } catch (e) {
+      setFw({ busy: false, pct: 0, msg: (e as Error).message, ok: false });
+    }
+    if (fileRef.current) fileRef.current.value = ""; // the same file can be picked again
+  }
 
   async function pair() {
     setPairing(true); setPairError(null);
@@ -104,11 +119,26 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                     {state.source === "microphone" ? <><Mic size={14} className="volt" /> Listening with the <b>phone microphone</b>. Only features leave the phone; no sound is recorded or uploaded.</>
                       : state.bleLinked ? <><Bluetooth size={14} className="volt" /> <b>{state.sensorName}</b> connected over Bluetooth</>
                       : <><BluetoothOff size={14} /> <b>{state.sensorName}</b> out of reach; reconnecting…</>}
+                    {state.sensorFw && <span className="muted"> · firmware {state.sensorFw}</span>}
                     {state.droppedWindows > 0 && <span className="muted"> · {state.droppedWindows} incomplete windows discarded</span>}
                   </p>
+                  {state.chipFault && state.source === "bluetooth" && <p className="error small">Sensor chip not found: check the wiring.</p>}
                   <div className="demo-row">
                     <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> Use demo data</button>
                   </div>
+                  {state.source === "bluetooth" && state.main && (
+                    <div className="demo-row">
+                      <input ref={fileRef} type="file" accept=".bin" hidden onChange={(e) => void updateFirmware(e.target.files?.[0])} />
+                      <button className="btn btn-ghost" disabled={fw.busy || !state.bleLinked || !state.sensorCanUpdate}
+                        title={state.sensorCanUpdate ? "Choose the new firmware .bin file" : "This sensor's firmware is too old to update over Bluetooth: flash it once with a cable"}
+                        onClick={() => fileRef.current?.click()}>
+                        <Download size={16} /> {fw.busy ? `Updating… ${fw.pct}%` : "Update sensor firmware"}
+                      </button>
+                      {fw.busy && <progress value={fw.pct} max={100} aria-label="Firmware update progress" />}
+                    </div>
+                  )}
+                  {fw.busy && <p className="muted small">Keep this screen on and stay close to the sensor.</p>}
+                  {fw.msg && <p className={fw.ok ? "small" : "error small"}>{fw.msg}</p>}
                 </>
               ) : (
                 <>

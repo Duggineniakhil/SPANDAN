@@ -63,6 +63,12 @@ inline bool beepOnChange(BoxState prev, BoxState next) {
   return bad && next != prev;
 }
 
+// ADXL345 missing: the app is told (STATUS fault "adxl_missing"); the box blinks red, beeps once a minute and says so.
+constexpr uint32_t kFaultBeepMs = 60000;
+inline Leds faultLeds(uint32_t nowMs) { return {false, false, ((nowMs / 500) & 1) != 0}; }
+inline bool faultBeepDue(uint32_t nowMs, uint32_t lastBeepMs) { return lastBeepMs == 0 || nowMs - lastBeepMs >= kFaultBeepMs; }
+constexpr const char* kFaultText = "SENSOR CHIP MISSING";
+
 inline const char* stateText(BoxState s) {
   switch (s) {
     case BoxState::Learning: return "Learning";
