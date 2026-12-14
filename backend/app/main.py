@@ -26,7 +26,7 @@ from app.api import (
 from app.approval.sweep import sweep_loop
 from app.config import get_settings
 from app.db import engine
-from app.reports import report_loop
+from app.reports import email_loop, report_loop
 from app.security import authorize
 from app.sms.delivery import delivery_loop, twilio_enabled
 from app.telegram import telegram_delivery_loop, telegram_enabled, telegram_loop
@@ -46,6 +46,8 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             tasks.append(asyncio.create_task(telegram_delivery_loop(settings.delivery_interval_s)))
     if settings.report_interval_s > 0:
         tasks.append(asyncio.create_task(report_loop(settings.report_interval_s)))
+    if settings.delivery_interval_s > 0 and settings.resend_api_key:
+        tasks.append(asyncio.create_task(email_loop(settings.delivery_interval_s)))
     yield
     for task in tasks:
         task.cancel()

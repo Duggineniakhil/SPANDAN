@@ -9,7 +9,7 @@ from app.agent.planner import run_planner
 from app.approval.state import TransitionError, transition
 from app.approval.sweep import sweep
 from app.db import SessionLocal
-from app.models import AnomalyEvent, AuditLog, Diagnosis, Job, MechanicSlot, Message, Plan
+from app.models import AnomalyEvent, AuditLog, Diagnosis, Job, MechanicSlot, Message, Owner, Plan
 from tests.test_agent import FakeProvider, event_id, good_script  # noqa: F401  (event_id is a fixture)
 
 OWNER_PHONE = "+919876543210"  # from conftest's owner fixture
@@ -50,7 +50,7 @@ def test_new_plan_goes_draft_to_pending_and_owner_gets_script(client, owner, pla
         entry = db.scalars(select(AuditLog).where(AuditLog.action == "plan_pending")).one()
         assert entry.details["from"] == "draft" and entry.entity_id == plan_id
     msgs = owner_messages(client, owner)
-    assert [m["kind"] for m in msgs] == ["plan_ready"]
+    assert [m["kind"] for m in msgs] == ["plan_ready", "alert"]  # the alert came first
     assert msgs[0]["lang"] == "kn" and "ಹೌದು" in msgs[0]["text"]
     r = client.get(f"/api/v1/owners/{owner['id']}/plans", params={"state": "pending"})
     assert [p["id"] for p in r.json()] == [str(plan_id)]
@@ -167,7 +167,7 @@ def test_reminder_once_then_expiry_never_approves(client, owner, event_id, plan_
         assert count(db, Job) == 0
         assert count(db, AuditLog, AuditLog.action == "plan_approved") == 0
     kinds = [m["kind"] for m in owner_messages(client, owner)]
-    assert kinds == ["expired", "reminder", "plan_ready"]
+    assert kinds == ["expired", "reminder", "plan_ready", "alert"]
     reminder = owner_messages(client, owner)[1]
     assert "ಹೌದು" in reminder["text"] and str(plan.total_cost_inr) in reminder["text"]
 
@@ -234,7 +234,7 @@ def test_could_not_plan_message_sent_once(client, owner, event_id):  # noqa: F81
         assert run_planner(db, event_id, providers=[]).status == "failed"
         assert run_planner(db, event_id, providers=[]).status == "failed"
     msgs = owner_messages(client, owner)
-    assert [m["kind"] for m in msgs] == ["could_not_plan"] and msgs[0]["lang"] == "kn"
+    assert [m["kind"] for m in msgs] == ["could_not_plan", "alert"] and msgs[0]["lang"] == "kn"
 
 
 def test_unclear_diagnosis_sends_inspection_message(client, owner, event_id):  # noqa: F811
@@ -245,3 +245,22 @@ def test_unclear_diagnosis_sends_inspection_message(client, owner, event_id):  #
         assert run_planner(db, event_id, providers=[FakeProvider("fake", good_script)]).status == "skipped"
         assert count(db, Message, Message.kind == "inspection") == 1
     assert "ಪರಿಶೀಲಿಸಿ" in owner_messages(client, owner)[0]["text"]
+
+
+def test_owner_is_told_at_once_and_by_email(client, owner, plan_id, monkeypatch):
+    """The alert itself reaches the owner (before any plan), in their language, with the sensor's guess."""
+    from app.approval import messages
+    from app.models import Message, MessageDelivery
+    alert = [m for m in owner_messages(client, owner) if m["kind"] == "alert"]
+    assert len(alert) == 1 and alert[0]["lang"] == "kn" and "ಸೆನ್ಸರ್" in alert[0]["text"]
+    # with an email saved and Resend set up, important messages get an email copy queued with them
+    monkeypatch.setattr(messages, "get_settings", lambda: type("S", (), {"resend_api_key": "re_test"})())
+    with SessionLocal() as db:
+        o = db.get(Owner, uuid.UUID(owner["id"]))
+        o.email = "ramesh@example.com"
+        msg = messages.send(db, to_kind="owner", to_id=o.id, kind="reminder", lang="en", text="Reply yes or no. Thanks")
+        messages.send(db, to_kind="owner", to_id=o.id, kind="reply_yes", lang="en", text="ok")  # not emailed
+        db.commit()
+        rows = db.scalars(select(MessageDelivery).where(MessageDelivery.channel == "email")).all()
+        assert [r.message_id for r in rows] == [msg.id]
+        assert rows[0].payload["to"] == "ramesh@example.com" and rows[0].payload["subject"] == "SPANDAN: Reply yes or no"

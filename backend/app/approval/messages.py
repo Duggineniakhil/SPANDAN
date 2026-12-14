@@ -4,6 +4,7 @@ Fixed templates, not LLM text, so they are predictable and safe. The plan itself
 agent's voice script. Wording outside English still needs a native speaker's review before real use.
 Numbers, dates and times are always digits.
 """
+import html
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -11,7 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.locales import by_key, fmt_day
-from app.models import AnomalyEvent, Machine, Message, Owner, Plan
+from app.config import get_settings
+from app.models import AnomalyEvent, Machine, Message, MessageDelivery, Owner, Plan
 
 IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -39,12 +41,33 @@ def fmt_when(iso: str | datetime, lang: str = "en") -> str:
     return f"{fmt_day(dt, lang)}, {dt:%H:%M}"
 
 
+# Owner messages that also go by email (when the owner saved an address and RESEND_API_KEY is set): the ones that
+# need the owner to know or act. Reports send their own richer email (app/reports.py).
+EMAIL_KINDS = frozenset({"alert", "plan_ready", "reminder", "expired", "could_not_plan", "inspection", "slot_lost",
+                         "booking_confirmed", "part_ordered", "part_not_needed", "job_done"})
+
+
 def send(db: Session, *, to_kind: str, to_id: uuid.UUID, kind: str, lang: str, text: str,
          plan_id: uuid.UUID | None = None, event_id: uuid.UUID | None = None) -> Message:
     msg = Message(id=uuid.uuid4(), to_kind=to_kind, to_id=to_id, kind=kind, lang=lang, text=text,
                   plan_id=plan_id, event_id=event_id)
     db.add(msg)
+    if to_kind == "owner" and kind in EMAIL_KINDS and get_settings().resend_api_key:
+        owner = db.get(Owner, to_id)
+        if owner is not None and owner.email:
+            db.flush()  # the message row must exist before its delivery row
+            # queued here, sent by the email loop (app.reports.retry_emails): rolled back with the message
+            db.add(MessageDelivery(id=uuid.uuid4(), message_id=msg.id, channel="email", attempts=0,
+                                   payload=email_payload(owner.email, text)))
     return msg
+
+
+def email_payload(to: str, text: str) -> dict:
+    first = text.split(". ")[0].split("। ")[0].strip()
+    subject = "SPANDAN: " + (first if len(first) <= 70 else first[:67] + "...")
+    body = "".join(f"<p style='font:16px/1.5 sans-serif;margin:0 0 12px'>{html.escape(p)}</p>" for p in text.split("\n") if p)
+    return {"to": to, "subject": subject, "html": body + "<p style='font:13px sans-serif;color:#777'>Open the SPANDAN app to answer.</p>",
+            "text": text + "\n\nOpen the SPANDAN app to answer."}
 
 
 def owner_text(kind: str, lang: str, **values) -> str:

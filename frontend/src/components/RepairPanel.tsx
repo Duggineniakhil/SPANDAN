@@ -25,7 +25,7 @@ export const FAULT_NAMES: Record<string, string> = {
 };
 
 export const MESSAGE_LABEL: Record<string, string> = {
-  plan_ready: "Repair plan", reminder: "Reminder", booking_confirmed: "Booked", rejected: "Plan cancelled",
+  alert: "Alert", plan_ready: "Repair plan", reminder: "Reminder", booking_confirmed: "Booked", rejected: "Plan cancelled",
   expired: "Plan expired", slot_lost: "Slot lost", could_not_plan: "Couldn't plan", inspection: "Inspection",
   job_done: "Repair done", false_alarm: "False alarm", owner_fixed: "Fixed by you",
   part_ordered: "Part ordered", part_not_needed: "Part not needed",

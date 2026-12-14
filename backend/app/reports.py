@@ -321,6 +321,25 @@ def run_reports(db: Session, now: datetime | None = None, email: EmailClient | N
     return made
 
 
+async def email_loop(interval_s: float) -> None:
+    """Sends queued owner emails (alerts, plans, bookings) within seconds, like Telegram. Reports' own emails go
+    through the same queue. Started when RESEND_API_KEY is set."""
+    from app.db import SessionLocal
+
+    email = default_email_client()
+    while email:
+        try:
+            def _run() -> int:
+                with SessionLocal() as db:
+                    return retry_emails(db, email)
+            n = await asyncio.to_thread(_run)
+            if n:
+                log.info("sent %s owner email(s)", n)
+        except Exception:
+            log.exception("email loop failed")
+        await asyncio.sleep(interval_s)
+
+
 async def report_loop(interval_s: float) -> None:
     """Background loop started by the app (see app.main lifespan)."""
     from app.db import SessionLocal
