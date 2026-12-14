@@ -153,6 +153,9 @@ python flash.py --real     # with the ADXL345 wired
 
 ## Getting started
 
+New laptop? [SETUP.md](SETUP.md) walks through everything from installing the tools to flashing and pairing the
+sensor, step by step.
+
 **Prerequisites:** Docker, Python 3.11+, Node.js 20+. Commands below are for Windows (use `.venv/bin/` on Linux/macOS).
 
 ### 1. Backend
