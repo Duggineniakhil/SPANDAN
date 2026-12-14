@@ -5,6 +5,7 @@ import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom"
 import Dashboard from "./pages/Dashboard";
 import Landing from "./pages/Landing";
 import MachinePage from "./pages/MachinePage";
+import MechanicJoin from "./pages/MechanicJoin";
 import MechanicPage from "./pages/MechanicPage";
 import Messages from "./pages/Messages";
 import Setup from "./pages/Setup";
@@ -96,6 +97,7 @@ export default function App() {
               <Route path="/messages" element={<Messages />} />
               <Route path="/fleet" element={<Dashboard />} />
               <Route path="/mechanic" element={<MechanicPage />} />
+              <Route path="/mechanic/join" element={<MechanicJoin />} />
               {/* old addresses keep working (and keep ?view=owner) */}
               <Route path="/monitor" element={<Navigate to={{ pathname: "/machine", search: location.search }} replace />} />
               <Route path="/dashboard" element={<Navigate to="/fleet" replace />} />

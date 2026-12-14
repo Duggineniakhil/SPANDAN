@@ -832,3 +832,33 @@ p { line-height: 1.6; margin: 0; }
   .mech-picker button { min-width: 0; }
   .mech-picker button:last-child:nth-child(odd) { grid-column: 1 / -1; } /* an odd last tile spans the row: no empty gap */
 }
+
+/* ---------- mechanic sign-up (preview) ---------- */
+.join-link { display: inline-flex; gap: 6px; align-items: center; margin-top: 10px; font-family: var(--mono); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--volt-ink); }
+.join-link:hover { text-decoration: underline; }
+.join-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 8px; }
+.join-side { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
+.join-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.join-chips button { padding: 8px 12px; cursor: pointer; background: transparent; color: var(--muted); border: 1px solid var(--line-2); font: 500 0.85rem var(--display); }
+.join-chips button.on { background: var(--volt); color: var(--on-volt); border-color: var(--volt); }
+.form input[type="range"] { padding: 0; accent-color: var(--volt-ink); }
+.join-map { width: 100%; max-width: 420px; display: block; margin: 0 auto 12px; background: var(--field); border: 1px solid var(--line); }
+.join-ring { fill: none; stroke: var(--line-2); stroke-width: 0.6; stroke-dasharray: 2 3; }
+.join-radius { fill: var(--volt-soft); stroke: var(--volt-ink); stroke-width: 1; transition: r 0.25s; }
+.join-mill { fill: var(--dim); }
+.join-mill.in { fill: var(--volt-ink); }
+.join-shop { fill: var(--text); }
+.join-profile h2 { margin: 8px 0 12px; }
+.join-facts { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 8px; }
+.join-facts li { display: flex; gap: 10px; align-items: center; }
+.join-facts svg { color: var(--volt-ink); flex-shrink: 0; }
+.join-steps { margin-top: 40px; }
+.join-steps h2 { font-size: 1.3rem; margin: 0 0 16px; }
+.join-steps ol { list-style: none; margin: 0 0 12px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.join-steps li { display: grid; gap: 8px; align-content: start; position: relative; }
+.join-steps li svg { color: var(--volt-ink); }
+.join-steps li p { margin: 0; }
+.join-step-no { position: absolute; top: 14px; right: 16px; font-family: var(--mono); font-size: 0.8rem; color: var(--dim); }
+@media (max-width: 900px) { .join-grid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .join-page .row { flex-direction: column; } }
+.join-page .form label, .join-page .form input { min-width: 0; }
