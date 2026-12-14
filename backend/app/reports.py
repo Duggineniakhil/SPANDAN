@@ -28,6 +28,7 @@ log = logging.getLogger(__name__)
 CATCH_UP = {"daily": 7, "weekly": 4, "monthly": 2}  # how many finished periods back a late server still sends
 EMAIL_ATTEMPTS, EMAIL_GAP, EMAIL_MAX_AGE = 3, timedelta(minutes=5), timedelta(hours=24)
 NOT_A_FAULT = ("no_fault_found", "other")  # a repair for these did not stop a breakdown
+EMAIL_REFUSED = "Email service refused the address (in test mode it only sends to the account's own email)"
 HEALTH_STEP = 5  # health moves by this many points or more = better / worse
 
 
@@ -197,7 +198,9 @@ class ResendClient:
                        json={"from": self.sender, "to": [to], "subject": subject, "html": html, "text": text},
                        timeout=15)
         if r.status_code >= 400:
-            raise RuntimeError(f"Resend {r.status_code}: {r.text[:300]}")
+            # Resend's error text can contain the account's own email address: log the status only
+            log.warning("Resend refused an email: HTTP %s", r.status_code)
+            raise RuntimeError(EMAIL_REFUSED if r.status_code < 500 else f"Email service error (HTTP {r.status_code})")
         return r.json().get("id", "")
 
 
@@ -250,13 +253,22 @@ def retry_emails(db: Session, email: EmailClient, now: datetime | None = None) -
     """Resend unsent report emails: up to EMAIL_ATTEMPTS tries, EMAIL_GAP apart, nothing older than EMAIL_MAX_AGE.
     Returns how many went out. Commits."""
     now = now or datetime.now(UTC)
-    rows = db.execute(select(MessageDelivery, Message.to_id).join(Message, Message.id == MessageDelivery.message_id).where(
+    rows = db.execute(select(MessageDelivery.id, Message.to_id).join(Message, Message.id == MessageDelivery.message_id).where(
         MessageDelivery.channel == "email", MessageDelivery.sent_at.is_(None), MessageDelivery.payload.is_not(None),
         MessageDelivery.attempts < EMAIL_ATTEMPTS, Message.created_at >= now - EMAIL_MAX_AGE,
         or_(MessageDelivery.last_attempt_at.is_(None), MessageDelivery.last_attempt_at <= now - EMAIL_GAP))
-        .order_by(Message.created_at).with_for_update(of=MessageDelivery, skip_locked=True)).all()
-    sent = sum(_try_email(db, row, email, now, owner_id) for row, owner_id in rows)
-    db.commit()
+        .order_by(Message.created_at)).all()
+    sent = 0
+    for row_id, owner_id in rows:
+        # one email at a time: lock it, send, mark sent, commit
+        row = db.scalar(select(MessageDelivery).where(
+            MessageDelivery.id == row_id, MessageDelivery.sent_at.is_(None), MessageDelivery.attempts < EMAIL_ATTEMPTS)
+            .with_for_update(skip_locked=True))
+        if row is None:
+            db.rollback()
+            continue
+        sent += _try_email(db, row, email, now, owner_id)
+        db.commit()
     return sent
 
 

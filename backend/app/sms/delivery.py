@@ -77,22 +77,29 @@ def note_failure(db: Session, msg_id, channel: str, attempt: int, error: str) ->
 def deliver_pending(db: Session, sender: Sender, now: datetime | None = None) -> int:
     """Send unsent owner messages, oldest first. Returns how many went out. Commits."""
     now = now or now_utc()
-    msgs = db.scalars(select(Message).where(
+    ids = db.scalars(select(Message.id).where(
         Message.to_kind == "owner", Message.sent_at.is_(None), Message.send_attempts < MAX_ATTEMPTS,
-        Message.created_at >= now - MAX_AGE).order_by(Message.created_at)
-        .with_for_update(skip_locked=True)).all()
+        Message.created_at >= now - MAX_AGE).order_by(Message.created_at)).all()
     sent = 0
-    for msg in msgs:
+    for mid in ids:
+        # one message at a time: lock it, send, mark sent, commit. A failed commit can then repeat only this one.
+        msg = db.scalar(select(Message).where(Message.id == mid, Message.sent_at.is_(None),
+                                              Message.send_attempts < MAX_ATTEMPTS)
+                        .with_for_update(skip_locked=True))
+        if msg is None:  # sent or locked by another worker meanwhile
+            db.rollback()
+            continue
         owner = db.get(Owner, msg.to_id)
         msg.send_attempts += 1
         try:
             msg.external_id = sender.send(owner.phone, msg.text)
         except Exception as e:  # provider down, bad number...: retried next round, up to MAX_ATTEMPTS
             note_failure(db, msg.id, sender.channel, msg.send_attempts, str(e))
+            db.commit()
             continue
         msg.sent_at, msg.channel = now, sender.channel
+        db.commit()
         sent += 1
-    db.commit()
     return sent
 
 

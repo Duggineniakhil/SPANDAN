@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     report_hour_ist: int = 8
     report_weekday: int = 0
     report_interval_s: float = 600
+    # Silent-sensor / power-cut alerts to the owner: tick in seconds (0 = off), minutes of silence before the alert
+    alert_interval_s: float = 120
+    silent_alert_minutes: int = 30
     # "Estimated money saved" per alert caught early: a breakdown costs this much plus days of lost income
     breakdown_cost_inr: int = 8000
     breakdown_days_lost: int = 2

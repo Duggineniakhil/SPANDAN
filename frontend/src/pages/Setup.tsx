@@ -78,7 +78,7 @@ export default function Setup() {
         const device = await api.addDevice(o.id, "Web app");
         session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone, token: device.token, role: "main" });
       }
-      connect({ baseline: true }); // the shared sensor switches to the new machine and learns its baseline
+      connect(); // the shared page switches to the new machine; its Machine page then guides sensor setup
       nav("/machine");
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -103,7 +103,7 @@ export default function Setup() {
       const r = await api.pair(join.code, join.phone, join.name);
       if (!r.machine_ids.length) throw new Error("This owner has no machine yet. Add one on the first phone, then join again.");
       session.set({ ownerId: r.owner_id, machineId: r.machine_ids[0], phone: join.phone, token: r.token, role: r.role });
-      connect(); // the machine's normal is learned again on this phone (it is kept per phone)
+      connect(); // this phone only watches: the main phone learns the machine's normal
       nav("/machine");
     } catch (err) {
       setError((err as Error).message);
@@ -124,7 +124,7 @@ export default function Setup() {
         <h1>Pair a machine</h1>
         <p className="muted">
           Register the owner and the motor. SPANDAN then learns this machine's normal vibration before it starts
-          watching for faults. Until the hardware sensor is ready, a simulated sensor stands in for it.
+          watching for faults. If you have no sensor box yet, you can try the demo on the next screen.
         </p>
         <SensorArt className="art-lg" />
         <div className={`backend-pill ${backendUp ? "up" : backendUp === false ? "down" : ""}`}>
@@ -233,7 +233,7 @@ export default function Setup() {
           }}><KeyRound size={16} /> I have a code: join this owner</button>
         )}
         <button className="btn btn-primary wide" disabled={busy || backendUp === false}>
-          {busy ? <Loader2 className="spin" size={18} /> : null} {formMode === "machine" ? "Add machine and start learning" : "Save and start learning"}
+          {busy ? <Loader2 className="spin" size={18} /> : null} {formMode === "machine" ? "Add machine and continue" : "Save and continue"}
         </button>
         {hasSaved && (
           <button type="button" className="btn btn-ghost wide" onClick={() => { setMode(null); setError(null); }}>Back</button>

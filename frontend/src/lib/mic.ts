@@ -40,10 +40,8 @@ export function audioWindow(audio: Float32Array, fsIn: number, rpm: number): Win
 export const micSupported = () =>
   typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia && typeof AudioContext !== "undefined";
 
-// Collects raw samples off the audio thread (an AudioWorklet), 128 frames at a time.
-const WORKLET = `registerProcessor("spandan-tap", class extends AudioWorkletProcessor {
-  process(inputs) { const ch = inputs[0] && inputs[0][0]; if (ch) this.port.postMessage(ch.slice(0)); return true; }
-});`;
+// Collects raw samples off the audio thread (an AudioWorklet, public/mic-tap.js), 128 frames at a time.
+const WORKLET_URL = "/mic-tap.js";
 
 export interface MicEvents {
   onWindow(w: Window): void;
@@ -60,9 +58,7 @@ export class MicSensor {
       audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
     });
     const ctx = new AudioContext();
-    const url = URL.createObjectURL(new Blob([WORKLET], { type: "application/javascript" }));
-    await ctx.audioWorklet.addModule(url);
-    URL.revokeObjectURL(url);
+    await ctx.audioWorklet.addModule(WORKLET_URL);
     const src = ctx.createMediaStreamSource(stream);
     const tap = new AudioWorkletNode(ctx, "spandan-tap");
     const need = Math.round(ctx.sampleRate * WINDOW_SECONDS);

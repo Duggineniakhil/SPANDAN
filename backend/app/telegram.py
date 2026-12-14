@@ -7,11 +7,11 @@ registered owner of the linked chat only. Whatever the chat sends is data, never
 import asyncio
 import logging
 import secrets
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 import httpx
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.approval.decision import DecisionError
@@ -19,12 +19,12 @@ from app.approval.state import now_utc
 from app.audit import audit
 from app.config import Settings, get_settings
 from app.locales import text as locale_text
-from app.models import Message, MessageDelivery, Owner, TelegramLink
+from app.models import Message, MessageDelivery, Owner, Plan, TelegramLink
 from app.sms.delivery import MAX_AGE, MAX_ATTEMPTS, note_failure
 from app.sms.inbound import TextReplyResult, handle_text_reply
 
 log = logging.getLogger(__name__)
-LINK_TTL = timedelta(minutes=30)
+LINK_TTL = timedelta(minutes=15)
 
 
 class TelegramClient(Protocol):
@@ -81,7 +81,10 @@ def bot_username(settings: Settings | None = None, client: TelegramClient | None
 
 
 def new_link(db: Session, owner: Owner, now: datetime | None = None) -> TelegramLink:
-    link = TelegramLink(code=secrets.token_urlsafe(16), owner_id=owner.id, expires_at=(now or now_utc()) + LINK_TTL)
+    now = now or now_utc()
+    db.execute(update(TelegramLink).where(TelegramLink.owner_id == owner.id, TelegramLink.used_at.is_(None),
+                                          TelegramLink.expires_at > now).values(expires_at=now))  # older codes die
+    link = TelegramLink(code=secrets.token_urlsafe(16), owner_id=owner.id, expires_at=now + LINK_TTL)
     db.add(link)
     return link
 
@@ -95,12 +98,16 @@ def deliver_telegram(db: Session, client: TelegramClient, now: datetime | None =
     finished = select(MessageDelivery.id).where(
         MessageDelivery.message_id == Message.id, MessageDelivery.channel == "telegram",
         or_(MessageDelivery.sent_at.is_not(None), MessageDelivery.attempts >= MAX_ATTEMPTS))
-    msgs = db.scalars(select(Message).where(
-        Message.to_kind == "owner", Message.created_at >= now - MAX_AGE, ~finished.exists(),
-        select(Owner.id).where(Owner.id == Message.to_id, Owner.telegram_chat_id.is_not(None)).exists())
-        .order_by(Message.created_at).with_for_update(skip_locked=True)).all()
+    due = [Message.to_kind == "owner", Message.created_at >= now - MAX_AGE, ~finished.exists(),
+           select(Owner.id).where(Owner.id == Message.to_id, Owner.telegram_chat_id.is_not(None)).exists()]
+    ids = db.scalars(select(Message.id).where(*due).order_by(Message.created_at)).all()
     sent = 0
-    for msg in msgs:
+    for mid in ids:
+        # one message at a time: lock it, send, mark sent, commit
+        msg = db.scalar(select(Message).where(Message.id == mid, *due).with_for_update(skip_locked=True))
+        if msg is None:
+            db.rollback()
+            continue
         chat_id = db.get(Owner, msg.to_id).telegram_chat_id
         row = db.scalar(select(MessageDelivery).where(MessageDelivery.message_id == msg.id,
                                                       MessageDelivery.channel == "telegram"))
@@ -113,10 +120,11 @@ def deliver_telegram(db: Session, client: TelegramClient, now: datetime | None =
         except Exception as e:  # Telegram down, bot blocked...: retried next round
             row.error = str(e)[:300]
             note_failure(db, msg.id, "telegram", row.attempts, row.error)
+            db.commit()
             continue
         row.sent_at, row.error = now, None
+        db.commit()
         sent += 1
-    db.commit()
     return sent
 
 
@@ -131,7 +139,7 @@ def _reply(client: TelegramClient, chat_id: int, key: str, lang: str) -> None:
 
 def _link_chat(db: Session, client: TelegramClient, chat_id: int, code: str) -> None:
     now = now_utc()
-    link = db.get(TelegramLink, code) if code else None
+    link = db.get(TelegramLink, code, with_for_update=True) if code else None  # locked: two chats can't both use it
     if link is None or link.used_at is not None or link.expires_at <= now:
         audit(db, actor="system", action="telegram_link_refused", entity="owner",
               entity_id=link.owner_id if link else None, details={"expired_or_used": link is not None})
@@ -174,6 +182,15 @@ def handle_update(db: Session, client: TelegramClient, update: dict,
     if not body:
         _reply(client, chat_id, "telegram_connected", owner.language)
         return None
+    sent_at = msg.get("date")
+    if isinstance(sent_at, int) and db.scalar(select(Plan.id).where(
+            Plan.owner_id == owner.id, Plan.state == "pending",
+            Plan.created_at > datetime.fromtimestamp(sent_at, UTC)).limit(1)):
+        # written before the waiting plan existed: an old "yes" must not approve a newer plan
+        audit(db, actor="owner", action="telegram_stale_reply", entity="owner", entity_id=owner.id,
+              details={"sent_at": datetime.fromtimestamp(sent_at, UTC).isoformat()})
+        db.commit()
+        return None
     try:
         # same path as an SMS from the owner's registered number
         return handle_text_reply(db, owner.phone, body[:1000], channel="telegram", llm_providers=llm_providers)
@@ -181,10 +198,26 @@ def handle_update(db: Session, client: TelegramClient, update: dict,
         return None
 
 
+_plans: set[asyncio.Task] = set()  # strong references: a task nobody holds can be garbage-collected mid-run
+
+
+def _plan_task(event_id, question) -> None:
+    """Plan in a thread without blocking the poll loop: a slow LLM must not freeze Telegram replies."""
+    from app.events import plan_in_background
+
+    async def _run() -> None:
+        try:
+            await asyncio.to_thread(plan_in_background, event_id, question)
+        except Exception:
+            log.exception("planning after a telegram reply failed")
+    t = asyncio.create_task(_run())
+    _plans.add(t)
+    t.add_done_callback(_plans.discard)
+
+
 async def telegram_loop(settings: Settings | None = None) -> None:
     """Long-polls getUpdates (offset kept in memory). Started by the app when a token is set."""
     from app.db import SessionLocal
-    from app.events import plan_in_background
 
     s = settings or get_settings()
     client, offset = default_client(s), None
@@ -199,7 +232,7 @@ async def telegram_loop(settings: Settings | None = None) -> None:
                         return handle_update(db, client, u)
                 r = await asyncio.to_thread(_one)
                 if r and r.replan_event_id and s.agent_auto_plan:
-                    await asyncio.to_thread(plan_in_background, r.replan_event_id, r.question)
+                    _plan_task(r.replan_event_id, r.question)
         except Exception:
             log.exception("telegram polling failed")
             await asyncio.sleep(5)

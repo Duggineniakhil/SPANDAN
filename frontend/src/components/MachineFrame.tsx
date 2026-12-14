@@ -55,6 +55,14 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
     );
   }
   if (!state || !machine || !gw) return <Connecting />;
+  if (state.otherTab) {
+    return (
+      <div className="page center-page">
+        <h1>This machine is open in another tab</h1>
+        <p className="muted">Only one tab can watch a machine at a time. Close the other tab, then reload this one.</p>
+      </div>
+    );
+  }
   const input = inputText(state);
 
   return (
@@ -62,7 +70,7 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
       <header className="monitor-head">
         <div>
           <span className="kicker">{showSource ? `${kicker} · ${input.source}` : kicker}</span>
-          <h1>{machine.name}</h1>
+          <h1>{machine.name}{state.source === "simulated" && <span className="demo-badge" title="Readings are made up by the built-in simulator">Demo data</span>}</h1>
           <p className="muted small">{machine.motor_rpm} RPM · bearing {machine.bearing_model} · {input.cadence}</p>
         </div>
         <div className="head-actions">
@@ -74,7 +82,7 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
           )}
           {actions}
           <button className="btn btn-ghost demo-open-btn" onClick={() => setDemoOpen(true)} aria-haspopup="dialog"
-            title="Pause, go offline, re-learn or inject a fault into the simulated sensor">
+            title="Choose the sensor, pause, go offline, re-learn, or use the demo">
             <SlidersHorizontal size={16} /> Demo controls
             {demoSummary(state) && <span className="demo-state">{demoSummary(state)}</span>}
           </button>

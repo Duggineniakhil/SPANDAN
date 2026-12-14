@@ -1,5 +1,4 @@
 /** The machine: is it okay, and the repair plan. Owner view (plain words) or technical view (health, twin, plan). */
-import { motion } from "framer-motion";
 import { lazy, Suspense } from "react";
 import { useSearchParams } from "react-router-dom";
 import { HealthRing, healthColor } from "../components/Charts";
@@ -10,12 +9,11 @@ import OwnerView from "../components/OwnerView";
 import RepairPanel from "../components/RepairPanel";
 import ReportCard from "../components/ReportCard";
 import AccountCard from "../components/AccountCard";
-import LearningControls from "../components/LearningControls";
+import SetupCard from "../components/SetupCard";
 import PlanHistory from "../components/PlanHistory";
 import ReadingClock from "../components/ReadingClock";
 import RunHoursCard from "../components/RunHoursCard";
 import { Tilt } from "../components/Tilt";
-import { BASELINE_WINDOWS } from "../lib/gateway";
 import { FAULT_LABELS } from "../lib/signal";
 import { can3D } from "../three/support";
 
@@ -38,9 +36,11 @@ export default function MachinePage() {
   return (
     <MachineFrame kicker="Machine" showSource actions={viewSwitch} banner={!ownerView}>
       {({ machine, owner, gw, state }) => {
+        const setup = <SetupCard gw={gw} state={state} />;
         if (ownerView && owner) {
           return (
             <>
+              {setup}
               <OwnerView machine={machine} owner={owner} state={state} onFalseAlarm={(t, pct) => gw.applyThreshold(t, pct)}
                 onRepaired={() => void gw.afterRepair()} />
               <section className="owner-records" aria-label="Machine records">
@@ -62,6 +62,8 @@ export default function MachinePage() {
           : state.phase === "monitoring" && state.baseline && (state.scoreValue ?? 0) > state.baseline.threshold ? "Unusual vibration"
           : state.phase === "monitoring" ? "Running normally" : "Idle";
         return (
+          <>
+          {setup}
           <div className="monitor-grid">
             <Tilt className={`card health-card ${use3D ? "" : "solo"}`} max={6} lift={10}>
               <HealthRing health={learning ? null : state.health} label={learning ? "learned" : "machine health"}
@@ -69,14 +71,7 @@ export default function MachinePage() {
               <div className="status-chip" style={{ borderColor: learning ? cc.mid : healthColor(state.health, cc), color: learning ? cc.mid : healthColor(state.health, cc) }}>
                 <span className="dot" style={{ background: "currentColor" }} /> {status}
               </div>
-              {learning && (
-                <div className="progress">
-                  <motion.div className="progress-bar" animate={{ width: `${state.baselineProgress * 100}%` }} />
-                  <span>{Math.round(state.baselineProgress * BASELINE_WINDOWS)} / {BASELINE_WINDOWS} readings</span>
-                </div>
-              )}
               <ReadingClock state={state} />
-              <LearningControls gw={gw} state={state} />
               <dl className="mini-stats">
                 <div><dt>Anomaly score</dt><dd>{state.scoreValue?.toFixed(2) ?? "—"}</dd></div>
                 <div><dt>Threshold</dt><dd>{state.baseline?.threshold.toFixed(2) ?? "—"}</dd></div>
@@ -107,6 +102,7 @@ export default function MachinePage() {
             )}
 
           </div>
+          </>
         );
       }}
     </MachineFrame>

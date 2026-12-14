@@ -46,7 +46,7 @@ cd frontend && npx vitest run && npx tsc -b
   Owner phone number is changed by admin only (it approves repairs).
   Device roles: `main` (Setup phone: approves, edits, manages phones; only admin can remove it or issue a
   `role=main` code to replace it) and `member` (joined with a code: reads, plus sensor uploads in
-  `security.MEMBER_WRITES`). Undelivered owner messages are audited `message_undelivered` and counted on Fleet.
+  `security.MEMBER_WRITES`; never learning/baseline). Fleet-wide routes (`security.ADMIN_ONLY`) refuse device tokens even when an owned id is named. Undelivered owner messages are audited `message_undelivered` and counted on Fleet.
 - Owner messages reach the phone via an outbox (`app/sms/delivery.py` for Twilio, `app/telegram.py` for Telegram,
   per-channel rows in `message_deliveries`); text replies (SMS, WhatsApp, Telegram) use the same intent rules and
   `decide()` as voice and taps. A Telegram chat counts as the owner only after `/start <code>` from the app.

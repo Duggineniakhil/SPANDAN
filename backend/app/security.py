@@ -32,7 +32,10 @@ DEVICE_OPEN = ("/api/v1/voice/phrases/",)
 BODY_KEYS = ("owner_id", "machine_id")
 _ID = r"[0-9a-fA-F-]{36}"
 MEMBER_WRITES = re.compile(rf"^/api/v1/(telemetry/batch|events/anomaly"
-                           rf"|machines/{_ID}/(windows|run-log|baseline/start|baseline/complete))$")
+                           rf"|machines/{_ID}/(windows|run-log))$")  # learning (baseline) is the main phone's job
+# Never reachable with a device token, whatever ids the request names (fleet-wide or operator-only).
+ADMIN_ONLY = re.compile(r"^/api/v1/(audit|fleet|stats|sim/.*|approval/sweep)$")
+ADMIN_ONLY_POST = re.compile(r"^/api/v1/(owners|machines)$")  # onboarding
 READ_METHODS = ("GET", "HEAD", "OPTIONS")  # telemetry's body "device_id" is a sensor label, not a Device
 
 _RESOLVERS: dict[str, Callable[[Session, uuid.UUID], uuid.UUID | None]] = {
@@ -68,7 +71,7 @@ def hash_token(token: str) -> str:
 
 
 def _principal(token: str) -> Principal:
-    if secrets.compare_digest(token, get_settings().api_token):
+    if secrets.compare_digest(token.encode(), get_settings().api_token.encode()):  # bytes: non-ASCII can't 500
         return Principal()
     with SessionLocal() as db:
         dev = db.scalars(select(Device).where(Device.token_hash == hash_token(token), Device.revoked_at.is_(None))).first()
@@ -95,11 +98,14 @@ async def authorize(request: Request, creds: HTTPAuthorizationCredentials | None
     who = await run_in_threadpool(_principal, creds.credentials)
     if who.admin:
         return who
+    path = request.url.path.rstrip("/")
+    if ADMIN_ONLY.match(path) or (request.method == "POST" and ADMIN_ONLY_POST.match(path)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin token required")
     if who.role != "main" and request.method not in READ_METHODS and not MEMBER_WRITES.match(request.url.path):
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             "Only the owner's main phone can do this (approve, change details, manage phones)")
     named = [(k, v) for k, v in [*request.path_params.items(), *request.query_params.items()] if k in _RESOLVERS]
-    if request.headers.get("content-type", "").startswith("application/json"):
+    if request.headers.get("content-type", "").lower().startswith("application/json"):
         try:
             body = await request.json()
         except ValueError:

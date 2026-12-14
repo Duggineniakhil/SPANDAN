@@ -105,7 +105,7 @@ def patch_report_settings(owner_id: uuid.UUID, body: ReportSettingsIn, db: Sessi
 @router.post("/{owner_id}/telegram/link", response_model=TelegramLinkOut)
 def telegram_link(owner_id: uuid.UUID, db: Session = Depends(get_db),
                   tg: TelegramClient | None = Depends(telegram_client)) -> TelegramLinkOut:
-    """A one-time link (30 min) the owner opens in Telegram to connect their chat."""
+    """A one-time link (15 min; a new one cancels older unused ones) the owner opens in Telegram to connect their chat."""
     owner = _owner(db, owner_id)
     bot = bot_username(get_settings(), tg) if telegram_enabled() else None
     if not bot:

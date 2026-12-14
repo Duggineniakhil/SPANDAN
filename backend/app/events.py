@@ -21,6 +21,8 @@ OPEN_STATUSES = ("open", "diagnosed", "planned")
 
 def open_event(db: Session, machine: Machine, started_at: datetime, peak_score: float | None, source: str) -> tuple[AnomalyEvent, bool]:
     """Return the machine's open event (updating its peak) or create and diagnose a new one."""
+    # One lock per machine: with no event yet there is no row to lock, and two calls would both insert.
+    db.execute(select(Machine.id).where(Machine.id == machine.id).with_for_update(key_share=True))
     existing = db.scalars(
         select(AnomalyEvent).where(AnomalyEvent.machine_id == machine.id, AnomalyEvent.status.in_(OPEN_STATUSES))
         .order_by(AnomalyEvent.started_at.desc()).with_for_update()

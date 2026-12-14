@@ -924,3 +924,14 @@ p { line-height: 1.6; margin: 0; }
 /* motor temperature tile: "normal" beside it, red while running hot */
 .mini-stats dd small { margin-left: 6px; font-size: 0.7rem; color: var(--muted); font-weight: 400; }
 .mini-stats .hot dd { color: var(--bad); }
+
+/* guided first-time setup (SetupCard) and the demo badge */
+.setup-card { margin-bottom: 16px; }
+.setup-steps { list-style: decimal; margin: 14px 0 0; padding-left: 22px; display: flex; flex-direction: column; gap: 16px; }
+.setup-step { display: flex; flex-direction: column; gap: 6px; opacity: 0.55; }
+.setup-step.active, .setup-step.done { opacity: 1; }
+.setup-step b { display: inline-flex; align-items: center; gap: 6px; }
+.setup-step.done b { color: var(--volt-ink); }
+.setup-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 4px; }
+.link-btn { background: none; border: 0; padding: 0; color: var(--volt-ink); font: inherit; text-decoration: underline; cursor: pointer; }
+.demo-badge { display: inline-block; margin-left: 10px; padding: 3px 8px; border: 1px solid var(--volt-ink); background: var(--volt-soft); color: var(--volt-ink); font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.08em; text-transform: uppercase; vertical-align: middle; }

@@ -124,11 +124,13 @@ interface Characteristic extends EventTarget {
   readValue(): Promise<DataView>;
 }
 interface Device extends EventTarget {
+  id?: string;
   name?: string;
   gatt?: { connected: boolean; connect(): Promise<Server>; disconnect(): void };
+  watchAdvertisements?(o?: { signal?: AbortSignal }): Promise<void>;
 }
 interface Server { getPrimaryService(uuid: string): Promise<{ getCharacteristic(uuid: string): Promise<Characteristic> }> }
-type Bluetooth = { requestDevice(o: unknown): Promise<Device> };
+type Bluetooth = { requestDevice(o: unknown): Promise<Device>; getDevices?(): Promise<Device[]> };
 const bluetooth = (): Bluetooth | undefined => (globalThis.navigator as unknown as { bluetooth?: Bluetooth } | undefined)?.bluetooth;
 
 /** What the phone tells the sensor box to show (firmware include/panel.h). */
@@ -155,20 +157,48 @@ export class BleSensor {
   /** Motor temperature from the box's DS18B20 (°C, from its STATUS), or null with no probe / older firmware. */
   temperatureC: number | null = null;
   private boxState: string | null = null; // last STATE sent; sent again after a reconnect
+  private sending = true; // false after Pause: a reconnect must not start the readings again
   private constructor(private device: Device, rpm: number, private ev: SensorEvents) {
     this.assembler = new WindowAssembler(rpm);
     device.addEventListener("gattserverdisconnected", () => { ev.onConnection(false); void this.reconnect(); });
   }
 
   get name() { return this.device.name ?? NAME_PREFIX; }
+  get id() { return this.device.id; }
 
-  /** Opens the browser's device picker (must be called from a tap). */
-  static async pair(rpm: number, ev: SensorEvents): Promise<BleSensor> {
+  /** Opens the browser's device picker (must be called from a tap). `onlyName` shows just the box paired before. */
+  static async pair(rpm: number, ev: SensorEvents, onlyName?: string): Promise<BleSensor> {
     const bt = bluetooth();
     if (!bt) throw new Error("This browser has no Bluetooth. Use Chrome on Android or a laptop.");
-    const device = await bt.requestDevice({ filters: [{ namePrefix: NAME_PREFIX }], optionalServices: [SERVICE_UUID] });
+    const device = await bt.requestDevice({ filters: [onlyName ? { name: onlyName } : { namePrefix: NAME_PREFIX }], optionalServices: [SERVICE_UUID] });
     const s = new BleSensor(device, rpm, ev);
     await s.open();
+    return s;
+  }
+
+  /** After a page reload: connect a box the user already allowed, with no picker and no tap. Returns null when the
+   *  browser cannot do that (no getDevices) or the box is not found; the page then asks for a tap. */
+  static async restore(rpm: number, ev: SensorEvents, id: string): Promise<BleSensor | null> {
+    const device = (await bluetooth()?.getDevices?.())?.find((d) => d.id === id);
+    if (!device) return null;
+    const s = new BleSensor(device, rpm, ev);
+    try {
+      await s.open();
+    } catch (first) {
+      if (!device.watchAdvertisements) { s.stopped = true; throw first; }
+      // Not connectable right now (out of range?): wait up to 15 s for it to be heard, then try once more.
+      const ctl = new AbortController();
+      const heard = new Promise<void>((ok, no) => {
+        device.addEventListener("advertisementreceived", () => ok(), { once: true });
+        setTimeout(() => no(first), 15_000);
+      });
+      try {
+        await device.watchAdvertisements({ signal: ctl.signal });
+        await heard;
+        ctl.abort();
+        await s.open();
+      } catch (e) { ctl.abort(); s.stopped = true; throw e; }
+    }
     return s;
   }
 
@@ -195,7 +225,7 @@ export class BleSensor {
       await statusChr.startNotifications().catch(() => undefined);
     } catch { /* older firmware or unreadable status: treat it as a real sensor */ }
     const control = await service.getCharacteristic(CONTROL_UUID);
-    await control.writeValue(new TextEncoder().encode("START"));
+    await control.writeValue(new TextEncoder().encode(this.sending ? "START" : "STOP")); // paused stays paused
     if (this.periodS !== null) await control.writeValue(new TextEncoder().encode(`SET_PERIOD ${this.periodS}`));
     if (this.boxState !== null) await control.writeValue(new TextEncoder().encode(this.boxState)).catch(() => undefined);
     this.control = control;
@@ -232,6 +262,7 @@ export class BleSensor {
 
   /** Pause / resume the node's readings (STOP / START). START also takes a reading straight away. */
   async setSending(on: boolean) {
+    this.sending = on;
     await this.control?.writeValue(new TextEncoder().encode(on ? "START" : "STOP"));
   }
 

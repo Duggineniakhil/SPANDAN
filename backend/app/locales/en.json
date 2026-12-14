@@ -50,7 +50,10 @@
     "telegram_connected": "Connected. SPANDAN messages and reports will now come here. You can also reply yes or no to a repair plan here.",
     "telegram_help": "This chat is not connected. Open the SPANDAN app and tap Connect Telegram.",
     "telegram_code_invalid": "This link has expired or was already used. Open the SPANDAN app and tap Connect Telegram again.",
-    "alert": "{machine} is vibrating unusually. The sensor's guess: {fault}. We are preparing a repair plan and will send it here soon."
+    "alert": "{machine} is vibrating unusually. The sensor's guess: {fault}. We are preparing a repair plan and will send it here soon.",
+    "sensor_silent": "{machine} sensor has sent nothing for {minutes} minutes. Check the phone near the machine is on, the app is open and Bluetooth is on.",
+    "sensor_back": "{machine} sensor is sending data again.",
+    "power_cut": "Power was cut at {machine} from {from} to {to} ({minutes} min)."
   },
   "faults": {
     "bearing_outer": "bearing outer-race wear",

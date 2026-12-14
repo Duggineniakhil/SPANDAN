@@ -53,6 +53,26 @@ def test_device_cannot_reach_another_owner(client, owner, machine, other_machine
 def test_admin_routes_refuse_device_tokens(client, owner, method, path):
     _, phone = _device(client, owner["id"])
     assert getattr(phone, method)(path).status_code == 403
+    # naming its own owner must not unlock an admin route
+    assert getattr(phone, method)(f"{path}?owner_id={owner['id']}").status_code == 403
+
+
+def test_device_cannot_register_a_machine(client, owner):
+    _, phone = _device(client, owner["id"])
+    r = phone.post("/api/v1/machines", json={"owner_id": owner["id"], "name": "x", "sensor_id": "s-x"})
+    assert r.status_code == 403
+
+
+def test_mixed_case_json_content_type_is_still_checked(client, owner, other_machine):
+    _, phone = _device(client, owner["id"])
+    r = phone.post("/api/v1/telemetry/batch", content=f'{{"device_id":"p","machine_id":"{other_machine['id']}","rows":[]}}',
+                   headers={"Content-Type": "Application/JSON"})
+    assert r.status_code == 403
+
+
+def test_non_ascii_token_is_401_not_500(owner):
+    r = TestClient(app).get("/api/v1/fleet", headers={"Authorization": "Bearer tökén".encode("latin-1")})
+    assert r.status_code == 401
 
 
 def test_revoked_device_is_locked_out(client, owner):
@@ -126,7 +146,8 @@ def test_member_phone_watches_and_runs_the_sensor_but_cannot_act(client, owner, 
     assert son.get(f"/api/v1/machines/{machine['id']}").status_code == 200
     assert son.post("/api/v1/telemetry/batch", json={"device_id": "p", "machine_id": machine["id"],
                                                      "rows": rows(NORMAL, 1)}).status_code == 200
-    assert son.post(f"/api/v1/machines/{machine['id']}/baseline/start").status_code in (200, 409)
+    # learning is the main phone's job: a joined phone can't reset the machine
+    assert son.post(f"/api/v1/machines/{machine['id']}/baseline/start").status_code == 403
     # no acting for the owner
     no = [son.patch(f"/api/v1/owners/{owner['id']}", json={"name": "x"}),
           son.patch(f"/api/v1/machines/{machine['id']}", json={"name": "x"}),

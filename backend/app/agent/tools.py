@@ -15,6 +15,7 @@ from sqlalchemy import any_, select
 from sqlalchemy.orm import Session
 
 from app.locales import LOCALES
+from app.approval.messages import fmt_when
 from app.approval.state import transition
 from app.audit import audit
 from app.analytics.temperature import temperature_context
@@ -250,6 +251,16 @@ def check_mechanic_availability(ctx: AgentContext, slot_id: str) -> dict:
     return {"slot_id": slot_id, "available": free, "mechanic_reply": mechanic_reply(mech.name, free, _ist(slot.start_at))}
 
 
+def _pin_facts(text: str, total: int, start: datetime, lang: str, allowed: set[int]) -> str:
+    """The owner approves the stored total and slot, not the model's words: a rupee amount that is none of the
+    plan's own figures is replaced by the real total, and one server-built line (amount, date, time) is added."""
+    def fix(m: re.Match) -> str:
+        return m.group(0) if int(m.group(2).replace(",", "")) in allowed else f"{m.group(1)}{total}"
+
+    text = re.sub(r"(₹\s?|Rs\.?\s?)(\d[\d,]*)", fix, text)
+    return f"{text}\n₹{total}, {fmt_when(start, lang)}"
+
+
 def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str, summary_en: str, voice_script: str) -> dict:
     if ctx.plan_id:
         raise ToolError("A plan has already been submitted for this event.")
@@ -359,6 +370,9 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
         "outside_idle_hours": outside_idle,
     })
     actions.append({"type": "schedule_downtime", "start": slot.start_at.isoformat(), "end": slot.end_at.isoformat()})
+
+    text = _pin_facts(text, total, slot.start_at, lang,
+                      allowed={total, part_cost, mech.rate_inr, quote.unit_price_inr if quote else 0})
 
     d = ctx.diagnosis
     plan_json = {

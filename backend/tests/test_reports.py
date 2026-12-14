@@ -133,7 +133,7 @@ def test_report_numbers(owner, machine):
         e_ok = add_event(db, mid, at(date(2026, 12, 1)), "resolved")
         add_event(db, mid, at(date(2026, 12, 2)), "false_alarm")
         add_event(db, mid, at(date(2026, 12, 3)), "diagnosed")
-        add_event(db, mid, at(date(2026, 12, 8)), "open")  # next week
+        add_event(db, mid, at(date(2026, 12, 8)), "resolved")  # next week (one open alert per machine)
         add_repair(db, mid, at(date(2026, 12, 1)), cost=200, event=e_ok)
         db.commit()
         rep = load(db, owner, machine)

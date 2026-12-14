@@ -21,6 +21,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -153,7 +154,9 @@ class RunLogRecord(Base):
 
 class AnomalyEvent(Base):
     __tablename__ = "anomaly_events"
-    __table_args__ = (CheckConstraint(_in("status", EVENT_STATUSES), name="status_valid"),)
+    __table_args__ = (CheckConstraint(_in("status", EVENT_STATUSES), name="status_valid"),
+                      Index("uq_events_one_open_per_machine", "machine_id", unique=True,
+                            postgresql_where=text("status IN ('open', 'diagnosed', 'planned')")))
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     machine_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("machines.id"), index=True)
@@ -257,7 +260,9 @@ class Quote(Base):
 
 class Plan(Base):
     __tablename__ = "plans"
-    __table_args__ = (CheckConstraint(_in("state", PLAN_STATES), name="state_valid"),)
+    __table_args__ = (CheckConstraint(_in("state", PLAN_STATES), name="state_valid"),
+                      Index("uq_plans_one_live_per_event", "event_id", unique=True,
+                            postgresql_where=text("state IN ('draft', 'pending', 'approved')")))
 
     id: Mapped[uuid.UUID] = _uuid_pk()
     event_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("anomaly_events.id"), index=True)
@@ -276,11 +281,12 @@ class Plan(Base):
 
 class Job(Base):
     __tablename__ = "jobs"
-    __table_args__ = (CheckConstraint(_in("status", JOB_STATUSES), name="status_valid"),
+    __table_args__ = (Index("uq_jobs_plan", "plan_id", unique=True),
+                      CheckConstraint(_in("status", JOB_STATUSES), name="status_valid"),
                       CheckConstraint(_in("part_status", PART_STATUSES), name="part_status_valid"))
 
     id: Mapped[uuid.UUID] = _uuid_pk()
-    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id"), index=True)
+    plan_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("plans.id"))
     mechanic_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mechanics.id"))
     slot_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mechanic_slots.id"))
     status: Mapped[str] = mapped_column(String(10), default="scheduled")

@@ -7,12 +7,10 @@ import { BellOff, Bot, CalendarCheck, CircleAlert, Hourglass, PhoneCall, ShieldC
 import { useEffect, useState } from "react";
 import { HealthRing } from "./Charts";
 import { FixForm } from "./MaintenanceCard";
-import LearningControls from "./LearningControls";
 import NextSteps from "./NextSteps";
 import { FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
 import { api, isMainPhone, type EventDetail, type Machine, type MechanicContact, type Owner, type Plan, type PlanAction } from "../lib/api";
 import { BASELINE_WINDOWS, type GatewayState } from "../lib/gateway";
-import { useMachine } from "../lib/machine";
 import ServerNote from "./ServerNote";
 
 type Tone = "ok" | "learning" | "warn" | "bad" | "done";
@@ -71,7 +69,6 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
   machine: Machine; owner: Owner; state: GatewayState; onFalseAlarm: (threshold: number, raisePct: number) => void; onRepaired: () => void;
 }) {
   const { event, messages, error, refresh } = useCloud(machine.id, owner.id);
-  const { gw } = useMachine();
   const [busy, setBusy] = useState<"approve" | "reject" | "replan" | "false_alarm" | null>(null);
   const [contact, setContact] = useState<MechanicContact | undefined>(undefined);
   const [notice, setNotice] = useState<string | null>(null);
@@ -194,7 +191,6 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
           <span className="kicker"><Icon size={14} /> {status.label ?? LABEL[status.tone]}</span>
           <h2>{status.title}</h2>
           <p>{status.detail}</p>
-          {gw && <LearningControls gw={gw} state={state} />}
           {state.sensorSilent && status.title !== "The sensor has stopped sending" && (
             <p className="owner-offline"><Unplug size={15} /> The sensor has stopped sending readings. Check its clip, cable and battery.</p>
           )}

@@ -1,4 +1,5 @@
 """Plan state machine (doc 06 §5). Every transition is checked and audited."""
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
@@ -37,7 +38,7 @@ def transition(db: Session, plan: Plan, to: str, *, actor: str, details: dict[st
 def release_slot(db: Session, plan: Plan) -> bool:
     """Free the slot this plan was holding (only if it is still held for this plan's event)."""
     slot_id = next((a["slot_id"] for a in plan.plan.get("actions", []) if a["type"] == "book_mechanic"), None)
-    slot = db.get(MechanicSlot, slot_id, with_for_update=True) if slot_id else None
+    slot = db.get(MechanicSlot, uuid.UUID(slot_id), with_for_update=True, populate_existing=True) if slot_id else None
     if slot is None or slot.status != "held" or slot.held_for_event_id != plan.event_id:
         return False
     slot.status, slot.held_for_event_id, slot.held_until = "free", None, None

@@ -44,7 +44,7 @@ def fmt_when(iso: str | datetime, lang: str = "en") -> str:
 # Owner messages that also go by email (when the owner saved an address and RESEND_API_KEY is set): the ones that
 # need the owner to know or act. Reports send their own richer email (app/reports.py).
 EMAIL_KINDS = frozenset({"alert", "plan_ready", "reminder", "expired", "could_not_plan", "inspection", "slot_lost",
-                         "booking_confirmed", "part_ordered", "part_not_needed", "job_done"})
+                         "booking_confirmed", "part_ordered", "part_not_needed", "job_done", "sensor_silent"})
 
 
 def send(db: Session, *, to_kind: str, to_id: uuid.UUID, kind: str, lang: str, text: str,

@@ -35,7 +35,7 @@ describe("offline readings survive a reload", () => {
     const before = new Gateway("m1", 2880, 1000, store);
     await before.ready;
     before.setOnline(false);
-    await before.startBaseline(false);
+    await before.useSimulator(); // nothing is simulated until the demo is chosen
     before.pause();
     const tick = (before as unknown as { tick(): Promise<void> }).tick.bind(before);
     await tick(); await tick(); await tick();

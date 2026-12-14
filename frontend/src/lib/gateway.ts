@@ -7,7 +7,7 @@
 import { ApiError, api, type BatchResult, type TelemetryRow } from "./api";
 import { AlertRule, HotRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, medianTemp, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
-import { BleSensor, type BoxState } from "./ble";
+import { BleSensor, type BoxState, type SensorEvents } from "./ble";
 import type { RunLogRow } from "./runlog";
 import { MicSensor } from "./mic";
 import { FS, generateWindow, type FaultType, type Window } from "./signal";
@@ -17,9 +17,11 @@ export const BASELINE_WINDOWS = 30;
 /** The real sensor sends a reading every 15 s while learning (30 readings ≈ 7.5 min), then one a minute. */
 export const LEARN_PERIOD_S = 15;
 export const MONITOR_PERIOD_S = 60;
+const REPORT_RETRY_MS = 30_000;
 
 /** Where readings come from and how often, in words for the page headers. */
 export function inputText(s: Pick<GatewayState, "source" | "phase" | "testBoard" | "fault">): { source: string; cadence: string } {
+  if (s.source === "none") return { source: "no sensor yet", cadence: "waiting for a sensor" };
   if (s.source === "bluetooth") {
     return { source: s.testBoard ? "Bluetooth test board" : "Bluetooth sensor", cadence: s.phase === "baseline" ? `1 reading every ${LEARN_PERIOD_S} s while learning`
       : s.testBoard && s.fault !== "none" ? `1 reading every ${LEARN_PERIOD_S} s while a test fault is on` : "1 reading/minute" };
@@ -60,7 +62,7 @@ export class SilenceWatch {
 
 export type Phase = "idle" | "baseline" | "monitoring";
 /** Where readings come from: the built-in simulator, or the real ESP32 node over Bluetooth (doc 03). */
-export type Source = "simulated" | "bluetooth" | "microphone";
+export type Source = "none" | "simulated" | "bluetooth" | "microphone";
 /** The real sensor sends one 10 s window a minute: silent after 5 minutes without one (doc 03 §4). */
 export const BLE_SILENT_AFTER_MS = 5 * 60_000;
 /** The microphone sends a window every 2 s; 10 s without one means it stopped (permission, another app). */
@@ -85,7 +87,10 @@ export interface GatewayState {
   running: boolean;
   online: boolean;
   sensorConnected: boolean;      // demo control: the clip-on sensor is plugged in and sending
-  source: Source;
+  source: Source;                // "none" until the user picks a sensor or the demo: nothing is simulated by itself
+  main: boolean;                 // the owner's main phone: only it learns the baseline (member phones just watch)
+  otherTab: boolean;             // this machine is already open in another tab of this browser
+  needsReconnect: boolean;       // a sensor was paired before, it is not linked, and a tap is needed to connect it
   sensorName: string | null;     // the paired Bluetooth node, e.g. SPANDAN-1A2B
   bleLinked: boolean;            // Bluetooth link up right now (it reconnects by itself)
   testBoard: boolean;            // the paired node has no accelerometer: it makes its own signal and takes faults
@@ -136,6 +141,17 @@ export class Gateway {
   private syncing = false;
   private sinceResend = 0;
   private pendingReport: { startedAt: string; peak: number; windows: number[][] } | null = null;
+  private reporting = false;                       // one anomaly report in flight at a time
+  private reportTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingComplete: { threshold: number; model_version: string } | null; // baseline not yet accepted by the server
+  private completing = false;
+  private completeTries = 0;
+  private completeTimer: ReturnType<typeof setTimeout> | null = null;
+  private serverState = ""; // the machine's state on the server, as last seen
+  private wake: { release(): Promise<void>; addEventListener(t: string, f: () => void): void } | null = null;
+  private releaseLock: (() => void) | null = null;
+  private waking = false;
+  private disposed = false;
   private recent: Float64Array[] = []; // last raw windows (radial axis): sent with an alert for diagnosis
   private silence: SilenceWatch;
   private ble: BleSensor | null = null;
@@ -144,7 +160,11 @@ export class Gateway {
   /** The device's real network (browser online/offline events) and the demo switch that can force offline. */
   private netUp = typeof navigator === "undefined" || navigator.onLine !== false;
   private forcedOffline = false;
-  private onNetwork = () => { this.netUp = navigator.onLine; this.applyOnline(); };
+  private onNetwork = () => {
+    this.netUp = navigator.onLine; this.applyOnline();
+    if (this.netUp) void this.completeOnServer();
+  };
+  private onVisible = () => { if (document.visibilityState === "visible") void this.syncWake(); };
   private writes: Promise<void> = Promise.resolve(); // store writes, in order
   /** Resolves once readings left unsent by an earlier session are back in the queue. */
   readonly ready: Promise<void>;
@@ -152,12 +172,13 @@ export class Gateway {
   state: GatewayState;
 
   constructor(private machineId: string, private rpm: number, private intervalMs = 1000,
-              private store: ReadingStore = deviceStore()) {
-    const saved = loadBaseline(machineId, "simulated"); // the page always starts on the simulator
+              private store: ReadingStore = deviceStore(), private main = true) {
+    this.pendingComplete = loadPending(machineId);
+    if (this.pendingComplete) this.baselineOnServer = false;
     this.silence = new SilenceWatch(SILENT_AFTER_READINGS * intervalMs, Date.now());
     this.state = {
-      phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "simulated", sensorName: null, bleLinked: false, testBoard: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
-      windowCount: 0, lastReadingAt: null, baselineProgress: 0, baseline: saved, lastWave: null, spectrum: null,
+      phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "none", main, otherTab: false, needsReconnect: false, sensorName: null, bleLinked: false, testBoard: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
+      windowCount: 0, lastReadingAt: null, baselineProgress: 0, baseline: null, lastWave: null, spectrum: null,
       envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, temperatureC: null, hot: false, contributors: [],
       history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [],
     };
@@ -166,6 +187,59 @@ export class Gateway {
       window.addEventListener("online", this.onNetwork);
       window.addEventListener("offline", this.onNetwork);
     }
+    if (typeof document !== "undefined") document.addEventListener("visibilitychange", this.onVisible);
+  }
+
+  /** Called once by the page after the machine is loaded: takes this tab's lock, then goes back to the sensor
+   *  the user chose last time (demo, or the remembered Bluetooth box). With no choice yet it waits for one. */
+  async init(serverState: string): Promise<void> {
+    this.serverState = serverState;
+    // one more try after a moment: a tab or gateway closed a second ago may not have let go of the lock yet
+    if (!(await this.acquireLock()) && !(await new Promise((r) => setTimeout(r, 250)).then(() => this.acquireLock()))) {
+      this.set({ otherTab: true });
+      return;
+    }
+    void this.ready.then(() => this.completeOnServer());
+    const src = loadSource(this.machineId);
+    const known = loadSensor(this.machineId);
+    if (src === "simulated") {
+      this.useSource("simulated", SILENT_AFTER_READINGS * this.intervalMs);
+      await this.settle(false);
+    } else if (src === "bluetooth" && known) {
+      this.useSource("bluetooth", BLE_SILENT_AFTER_MS);
+      this.set({ sensorName: known.name });
+      await this.settle(false);
+      await this.restoreBluetooth(known.id);
+    }
+  }
+
+  /** Only one tab per browser runs a machine's gateway (two would upload the same sensor twice). */
+  private acquireLock(): Promise<boolean> {
+    const locks = typeof navigator === "undefined" ? undefined : (navigator as { locks?: LockManager }).locks;
+    if (!locks) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      void locks.request(`spandan-gateway-${this.machineId}`, { ifAvailable: true }, (lock) => {
+        resolve(!!lock);
+        return lock ? new Promise<void>((release) => { this.releaseLock = release; }) : undefined;
+      });
+    });
+  }
+
+  /** Switch to `source`: its own saved baseline, a fresh silence watch. Nothing is learned or started here. */
+  private useSource(source: Exclude<Source, "none">, silentAfterMs: number) {
+    this.silence = new SilenceWatch(silentAfterMs, Date.now());
+    this.set({ source, baseline: loadBaseline(this.machineId, source), windowCount: 0, sensorSilent: false, silentSince: null, needsReconnect: false });
+  }
+
+  /** After a source is picked. Main phone: learn when the server wants a new baseline, or (the user tapped) when
+   *  there is none yet. Otherwise use the saved baseline. Member phone, or no baseline and no tap: just watch. */
+  private async settle(userAction: boolean) {
+    const serverLearning = this.serverState === "baseline" && !this.pendingComplete;
+    if (this.main && (serverLearning || (userAction && !this.state.baseline))) { await this.startBaseline(); return; }
+    if (this.state.baseline && !serverLearning) { this.resume(); return; }
+    this.set({ phase: "idle" });
+    this.start();
+    if (!this.main) this.log("info", "Learning is done on the main phone. This phone only watches.");
   }
 
   /** Readings saved on this device but never uploaded (tab closed, reload, phone died while offline)
@@ -215,6 +289,7 @@ export class Gateway {
   /** The mechanic's job card is in: the motor is repaired and the server has already started a new
    *  baseline (M1-27), so clear the simulated fault and learn normal vibration again. */
   async afterRepair() {
+    if (!this.main) return; // the main phone relearns; this one only watches
     this.injectFault("none", this.state.progressive); // the test board, if paired, sends a healthy signal again
     this.log("ok", "Job card received: repaired. Learning the machine's new normal vibration.");
     await this.startBaseline(false);
@@ -228,7 +303,14 @@ export class Gateway {
     this.lastStateCheck = now;
     try {
       const h = await api.machineHealth(this.machineId);
-      if (h.state === "baseline" && this.state.phase === "monitoring" && this.baselineOnServer) await this.afterRepair();
+      this.serverState = h.state;
+      if (h.state === "baseline" && this.state.phase === "monitoring" && this.baselineOnServer) {
+        if (this.main) await this.afterRepair();
+        else { // repaired: the old normal no longer fits. The main phone learns the new one.
+          this.set({ phase: "idle", baseline: null, alertActive: false, hot: false });
+          this.log("info", "Machine repaired. The main phone is learning its new normal; this phone only watches.");
+        }
+      }
     } catch {
       // offline or server down: check again after the next upload
     }
@@ -246,9 +328,17 @@ export class Gateway {
   }
 
   async startBaseline(tellServer = true) {
+    if (!this.main || this.state.otherTab) { // a member phone never starts or finishes learning: it would reset the machine
+      this.log("info", "Learning is done on the main phone.");
+      return;
+    }
     if (this.paused) this.ble?.setSending(true).catch(() => {});
     this.paused = false;
     this.baselineOnServer = false;
+    this.setPending(null); // learning that never reached the server is replaced by this new one
+    this.pendingReport = null; // an alert from before a repair must not be reported against the repaired machine
+    if (this.reportTimer) { clearTimeout(this.reportTimer); this.reportTimer = null; }
+    clearBaseline(this.machineId, this.state.source);
     this.baselineSamples = [];
     this.alertRule = new AlertRule(3);
     this.hotRule = new HotRule(3);
@@ -259,6 +349,7 @@ export class Gateway {
     if (tellServer) {
       try {
         await api.startBaseline(this.machineId);
+        this.serverState = "baseline";
       } catch (e) {
         // 409 while the server is already learning (reload, pairing or re-learn mid-way): it is where we want it
         if (!(e instanceof ApiError && e.status === 409 && (await this.serverLearning())))
@@ -288,6 +379,7 @@ export class Gateway {
     this.silence.restart(Date.now()); // time spent paused is not sensor silence
     this.timer = setInterval(() => void this.tick(), this.intervalMs);
     this.set({ running: true });
+    void this.syncWake();
   }
 
   /** The user's Pause: stops every input — the simulator's timer and the Bluetooth sensor (STOP) — and ignores
@@ -308,6 +400,7 @@ export class Gateway {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.set({ running: false });
+    void this.syncWake();
   }
 
   /** Resolves when every reading so far is saved on the device. */
@@ -316,7 +409,22 @@ export class Gateway {
   /** Pair the real sensor (opens the browser's Bluetooth picker; call from a tap). Its vibration differs from
    *  the simulator's, so the machine's normal is learned again from real readings. */
   async connectBluetooth() {
-    const ble = await BleSensor.pair(this.rpm, {
+    if (this.state.otherTab) throw new Error("This machine is open in another tab.");
+    const known = loadSensor(this.machineId);
+    const ble = await BleSensor.pair(this.rpm, this.bleEvents(), known?.name);
+    if (known && known.name !== ble.name) clearBaseline(this.machineId, "bluetooth"); // a different box: its normal is its own
+    this.stopInputs();
+    this.ble = ble;
+    this.useSource("bluetooth", BLE_SILENT_AFTER_MS);
+    this.set({ sensorName: ble.name, testBoard: ble.testBoard, sensorConnected: true, fault: "none", severity: 0 });
+    saveSensor(this.machineId, { id: ble.id ?? "", name: ble.name });
+    saveSource(this.machineId, "bluetooth");
+    this.log("info", `Paired ${ble.name}.`);
+    await this.settle(true); // the same box with a saved normal carries on; a new one learns
+  }
+
+  private bleEvents(): SensorEvents {
+    return {
       onWindow: (w) => void this.ingest(w, { temperatureC: this.ble?.temperatureC ?? null }),
       onDropped: (id, reason) => {
         this.set({ droppedWindows: this.state.droppedWindows + 1 });
@@ -327,14 +435,25 @@ export class Gateway {
         this.set({ bleLinked: up });
         this.log(up ? "ok" : "error", up ? "Sensor connected over Bluetooth." : "Bluetooth link lost; reconnecting…");
       },
-      onRunLog: (rows) => this.uploadRunLog(ble.name, rows),
-    });
-    this.stopInputs();
-    this.ble = ble;
-    this.silence = new SilenceWatch(BLE_SILENT_AFTER_MS, Date.now());
-    this.set({ windowCount: 0, source: "bluetooth", sensorName: ble.name, testBoard: ble.testBoard, sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
-    this.log("info", `Paired ${ble.name}. Learning this machine's normal vibration from the real sensor.`);
-    await this.startBaseline();
+      onRunLog: (rows) => this.uploadRunLog(this.ble?.name ?? this.state.sensorName ?? "SPANDAN", rows),
+    };
+  }
+
+  /** After a reload: connect the remembered box again without a tap, if the browser allows it. Otherwise the page
+   *  shows a "Reconnect sensor" button (Web Bluetooth needs a tap to open its picker). */
+  private async restoreBluetooth(id: string) {
+    try {
+      const ble = await BleSensor.restore(this.rpm, this.bleEvents(), id);
+      if (!ble) { this.set({ needsReconnect: true }); return; }
+      if (this.disposed || this.state.source !== "bluetooth") { ble.disconnect(); return; }
+      this.ble = ble;
+      this.set({ testBoard: ble.testBoard, sensorName: ble.name });
+      this.sensorPeriod(this.state.phase === "baseline" ? LEARN_PERIOD_S : MONITOR_PERIOD_S);
+      this.tellBox();
+    } catch (e) {
+      this.set({ needsReconnect: true });
+      this.log("error", bleErrorText(e) ?? "Could not reach the sensor.");
+    }
   }
 
   /** Minute records the sensor kept while the phone was away (run-hours, power cuts). Returns the highest seq the
@@ -367,10 +486,11 @@ export class Gateway {
     this.stopInputs();
     this.mic = mic;
     this.recent = [];
-    this.silence = new SilenceWatch(MIC_SILENT_AFTER_MS, Date.now());
-    this.set({ windowCount: 0, source: "microphone", sensorName: "Phone microphone", sensorConnected: true, sensorSilent: false, silentSince: null, fault: "none", severity: 0 });
-    this.log("info", "Listening with the phone's microphone. Learning this machine's normal sound; no audio leaves the phone.");
-    await this.startBaseline();
+    this.useSource("microphone", MIC_SILENT_AFTER_MS);
+    this.set({ sensorName: "Phone microphone", bleLinked: false, testBoard: false, sensorConnected: true, fault: "none", severity: 0 });
+    saveSource(this.machineId, null); // the microphone needs a tap every time, so it is not remembered
+    this.log("info", "Listening with the phone's microphone. No audio leaves the phone.");
+    await this.settle(true);
   }
 
   private stopInputs() {
@@ -380,16 +500,45 @@ export class Gateway {
     this.mic = null;
   }
 
-  /** Back to the simulated sensor (demo without hardware). */
+  /** The demo (no hardware). Only runs when the user picks it, and is remembered for this machine. */
   async useSimulator() {
+    if (this.state.otherTab) return;
     this.stopInputs();
-    this.silence = new SilenceWatch(SILENT_AFTER_READINGS * this.intervalMs, Date.now());
-    this.set({ windowCount: 0, source: "simulated", sensorName: null, bleLinked: false, testBoard: false, sensorSilent: false, silentSince: null });
-    this.log("info", "Using the simulated sensor.");
-    await this.startBaseline();
+    this.useSource("simulated", SILENT_AFTER_READINGS * this.intervalMs);
+    this.set({ sensorName: null, bleLinked: false, testBoard: false, fault: "none", severity: 0 });
+    saveSource(this.machineId, "simulated");
+    this.log("info", "Using demo data. Nothing here comes from a real machine.");
+    void this.syncWake();
+    await this.settle(true);
+  }
+
+  /** Keeps the screen on while a real sensor is being watched (a locked phone stops the page). */
+  private async syncWake() {
+    const wl = typeof navigator === "undefined" ? undefined : (navigator as { wakeLock?: { request(t: "screen"): Promise<NonNullable<Gateway["wake"]>> } }).wakeLock;
+    if (!wl) return;
+    const want = !this.disposed && this.timer !== null && (this.state.source === "bluetooth" || this.state.source === "microphone");
+    if (!want) {
+      const w = this.wake;
+      this.wake = null;
+      await w?.release().catch(() => undefined);
+      return;
+    }
+    if (this.wake || this.waking) return;
+    this.waking = true;
+    try {
+      const w = await wl.request("screen");
+      w.addEventListener("release", () => { if (this.wake === w) this.wake = null; });
+      if (this.disposed) await w.release().catch(() => undefined);
+      else this.wake = w;
+    } catch { /* refused (low battery, hidden page): monitoring still works */ } finally { this.waking = false; }
   }
 
   dispose() {
+    this.disposed = true;
+    if (typeof document !== "undefined") document.removeEventListener("visibilitychange", this.onVisible);
+    for (const t of [this.completeTimer, this.reportTimer]) if (t) clearTimeout(t);
+    this.releaseLock?.();
+    void this.syncWake();
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.onNetwork);
       window.removeEventListener("offline", this.onNetwork);
@@ -442,14 +591,27 @@ export class Gateway {
     if (online === this.state.online) return;
     this.set({ online });
     this.log("info", online ? "Network back — syncing queued readings." : `Network off — readings are stored on the device (kept ${RETENTION_DAYS} days).`);
-    if (online) void this.sync().then(() => this.reportAlert());
+    if (online) {
+      void this.completeOnServer();
+      void this.sync().then(() => this.reportAlert());
+    }
   }
 
   /** Tell the cloud about a confirmed alert (doc 07: POST /events/anomaly). Readings go first, so the
    *  diagnosis sees them. Offline: kept and sent when the network is back. */
   private async reportAlert() {
     const r = this.pendingReport;
-    if (!r || !this.state.online) return;
+    if (!r || !this.state.online || this.reporting) return; // one report in flight at a time
+    this.reporting = true;
+    try {
+      await this.sendReport(r);
+    } finally {
+      this.reporting = false;
+    }
+    if (this.pendingReport && this.pendingReport !== r) void this.reportAlert(); // a newer alert came in meanwhile
+  }
+
+  private async sendReport(r: NonNullable<Gateway["pendingReport"]>) {
     try {
       // Raw windows first: the cloud diagnoses from them, even if its own backup rule opens the event
       // as soon as the readings arrive.
@@ -463,17 +625,19 @@ export class Gateway {
     await this.sync();
     try {
       const ev = await api.reportAnomaly(this.machineId, r.startedAt, r.peak);
-      this.pendingReport = null;
+      if (this.pendingReport === r) this.pendingReport = null;
       this.log("sync", ev.status === "diagnosed" || ev.status === "open"
         ? "Alert sent to the cloud: diagnosing and preparing a repair plan…"
         : `Alert sent to the cloud (already ${ev.status}).`);
     } catch (e) {
       this.log("error", `Alert not delivered, will retry: ${(e as Error).message}`);
+      this.reportTimer ??= setTimeout(() => { this.reportTimer = null; void this.reportAlert(); }, REPORT_RETRY_MS);
     }
   }
 
   private async tick() {
     const s = this.state;
+    if (s.source === "none") return; // no sensor chosen yet: nothing is made up
     if (s.source !== "simulated" || !s.sensorConnected) { // real sensor or microphone: readings arrive by themselves
       if (this.silence.check(Date.now()) === "silent") {
         this.set({ sensorSilent: true, silentSince: this.silence.since() });
@@ -522,14 +686,8 @@ export class Gateway {
         this.log("ok", `Baseline learned. Alert threshold ${baseline.threshold.toFixed(2)}.${baseline.tempC !== undefined ? ` Normal motor temperature ${baseline.tempC.toFixed(1)} °C.` : ""}`);
         this.sensorPeriod(MONITOR_PERIOD_S);
         this.tellBox();
-        try {
-          await api.completeBaseline(this.machineId, baseline.threshold, MODEL_VERSION);
-          this.baselineOnServer = true;
-          // A few raw healthy windows: the cloud's reference for imbalance and diagnosis (never audio).
-          if (!audio) await api.uploadWindows(this.machineId, "baseline", FS, this.rpm, this.recent.map(toList));
-        } catch (e) {
-          this.log("error", `Baseline not saved on server: ${(e as Error).message}`);
-        }
+        this.setPending({ threshold: baseline.threshold, model_version: MODEL_VERSION });
+        await this.completeOnServer();
         return;
       }
     } else if (s.phase === "monitoring" && s.baseline) {
@@ -576,6 +734,45 @@ export class Gateway {
     this.set(patch);
     this.tellBox();
     if (this.queue.length >= SYNC_EVERY && this.state.online) void this.sync();
+  }
+
+  private setPending(p: { threshold: number; model_version: string } | null) {
+    this.pendingComplete = p;
+    this.completeTries = 0;
+    if (this.completeTimer) { clearTimeout(this.completeTimer); this.completeTimer = null; }
+    savePending(this.machineId, p);
+  }
+
+  /** Tells the server the baseline is learned. If the network or server is down it is kept (also across a reload)
+   *  and retried with growing waits and when the network is back, until the server accepts it. */
+  private async completeOnServer() {
+    const p = this.pendingComplete;
+    if (!p || this.completing || !this.main || !this.state.online) return;
+    if (this.completeTimer) { clearTimeout(this.completeTimer); this.completeTimer = null; }
+    this.completing = true;
+    try {
+      await api.completeBaseline(this.machineId, p.threshold, p.model_version);
+      if (this.pendingComplete !== p) return; // learning was started again meanwhile
+      this.setPending(null);
+      this.baselineOnServer = true;
+      this.serverState = "monitoring";
+      // A few raw healthy windows: the cloud's reference for imbalance and diagnosis (never audio).
+      if (this.state.source !== "microphone" && this.recent.length)
+        await api.uploadWindows(this.machineId, "baseline", FS, this.rpm, this.recent.map(toList)).catch((e: Error) => this.log("error", `Baseline windows not sent: ${e.message}`));
+    } catch (e) {
+      if (this.pendingComplete !== p) return;
+      const status = e instanceof ApiError ? e.status : 0;
+      if (status === 0 || status >= 500) {
+        this.log("error", `Baseline not saved on the server yet, will retry: ${(e as Error).message}`);
+        this.completeTimer = setTimeout(() => void this.completeOnServer(), Math.min(300_000, 5_000 * 2 ** this.completeTries++));
+      } else {
+        this.setPending(null); // the server refused (not a network problem): asking again will not help
+        if (status === 409) this.baselineOnServer = true; // already learned there
+        this.log("error", `Baseline not saved on server: ${(e as Error).message}`);
+      }
+    } finally {
+      this.completing = false;
+    }
   }
 
   /** The sensor box's LEDs, buzzer and screen follow what the app shows (firmware panel.h). */
@@ -629,7 +826,41 @@ function toList(y: Float64Array): number[] {
 // alarm), so after a reload the simulator never inherits the sensor's baseline.
 const baselineKey = (machineId: string, source: Source) => `spandan.baseline.${source}.${machineId}`;
 
+const store = {
+  get: (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } },
+  set: (k: string, v: string | null) => {
+    try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* storage unavailable (e.g. tests) */ }
+  },
+};
+/** The chosen input and the paired box are remembered per machine, so a reload goes back to them. */
+const sourceKey = (m: string) => `spandan.source.${m}`;
+const sensorKey = (m: string) => `spandan.sensor.${m}`;
+const pendingKey = (m: string) => `spandan.pendingBaseline.${m}`;
+function loadSource(m: string): Source | null {
+  const v = store.get(sourceKey(m));
+  return v === "simulated" || v === "bluetooth" ? v : null;
+}
+const saveSource = (m: string, s: Source | null) => store.set(sourceKey(m), s);
+function loadSensor(m: string): { id: string; name: string } | null {
+  try { const v = JSON.parse(store.get(sensorKey(m)) ?? "null"); return v && typeof v.name === "string" ? v : null; } catch { return null; }
+}
+const saveSensor = (m: string, s: { id: string; name: string }) => store.set(sensorKey(m), JSON.stringify(s));
+function loadPending(m: string): { threshold: number; model_version: string } | null {
+  try { const v = JSON.parse(store.get(pendingKey(m)) ?? "null"); return v && typeof v.threshold === "number" ? v : null; } catch { return null; }
+}
+const savePending = (m: string, p: { threshold: number; model_version: string } | null) => store.set(pendingKey(m), p && JSON.stringify(p));
+const clearBaseline = (m: string, source: Source) => store.set(baselineKey(m, source), null);
+
+/** Plain words for a Bluetooth error, or null when the user just closed the picker. */
+export function bleErrorText(e: unknown): string | null {
+  const err = e as Error;
+  if (err.name === "NotFoundError") return null;
+  if (err.name === "NetworkError") return "Sensor is connected to another phone, or out of range. Disconnect it there and try again.";
+  return err.message;
+}
+
 function saveBaseline(machineId: string, source: Source, b: Baseline) {
+  if (source === "none") return;
   try {
     localStorage.setItem(baselineKey(machineId, source), JSON.stringify(b));
   } catch {
