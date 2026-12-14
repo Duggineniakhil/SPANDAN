@@ -353,6 +353,7 @@ export const api = {
   createMachine: (body: { owner_id: string; name: string; motor_rpm: number; bearing_model: string; sensor_id: string }) =>
     post<Machine>("/api/v1/machines", body),
   getMachine: (id: string) => request<Machine>(`/api/v1/machines/${id}`),
+  listMachines: (ownerId: string) => request<Machine[]>(`/api/v1/machines?owner_id=${ownerId}`),
   startBaseline: (id: string) => post<Machine>(`/api/v1/machines/${id}/baseline/start`),
   completeBaseline: (id: string, anomaly_threshold: number, model_version: string) =>
     post<Machine>(`/api/v1/machines/${id}/baseline/complete`, { anomaly_threshold, model_version }),
@@ -446,5 +447,10 @@ export const session = {
   },
   clear() {
     localStorage.removeItem("spandan.session");
+  },
+  /** Open another of this owner's machines (same owner, phone and device token). */
+  selectMachine(machineId: string) {
+    const cur = this.get();
+    if (cur) localStorage.setItem("spandan.session", JSON.stringify({ ...cur, machineId }));
   },
 };

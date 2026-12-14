@@ -7,7 +7,7 @@ import { Bell, SlidersHorizontal, Unplug } from "lucide-react";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import DemoDrawer, { demoSummary } from "./DemoDrawer";
-import { session, type Machine, type Owner } from "../lib/api";
+import { api, session, type Machine, type Owner } from "../lib/api";
 import { inputText, type Gateway, type GatewayState } from "../lib/gateway";
 import { useMachine } from "../lib/machine";
 
@@ -20,8 +20,16 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
   banner?: boolean;           // the live "unusual vibration" banner (hidden on the owner's plain-words view)
   children: (r: Ready) => ReactNode;
 }) {
-  const { ids, machine, owner, gw, state, error, connect } = useMachine();
+  const { ids, machine, owner, gw, state, error, connect, switchMachine } = useMachine();
   const [demoOpen, setDemoOpen] = useState(false);
+  // The owner's other machines (set up on /setup), to switch between them here.
+  const [mine, setMine] = useState<Machine[]>([]);
+  useEffect(() => {
+    if (!ids) return;
+    let alive = true;
+    api.listMachines(ids.ownerId).then((m) => { if (alive) setMine(m); }).catch(() => {});
+    return () => { alive = false; };
+  }, [ids?.ownerId, machine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const closeDemo = useCallback(() => setDemoOpen(false), []);
 
   if (!ids) {
@@ -58,6 +66,12 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
           <p className="muted small">{machine.motor_rpm} RPM · bearing {machine.bearing_model} · {input.cadence}</p>
         </div>
         <div className="head-actions">
+          {mine.length > 1 && (
+            <select className="machine-switch" value={machine.id} aria-label="Switch machine"
+              onChange={(e) => switchMachine(e.target.value)}>
+              {mine.map((m) => <option key={m.id} value={m.id}>{m.name}</option>)}
+            </select>
+          )}
           {actions}
           <button className="btn btn-ghost demo-open-btn" onClick={() => setDemoOpen(true)} aria-haspopup="dialog"
             title="Pause, go offline, re-learn or inject a fault into the simulated sensor">

@@ -796,3 +796,11 @@ p { line-height: 1.6; margin: 0; }
 .fault-check { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface-2); }
 .fault-check p { display: flex; gap: 6px; align-items: center; margin: 0; }
 .fault-check select { background: var(--field); color: var(--text); border: 1px solid var(--line); padding: 8px 10px; }
+
+/* Several machines per owner: Setup list and the switcher on the machine pages */
+.machine-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.machine-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px;
+  border: 1px solid var(--line); background: var(--surface-2); }
+.machine-list li > span { display: grid; gap: 2px; min-width: 0; }
+.machine-list li.current { border-color: var(--volt-ink); }
+.machine-switch { background: var(--field); color: var(--text); border: 1px solid var(--line); padding: 8px 10px; max-width: 220px; }

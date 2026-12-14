@@ -15,6 +15,8 @@ export interface MachineCtx {
   error: { message: string; status: number } | null;
   /** Re-read the session (after setup) and start the sensor; baseline = learn normal vibration from scratch. */
   connect: (opts?: { baseline?: boolean }) => void;
+  /** Switch the page (and the simulated sensor) to another of the owner's machines. */
+  switchMachine: (machineId: string) => void;
 }
 
 const Ctx = createContext<MachineCtx | null>(null);
@@ -34,6 +36,11 @@ export function MachineProvider({ children }: { children: ReactNode }) {
     setIds(session.get());
     setGeneration((g) => g + 1);
   }, []);
+
+  const switchMachine = useCallback((machineId: string) => {
+    session.selectMachine(machineId);
+    connect();
+  }, [connect]);
 
   useEffect(() => {
     setMachine(null); setOwner(null); setState(null); setError(null); setGw(null);
@@ -63,7 +70,7 @@ export function MachineProvider({ children }: { children: ReactNode }) {
     };
   }, [ids, generation]);
 
-  return <Ctx.Provider value={{ ids, machine, owner, gw, state, error, connect }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ ids, machine, owner, gw, state, error, connect, switchMachine }}>{children}</Ctx.Provider>;
 }
 
 export function useMachine(): MachineCtx {
