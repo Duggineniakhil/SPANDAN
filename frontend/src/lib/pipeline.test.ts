@@ -125,3 +125,15 @@ describe("fault on a real reading (demo controls, real sensor box)", () => {
     expect(extractFeatures(unbalanced).features.amp_1x_y).toBeGreaterThan(3 * extractFeatures(real).features.amp_1x_y);
   });
 });
+
+describe("alert line while a demo fault is on a real box", () => {
+  it("drops a spoiled line to 3x the normal score, only then", async () => {
+    const { demoLine } = await import("./gateway");
+    const baseline = { names: [], mean: [], std: [], p50: 2, threshold: 1120 };
+    const real = { source: "bluetooth" as const, testBoard: false, baseline };
+    expect(demoLine({ ...real, fault: "imbalance" }).threshold).toBe(6);
+    expect(demoLine({ ...real, fault: "none" }).threshold).toBe(1120);
+    expect(demoLine({ ...real, testBoard: true, fault: "imbalance" }).threshold).toBe(1120);
+    expect(demoLine({ ...real, fault: "imbalance", baseline: { ...baseline, threshold: 4.2 } }).threshold).toBe(4.2);
+  });
+});

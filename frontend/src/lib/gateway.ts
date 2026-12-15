@@ -19,6 +19,14 @@ export const LEARN_PERIOD_S = 15;
 export const MONITOR_PERIOD_S = 60;
 const REPORT_RETRY_MS = 30_000;
 
+/** Demo controls fault on a real box: a learning spoiled by a jolt can leave the alert line far above the motor's
+ *  normal score, so the fault would never show. While the fault is on, use a line 3x the normal score instead. */
+export function demoLine(s: Pick<GatewayState, "source" | "testBoard" | "fault" | "baseline">): Baseline {
+  const b = s.baseline!;
+  if (s.source !== "bluetooth" || s.testBoard || s.fault === "none") return b;
+  return { ...b, threshold: Math.min(b.threshold, Math.max(3 * b.p50, b.p50 + 1)) };
+}
+
 /** Where readings come from and how often, in words for the page headers. */
 export function inputText(s: Pick<GatewayState, "source" | "phase" | "testBoard" | "fault">): { source: string; cadence: string } {
   if (s.source === "none") return { source: "no sensor yet", cadence: "waiting for a sensor" };
@@ -739,16 +747,17 @@ export class Gateway {
         return;
       }
     } else if (s.phase === "monitoring" && s.baseline) {
-      const sc = score(s.baseline, features);
-      this.smoothHealth = ema(this.smoothHealth, healthIndex(s.baseline, sc));
+      const b = demoLine(s);
+      const sc = score(b, features);
+      this.smoothHealth = ema(this.smoothHealth, healthIndex(b, sc));
       const health = Math.round(this.smoothHealth);
-      const change = this.alertRule.update(sc, s.baseline.threshold);
-      const contributors = topContributors(s.baseline, features);
+      const change = this.alertRule.update(sc, b.threshold);
+      const contributors = topContributors(b, features);
       patch.scoreValue = sc;
       patch.health = health;
       patch.contributors = contributors;
       patch.alertActive = this.alertRule.active;
-      patch.history = [...s.history, { t, score: sc, health, threshold: s.baseline.threshold }].slice(-MAX_HISTORY);
+      patch.history = [...s.history, { t, score: sc, health, threshold: b.threshold }].slice(-MAX_HISTORY);
       this.queueRow({
         row_id: crypto.randomUUID(), ts: new Date(t).toISOString(), features,
         anomaly_score: sc, health_index: health, rpm_estimate: rpmEstimate, model_version: MODEL_VERSION, ...tempRow,
