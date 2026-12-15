@@ -95,7 +95,7 @@ def test_no_reply_is_a_decline(client, owner, event_id, job_id):  # noqa: F811
     assert r.no_reply == 1 and r.replan == [event_id]
     with SessionLocal() as db:
         job = db.get(Job, job_id)
-        assert job.status == "declined" and job.part_status == "cancelled"
+        assert job.status == "declined" and job.part_status == "cancelled" and job.answered_by == "no_reply"
         assert db.get(MechanicSlot, job.slot_id).status == "free"
         assert db.get(Plan, job.plan_id).state == "cancelled"
         assert db.get(AnomalyEvent, event_id).status == "diagnosed"

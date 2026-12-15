@@ -349,6 +349,7 @@ class Job(Base):
     job_card: Mapped[dict | None] = mapped_column(JSONB)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the mechanic confirmed the job
     reply_by: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # no accept/decline by then = declined
+    answered_by: Mapped[str | None] = mapped_column(String(10))  # mechanic | support (demo page) | no_reply
     # None: the plan has no part. on_hold until the mechanic checks the machine; then ordered or cancelled.
     part_status: Mapped[str | None] = mapped_column(String(10))
     checked_fault: Mapped[str | None] = mapped_column(String(40))  # what the mechanic found on inspection

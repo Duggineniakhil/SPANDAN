@@ -129,19 +129,20 @@ def jobs(mechanic_id: uuid.UUID, _: Principal = Depends(_self_or_admin), db: Ses
 
 
 @router.post("/mechanics/{mechanic_id}/jobs/{job_id}/accept", response_model=MechanicJobOut)
-def accept(mechanic_id: uuid.UUID, job_id: uuid.UUID, _: Principal = Depends(_self_or_admin),
+def accept(mechanic_id: uuid.UUID, job_id: uuid.UUID, who: Principal = Depends(_self_or_admin),
            db: Session = Depends(get_db)) -> dict:
     """The mechanic confirms a booked job (404 if not theirs, 409 once it is done). Changes nothing the owner
     approved; accepting again keeps the first time."""
-    return _run(mech.accept_job, db, mechanic_id, job_id)
+    return _run(mech.accept_job, db, mechanic_id, job_id, "support" if who.admin else "mechanic")
 
 
 @router.post("/mechanics/{mechanic_id}/jobs/{job_id}/decline", response_model=MechanicJobOut)
 def decline(mechanic_id: uuid.UUID, job_id: uuid.UUID, body: DeclineIn, background: BackgroundTasks,
-            _: Principal = Depends(_self_or_admin), db: Session = Depends(get_db)) -> dict:
+            who: Principal = Depends(_self_or_admin), db: Session = Depends(get_db)) -> dict:
     """The mechanic can't come (only a scheduled job not yet inspected; else 409). The booking is cancelled,
     the slot freed, nothing is ordered; the owner is told and the alert gets a new plan."""
-    detail, event_id = _run(mech.decline_job, db, mechanic_id, job_id, body.reason)
+    detail, event_id = _run(mech.decline_job, db, mechanic_id, job_id, body.reason,
+                             "support" if who.admin else "mechanic")
     if get_settings().agent_auto_plan:
         background.add_task(plan_in_background, event_id)
     return detail

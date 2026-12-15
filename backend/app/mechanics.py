@@ -430,7 +430,8 @@ def mechanic_jobs(db: Session, mechanic_id: uuid.UUID) -> list[dict]:
     return open_ + done
 
 
-def accept_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID) -> dict:
+def accept_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID, via: str = "mechanic") -> dict:
+    """`via`: "mechanic" (their own login) or "support" (the demo mechanic page); shown on both pages."""
     job = db.get(Job, job_id, with_for_update=NO_KEY)
     if job is None or job.mechanic_id != mechanic_id:
         raise FeedbackError(404, "No such job for this mechanic")
@@ -438,7 +439,8 @@ def accept_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID) -> dict:
         raise FeedbackError(409, f"The job is already '{job.status}'")
     if job.accepted_at is None:  # accepting twice is harmless: keep the first time
         job.accepted_at = datetime.now(UTC)
-        audit(db, actor="mechanic", action="job_accepted", entity="job", entity_id=job.id,
+        job.answered_by = via
+        audit(db, actor="operator" if via == "support" else "mechanic", action="job_accepted", entity="job", entity_id=job.id,
               details={"mechanic_id": str(mechanic_id), "plan_id": str(job.plan_id)})
         db.commit()
     return _job_detail(db, job)
@@ -482,7 +484,8 @@ def inspect_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID, *, confi
     return _job_detail(db, job)
 
 
-def decline_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID, reason: str | None) -> tuple[dict, uuid.UUID]:
+def decline_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID, reason: str | None,
+                via: str = "mechanic") -> tuple[dict, uuid.UUID]:
     """The mechanic can't do a booked job (before inspecting it): the job is declined, its slot freed, the part
     (never ordered) released, the plan cancelled and the alert waits for a new plan. The owner is told.
     Returns (job detail, event id). Commits."""
@@ -493,8 +496,9 @@ def decline_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID, reason: 
         raise FeedbackError(409, f"The job is already '{job.status}'")
     if job.checked_fault is not None or job.part_status in ("ordered", "cancelled"):
         raise FeedbackError(409, "The machine was already checked: file the job card instead")
-    plan = _cancel_booking(db, job, actor="mechanic", kind="mechanic_declined", action="job_declined",
-                           details={"reason": reason})
+    job.answered_by = via
+    plan = _cancel_booking(db, job, actor="operator" if via == "support" else "mechanic", kind="mechanic_declined",
+                           action="job_declined", details={"reason": reason})
     db.commit()
     return _job_detail(db, job), plan.event_id
 
@@ -528,6 +532,7 @@ def decline_unanswered(db: Session, job_id: uuid.UUID, now: datetime) -> uuid.UU
             or job.reply_by > now):
         db.rollback()
         return None
+    job.answered_by = "no_reply"
     plan = _cancel_booking(db, job, actor="system", kind="mechanic_no_reply", action="job_no_reply",
                            details={"reply_by": job.reply_by.isoformat()})
     db.commit()

@@ -290,6 +290,7 @@ class JobOut(BaseModel):
     job_card: dict | None = None
     accepted_at: datetime | None = None  # when the mechanic confirmed it (mechanic screen)
     reply_by: datetime | None = None  # the mechanic must accept or decline by then, else the job is cancelled
+    answered_by: str | None = None  # who accepted/declined: mechanic | support (demo page) | no_reply
     part_status: str | None = None  # on_hold until the mechanic confirms the fault; then ordered or cancelled
     checked_fault: str | None = None  # what the mechanic found on inspection
     rating: "RatingView | None" = None  # the owner's stars, once given

@@ -128,7 +128,7 @@ function Sandbox() {
                       <JobBody job={j} />
                       {j.accepted_at ? (
                         <>
-                          <p className="mech-accepted"><Check size={15} /> You accepted this job at {time(j.accepted_at)}. The owner can see it.</p>
+                          <p className="mech-accepted"><Check size={15} /> {acceptedText(j)}</p>
                           {me && j.part_status === "on_hold" && (
                             <FaultCheck job={j} mechanicId={me.id} onDone={() => void refresh()} />
                           )}
@@ -181,8 +181,15 @@ function Sandbox() {
 }
 
 /** Why a finished job ended, the same words on the demo page and the mechanic's own page. */
+/** Who accepted a booked job: the mechanic on their own login, or support on the demo page. */
+export const acceptedText = (job: MechanicJob) =>
+  `${job.answered_by === "support" ? "Accepted from the demo page" : "Accepted by the mechanic"} at ${time(job.accepted_at!)}. The owner can see it.`;
+
 export function JobOutcome({ job }: { job: MechanicJob }) {
-  if (job.status === "declined") return <p className="mech-declined"><X size={15} /> Declined. The owner gets a new plan with another mechanic.</p>;
+  if (job.status === "declined") {
+    const how = job.answered_by === "support" ? "Declined from the demo page" : job.answered_by === "no_reply" ? "No answer in time, so counted as declined" : "Declined by the mechanic";
+    return <p className="mech-declined"><X size={15} /> {how}. The owner gets a new plan with another mechanic.</p>;
+  }
   if (job.status === "no_show") return <p className="mech-declined"><X size={15} /> Marked as not visited.</p>;
   return null;
 }

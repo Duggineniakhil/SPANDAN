@@ -53,6 +53,7 @@ def job_view(db: Session, job: Job) -> dict:
     slot = db.get(MechanicSlot, job.slot_id)
     return {"id": job.id, "plan_id": job.plan_id, "status": job.status, "mechanic": db.get(Mechanic, job.mechanic_id).name,
             "start": slot.start_at, "end": slot.end_at, "job_card": job.job_card, "accepted_at": job.accepted_at, "reply_by": job.reply_by,
+            "answered_by": job.answered_by,
             "part_status": job.part_status, "checked_fault": job.checked_fault, "rating": _rating_view(db, job.id)}
 
 

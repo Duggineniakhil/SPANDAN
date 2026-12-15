@@ -139,6 +139,7 @@ export interface Job {
   end: string;
   job_card: JobCard | null;
   accepted_at?: string | null; // the mechanic confirmed the job (mechanic screen)
+  answered_by?: "mechanic" | "support" | "no_reply" | null; // support = the demo mechanic page
   reply_by?: string | null; // no Accept or Decline by then = the mechanic can't come, and a new plan is made
   // The plan's part: on_hold until the mechanic checks the machine, then ordered or cancelled (null: no part)
   part_status?: "on_hold" | "ordered" | "cancelled" | null;

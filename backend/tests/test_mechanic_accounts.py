@@ -180,6 +180,16 @@ def test_mechanic_files_the_job_card_for_its_own_job(client, owner, job_id):  # 
     assert phone.get("/api/v1/mechanics/me").json()["jobs_done"] == 1
 
 
+def test_the_demo_page_answers_as_support(client, job_id):  # noqa: F811
+    """Accept or decline from the demo mechanic page (admin token) is shown as support's, on both pages."""
+    mid = signup(client).json()["mechanic"]["id"]
+    give_job(job_id, mid)
+    r = client.post(f"/api/v1/mechanics/{mid}/jobs/{job_id}/accept")
+    assert r.status_code == 200 and r.json()["answered_by"] == "support"
+    r = client.post(f"/api/v1/mechanics/{mid}/jobs/{job_id}/decline", json={})
+    assert r.status_code == 200 and r.json()["answered_by"] == "support"
+
+
 # ---------- decline ----------
 
 def event_owner(db, event):
@@ -192,6 +202,7 @@ def test_decline_cancels_the_booking_and_reopens_the_alert(client, owner, event_
     give_job(job_id, mid)
     r = phone.post(f"/api/v1/mechanics/{mid}/jobs/{job_id}/decline", json={"reason": "fever"})
     assert r.status_code == 200 and r.json()["status"] == "declined" and r.json()["part_status"] == "cancelled"
+    assert r.json()["answered_by"] == "mechanic"
     with SessionLocal() as db:
         job = db.get(Job, job_id)
         assert db.get(MechanicSlot, job.slot_id).status == "free"

@@ -7,7 +7,7 @@ import ServerNote from "../components/ServerNote";
 import { Stars } from "../components/Stars";
 import { api, ApiError, mechanicSession, type MechanicJob, type MechanicMe } from "../lib/api";
 import { setRole, TAG_LABEL } from "../lib/role";
-import { FaultCheck, JobBody, JobOutcome, time } from "./MechanicPage";
+import { acceptedText, FaultCheck, JobBody, JobOutcome } from "./MechanicPage";
 
 const POLL_MS = 5000;
 
@@ -120,7 +120,7 @@ export default function MechanicHome() {
                 {confirmed.map((j) => (
                   <li key={j.id} className="mech-job accepted">
                     <JobBody job={j} />
-                    <p className="mech-accepted"><Check size={15} /> You accepted this job at {time(j.accepted_at!)}. The owner can see it.</p>
+                    <p className="mech-accepted"><Check size={15} /> {acceptedText(j)}</p>
                     {j.part_status === "on_hold"
                       ? <FaultCheck job={j} mechanicId={me.id} as="mech" onDone={() => void refresh()} />
                       : <JobCardForm job={j} predicted={j.predicted_fault ?? undefined} defaultPart={j.part?.part_code} phone={me.phone} as="mech" onDone={() => void refresh()} />}
