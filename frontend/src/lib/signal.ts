@@ -121,17 +121,24 @@ export function generateWindow(
  * Only the fault's part of the vibration, sized for a real sensor window (`n` samples at `fs`): the same seeded
  * window with and without the fault, subtracted. Demo controls add it to the real box's readings.
  */
-export function faultOverlay(fault: FaultType, severity: number, rpm: number, n: number, fs: number, seed = Date.now()): Window {
+export function faultOverlay(fault: FaultType, severity: number, rpm: number, n: number, fs: number, seed = Date.now(),
+  levelY?: number): Window {
   const on = generateWindow(fault, severity, rpm, makeRng(seed), n, fs);
   const off = generateWindow("none", 0, rpm, makeRng(seed), n, fs);
-  for (const k of ["x", "y", "z"] as const) for (let i = 0; i < n; i++) on[k][i] -= off[k][i];
+  // sized to the real machine: a motor that shakes 6× more than the simulated one gets a 6× bigger fault
+  const rmsOf = (a: Float64Array) => Math.sqrt(a.reduce((s, v) => s + v * v, 0) / a.length);
+  const k = levelY ? levelY / rmsOf(off.y) : 1;
+  for (const ax of ["x", "y", "z"] as const) for (let i = 0; i < n; i++) on[ax][i] = (on[ax][i] - off[ax][i]) * k;
   return on;
 }
 
-/** The real window with a fault mixed in (same length, rate and RPM as the reading). */
+/** The real window with a fault mixed in (same length, rate and RPM as the reading), as strong for this motor's
+ *  own vibration level as the simulator's fault is for the simulated motor. */
 export function withFault(w: Window, fault: FaultType, severity: number, rpm: number): Window {
   if (fault === "none" || severity <= 0) return w;
-  const o = faultOverlay(fault, severity, rpm, w.y.length, w.fs);
+  const mean = w.y.reduce((s, v) => s + v, 0) / w.y.length;
+  const level = Math.sqrt(w.y.reduce((s, v) => s + (v - mean) ** 2, 0) / w.y.length) || undefined;
+  const o = faultOverlay(fault, severity, rpm, w.y.length, w.fs, Date.now(), level);
   const add = (a: Float64Array, b: Float64Array) => a.map((v, i) => v + b[i]);
   return { ...w, x: add(w.x, o.x), y: add(w.y, o.y), z: add(w.z, o.z) };
 }

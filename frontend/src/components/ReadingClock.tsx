@@ -23,7 +23,7 @@ export default function ReadingClock({ state }: { state: GatewayState }) {
     return () => clearInterval(t);
   }, []);
   if (state.source !== "bluetooth" || !state.bleLinked) return null; // the simulator and microphone are near-instant
-  const fast = state.phase === "baseline" || (state.testBoard && state.fault !== "none");
+  const fast = state.phase === "baseline" || state.fault !== "none"; // a fault in Demo controls: every 15 s
   return (
     <p className="reading-clock small muted" aria-live="polite">
       <Radio size={13} className={state.lastReadingAt && now - state.lastReadingAt < 2000 ? "pulse" : ""} />

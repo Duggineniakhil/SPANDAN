@@ -24,7 +24,8 @@ export function inputText(s: Pick<GatewayState, "source" | "phase" | "testBoard"
   if (s.source === "none") return { source: "no sensor yet", cadence: "waiting for a sensor" };
   if (s.source === "bluetooth") {
     return { source: s.testBoard ? "Bluetooth test board" : "Bluetooth sensor", cadence: s.phase === "baseline" ? `1 reading every ${LEARN_PERIOD_S} s while learning`
-      : s.testBoard && s.fault !== "none" ? `1 reading every ${LEARN_PERIOD_S} s while a test fault is on` : "1 reading/minute" };
+      : s.testBoard && s.fault !== "none" ? `1 reading every ${LEARN_PERIOD_S} s while a test fault is on`
+      : s.fault !== "none" ? `1 reading every ${LEARN_PERIOD_S} s` : "1 reading/minute" };
   }
   if (s.source === "microphone") return { source: "phone microphone", cadence: "1 reading every 2 s" };
   return { source: "simulated sensor", cadence: "1 reading/second (stands for 1/minute)" };
