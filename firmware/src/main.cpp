@@ -44,7 +44,7 @@
 #include "runlog.h"
 
 #ifndef FW_VERSION
-#define FW_VERSION "0.2.0"
+#define FW_VERSION "0.2.2"
 #endif
 
 // ---- wiring (docs/03 §2) ----
@@ -111,7 +111,8 @@ static SemaphoreHandle_t fifoReady;
 static NimBLECharacteristic *dataChr, *statusChr, *logChr, *otaChr;
 static volatile bool connected = false, started = false, sendNow = false;
 static volatile uint16_t peerMtu = 23, connHandle = 0;
-static volatile uint32_t periodS = DEFAULT_PERIOD_S, identifyUntil = 0;
+static volatile uint32_t periodS = DEFAULT_PERIOD_S, identifyAt = 0;
+static volatile bool identifyOn = false;  // identify runs 5 s from identifyAt (wrap-safe: unsigned subtraction)
 // run log state. The BLE callback only sets values and flags; flash and I2C work happens in loop().
 static Preferences prefs;
 static uint16_t bootNo = 0;
@@ -401,7 +402,7 @@ static void publishStatus() {
              "\"dropped_windows\":%lu,\"started\":%s,\"sensor\":\"%s\",\"fault\":\"%s\","
              "\"boot\":%u,\"boot_epoch\":%lu,\"log_next\":%lu,\"log_oldest\":%lu,\"run_rms\":%u,\"rtc\":%s,\"temp_c\":%s,"
              "\"auth\":1,\"ota\":1,\"claimed\":%s,\"locked\":false,\"err\":\"%s\"}",
-             FW_VERSION, (unsigned long)(millis() / 1000), (unsigned long)ODR_HZ, (unsigned long)periodS,
+             FW_VERSION, (unsigned long)uptimeS(), (unsigned long)ODR_HZ, (unsigned long)periodS,
              (unsigned long)windowId, (unsigned long)droppedChunks, (unsigned long)droppedWindows,
              started ? "true" : "false",
 #ifdef SPANDAN_FAKE_SENSOR
@@ -502,7 +503,7 @@ class ControlCb : public NimBLECharacteristicCallbacks {
       if (v >= 5 && v <= 2000) { runRms = v; runRmsDirty = true; }
     } else if (cmd.rfind("SET_ODR ", 0) == 0) {
       // only 3,200 Hz for now: the app's features and fault frequencies assume it
-    } else if (cmd == "IDENTIFY") { identifyUntil = millis() + 5000; beepReq = 2; }
+    } else if (cmd == "IDENTIFY") { identifyAt = millis(); identifyOn = true; beepReq = 2; }
     else if (cmd.rfind("STATE ", 0) == 0) {
       spandan::BoxState st;
       int h;
@@ -785,8 +786,9 @@ static void drawOled(spandan::BoxState st, uint32_t now) {
   oled.setTextSize(1);
   oled.setCursor(0, 0);
   oled.print(bleName);
-  oled.setCursor(connected ? 74 : 116, 0);
-  oled.print(connected ? "Connected" : "--");
+  const bool away = spandan::phoneAway(phoneState, now - phoneStateAt);  // latched alert, phone not updating it
+  oled.setCursor(away ? 68 : connected ? 74 : 116, 0);
+  oled.print(away ? "phone away" : connected ? "Connected" : "--");
   oled.setCursor(0, 12);
   // linked to the phone but no state from it yet: say so, not "Waiting for phone"
   if (!chipOk) oled.print(spandan::kFaultText);
@@ -917,7 +919,8 @@ void loop() {
   }
 
   // LED: solid while connected, slow blink while advertising, fast blink on IDENTIFY
-  if (now < identifyUntil) digitalWrite(PIN_LED, (now / 100) & 1);
+  if (identifyOn && now - identifyAt >= 5000) identifyOn = false;
+  if (identifyOn) digitalWrite(PIN_LED, (now / 100) & 1);
   else digitalWrite(PIN_LED, connected ? HIGH : ((now / 1000) & 1));
 
   readTemperature(now);

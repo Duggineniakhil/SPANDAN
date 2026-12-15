@@ -29,7 +29,14 @@ int main() {
   // no phone, or nothing heard for 5 minutes: waiting
   CHECK(effectiveState(BoxState::Ok, true, 1000) == BoxState::Ok);
   CHECK(effectiveState(BoxState::Ok, false, 1000) == BoxState::Waiting);
-  CHECK(effectiveState(BoxState::Alert, true, kStaleMs + 1) == BoxState::Waiting);
+  CHECK(effectiveState(BoxState::Learning, true, kStaleMs + 1) == BoxState::Waiting);
+  // alert and hot stay latched when the phone leaves or goes quiet
+  CHECK(effectiveState(BoxState::Alert, true, kStaleMs + 1) == BoxState::Alert);
+  CHECK(effectiveState(BoxState::Alert, false, kStaleMs + 1) == BoxState::Alert);
+  CHECK(effectiveState(BoxState::Hot, false, 1000) == BoxState::Hot);
+  CHECK(phoneAway(BoxState::Alert, kStaleMs + 1));
+  CHECK(!phoneAway(BoxState::Alert, 1000));
+  CHECK(!phoneAway(BoxState::Ok, kStaleMs + 1));
 
   // LEDs: exactly one on
   Leds l = ledsFor(BoxState::Ok);

@@ -6,7 +6,7 @@
 //   STATE ok 96           monitoring, health 96 %
 //   STATE alert 41        unusual vibration (3 readings in a row over the threshold)
 //   STATE hot 88          motor running hot (temperature), vibration may be fine
-// With no phone connected, or no STATE for kStaleMs, the box shows "waiting" (yellow).
+// With no phone connected, or no STATE for kStaleMs, the box shows "waiting" (yellow); alert and hot stay latched.
 #pragma once
 #include <stdint.h>
 #include <stdlib.h>
@@ -44,9 +44,14 @@ inline bool parseState(const char* cmd, BoxState& state, int& health) {
 }
 
 // What the box shows, given the phone's last state and how old it is.
+// An alert is latched: it stays (even with the phone gone) until the phone sends another STATE or the box reboots.
+inline bool isLatched(BoxState s) { return s == BoxState::Alert || s == BoxState::Hot; }
 inline BoxState effectiveState(BoxState fromPhone, bool connected, uint32_t ageMs) {
+  if (isLatched(fromPhone)) return fromPhone;
   return (!connected || ageMs > kStaleMs) ? BoxState::Waiting : fromPhone;
 }
+// A latched alert that is no longer being refreshed: the OLED says "phone away".
+inline bool phoneAway(BoxState fromPhone, uint32_t ageMs) { return isLatched(fromPhone) && ageMs > kStaleMs; }
 
 // Green = running normally, yellow = learning or no phone, red = alert or running hot.
 inline Leds ledsFor(BoxState s) {
