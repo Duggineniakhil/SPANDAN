@@ -728,33 +728,22 @@ p { line-height: 1.6; margin: 0; }
 /* Run hours (RunHoursCard) */
 .monitor-grid > .run-card { grid-column: 1 / -1; }
 .run-card { max-width: 100%; }
-.run-week { font-size: 0.85rem; color: var(--muted); }
-.run-week b { font-family: var(--mono); color: var(--text); }
-.run-today { display: grid; gap: 8px; margin-bottom: 18px; }
-.run-today p { margin: 0; font-size: 1rem; }
-.run-today strong { font-family: var(--mono); font-size: 1.6rem; margin-right: 6px; }
-.run-cut-count { color: var(--bad); }
-.run-cuts { margin: 0; padding-left: 18px; color: var(--muted); font-size: 0.85rem; }
-.run-strip { position: relative; display: flex; height: 12px; background: var(--surface-2); }
-.run-strip.big { height: 30px; }
-.run-strip > span { flex: 1; }
-.run-strip > span.r { background: var(--volt); }
-.run-strip > span.s { background: var(--line-2); }
-.run-strip > span.n { background: repeating-linear-gradient(90deg, transparent 0 3px, var(--line) 3px 4px); }
-.run-strip .cut { position: absolute; top: -2px; bottom: -2px; background: var(--bad); }
-.run-strip .now { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--text); }
-.run-hours-axis { display: flex; justify-content: space-between; font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
-.run-days { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.run-days li { display: grid; grid-template-columns: 76px 1fr 72px; align-items: center; gap: 10px; font-size: 0.8rem; }
+.run-big { margin: 0; font-family: var(--mono); font-size: 2.2rem; font-weight: 700; line-height: 1.1; color: var(--text); }
+.run-big small { display: block; font-family: inherit; font-size: 0.85rem; font-weight: 400; color: var(--muted); margin-bottom: 2px; }
+.run-facts { margin: 6px 0 0; font-size: 0.9rem; color: var(--muted); }
+.run-week-head { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 0 8px; padding-top: 12px; border-top: 1px solid var(--line-2); font-size: 0.9rem; color: var(--muted); }
+.run-week-head b { font-family: var(--mono); font-size: 1.1rem; color: var(--text); }
+.run-days { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.run-days li { display: grid; grid-template-columns: 40px 1fr 70px; align-items: center; gap: 10px; padding: 5px 6px; border-radius: 6px; font-size: 0.85rem; }
+.run-days li.today { background: var(--surface-2); font-weight: 600; }
 .run-day { color: var(--muted); }
-.run-val { font-family: var(--mono); text-align: right; }
-.run-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 14px 0 0; }
-.run-legend i { display: inline-block; width: 12px; height: 8px; margin-right: -8px; vertical-align: middle; }
-.run-legend .lg-run { background: var(--volt); }
-.run-legend .lg-stop { background: var(--line-2); }
-.run-legend .lg-cut { background: var(--bad); }
-.run-legend .lg-none { background: repeating-linear-gradient(90deg, transparent 0 3px, var(--line) 3px 4px); border: 1px solid var(--line); }
-@media (max-width: 520px) { .run-days li { grid-template-columns: 58px 1fr 58px; } }
+.run-days li.today .run-day { color: var(--text); }
+.run-bar { height: 14px; border-radius: 3px; background: var(--surface-2); border: 1px solid var(--line-2); overflow: hidden; }
+.run-bar i { display: block; height: 100%; background: var(--volt); }
+.run-val { font-family: var(--mono); text-align: right; white-space: nowrap; }
+.run-note { grid-column: 2 / -1; font-size: 0.75rem; color: var(--bad); }
+.run-scale { margin: 8px 0 0; }
+@media (max-width: 520px) { .run-days li { grid-template-columns: 36px 1fr 64px; gap: 8px; } }
 
 /* Repairs & maintenance (MaintenanceCard) */
 .monitor-grid > .maint-card { grid-column: 1 / -1; }

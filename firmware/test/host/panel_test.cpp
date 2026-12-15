@@ -17,6 +17,8 @@ int main() {
   CHECK(parseState("STATE ok 96", s, h) && s == BoxState::Ok && h == 96);
   CHECK(parseState("STATE learning", s, h) && s == BoxState::Learning && h == -1);
   CHECK(parseState("STATE alert 41", s, h) && s == BoxState::Alert && h == 41);
+  CHECK(parseState("STATE off 88", s, h) && s == BoxState::Off && h == 88);  // motor switched off: last health
+  CHECK(ledsFor(BoxState::Off).yellow && !ledsFor(BoxState::Off).red);
   CHECK(parseState("STATE hot 88", s, h) && s == BoxState::Hot && h == 88);
   CHECK(parseState("STATE ok 140", s, h) && s == BoxState::Ok && h == -1);  // out of range: no number shown
   CHECK(parseState("STATE ok x", s, h) && h == -1);

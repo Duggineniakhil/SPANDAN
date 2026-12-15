@@ -493,20 +493,42 @@ def decline_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID, reason: 
         raise FeedbackError(409, f"The job is already '{job.status}'")
     if job.checked_fault is not None or job.part_status in ("ordered", "cancelled"):
         raise FeedbackError(409, "The machine was already checked: file the job card instead")
+    plan = _cancel_booking(db, job, actor="mechanic", kind="mechanic_declined", action="job_declined",
+                           details={"reason": reason})
+    db.commit()
+    return _job_detail(db, job), plan.event_id
+
+
+def _cancel_booking(db: Session, job: Job, *, actor: str, kind: str, action: str, details: dict) -> Plan:
+    """The job is declined (by the mechanic, or by silence): slot freed, part released, plan cancelled, alert
+    reopened, owner told with message `kind`. The caller commits."""
     plan = db.get(Plan, job.plan_id)
     db.get(AnomalyEvent, plan.event_id, with_for_update=NO_KEY)
     owner = db.get(Owner, plan.owner_id)
-    mechanic = db.get(Mechanic, mechanic_id)
+    mechanic = db.get(Mechanic, job.mechanic_id)
     slot = db.get(MechanicSlot, job.slot_id, with_for_update=True, populate_existing=True)
     job.status = "declined"
     if job.part_status == "on_hold":
         job.part_status = "cancelled"
     slot.status, slot.held_for_event_id, slot.held_until = "free", None, None
-    transition(db, plan, "cancelled", actor="mechanic", details={"reason": "mechanic declined", "job_id": str(job.id)})
+    transition(db, plan, "cancelled", actor=actor, details={"reason": kind, "job_id": str(job.id)})
     reopen_event(db, plan)
-    notify_owner(db, owner, "mechanic_declined", plan=plan, mechanic=mechanic.name,
-                 when=fmt_when(slot.start_at, owner.language))
-    audit(db, actor="mechanic", action="job_declined", entity="job", entity_id=job.id,
-          details={"mechanic_id": str(mechanic_id), "plan_id": str(plan.id), "reason": reason})
+    notify_owner(db, owner, kind, plan=plan, mechanic=mechanic.name, when=fmt_when(slot.start_at, owner.language))
+    audit(db, actor=actor, action=action, entity="job", entity_id=job.id,
+          details={"mechanic_id": str(job.mechanic_id), "plan_id": str(plan.id), **details})
+    return plan
+
+
+def decline_unanswered(db: Session, job_id: uuid.UUID, now: datetime) -> uuid.UUID | None:
+    """The sweep: a booked job nobody accepted by `reply_by` counts as a decline. Returns the event id (it needs
+    a new plan), or None if the job was answered meanwhile. Commits."""
+    job = db.scalars(select(Job).where(Job.id == job_id).with_for_update(skip_locked=True)
+                     .execution_options(populate_existing=True)).first()
+    if (job is None or job.status != "scheduled" or job.accepted_at is not None or job.reply_by is None
+            or job.reply_by > now):
+        db.rollback()
+        return None
+    plan = _cancel_booking(db, job, actor="system", kind="mechanic_no_reply", action="job_no_reply",
+                           details={"reply_by": job.reply_by.isoformat()})
     db.commit()
-    return _job_detail(db, job), plan.event_id
+    return plan.event_id

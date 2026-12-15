@@ -124,7 +124,12 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                   </p>
                   {state.chipFault && state.source === "bluetooth" && <p className="error small">Sensor chip not found: check the wiring.</p>}
                   <div className="demo-row">
-                    <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> Use demo data</button>
+                    {state.source === "bluetooth" ? (
+                      // switching to demo data would drop the sensor: only an explicit Disconnect lets it go
+                      <button className="btn btn-ghost" onClick={() => {
+                        if (window.confirm(`Disconnect ${state.sensorName ?? "the sensor"}? It stops watching the machine until you connect it again.`)) gw.disconnectSensor();
+                      }}><BluetoothOff size={16} /> Disconnect sensor</button>
+                    ) : <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> Use demo data</button>}
                   </div>
                   {state.source === "bluetooth" && state.main && (
                     <div className="demo-row">

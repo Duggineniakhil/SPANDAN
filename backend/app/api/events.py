@@ -88,9 +88,12 @@ def mechanics_to_call(event_id: uuid.UUID, limit: int = Query(3, ge=1, le=10),
                       .order_by(Diagnosis.created_at.desc())).first()
     fault = diag.faults[0]["fault"] if diag and diag.faults else None
     skill = FAULT_SKILL.get(fault)  # None (unclear cause): anyone can inspect
+    from app.matching import declined_for
+
+    declined = declined_for(db, event.id)  # who said no (or never answered) is not suggested again
     rows = []
     for m in db.scalars(select(Mechanic).where(Mechanic.status == "active", Mechanic.available.is_(True))):
-        if skill and skill not in m.skills:
+        if (skill and skill not in m.skills) or m.id in declined:
             continue
         rows.append(MechanicContactOut(id=m.id, name=m.name, phone=m.phone, skills=m.skills, rate_inr=m.rate_inr,
                                        distance_km=_km(owner.lat, owner.lng, m.lat, m.lng)))

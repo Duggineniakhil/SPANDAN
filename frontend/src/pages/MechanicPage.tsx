@@ -62,6 +62,19 @@ function Sandbox() {
 
   useEffect(() => { if (pick) localStorage.setItem(PICK_KEY, pick); }, [pick]);
 
+  async function decline(job: MechanicJob) {
+    if (!me || !window.confirm(`Decline this job for ${me.name}? The owner is told and gets a new plan with another mechanic.`)) return;
+    setBusy(job.id);
+    try {
+      await api.declineJob(me.id, job.id, "Declined on the demo mechanic page", "admin");
+      await refresh();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function accept(job: MechanicJob) {
     if (!me) return;
     setBusy(job.id);
@@ -125,9 +138,17 @@ function Sandbox() {
                           )}
                         </>
                       ) : (
-                        <button className="btn btn-primary mech-accept" disabled={busy !== null} onClick={() => void accept(j)}>
-                          <Check size={16} /> Accept job
-                        </button>
+                        <>
+                          {j.reply_by && <p className="muted small">Answer by <b>{when(j.reply_by)}</b>. No answer means you can't come, and the job goes to another mechanic.</p>}
+                          <div className="setup-actions">
+                            <button className="btn btn-primary mech-accept" disabled={busy !== null} onClick={() => void accept(j)}>
+                              <Check size={16} /> Accept job
+                            </button>
+                            <button className="btn btn-ghost" disabled={busy !== null} onClick={() => void decline(j)}>
+                              <X size={16} /> Decline
+                            </button>
+                          </div>
+                        </>
                       )}
                     </motion.li>
                   ))}

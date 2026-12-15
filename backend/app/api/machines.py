@@ -93,6 +93,14 @@ def set_sensor_key(machine_id: uuid.UUID, body: SensorKey, db: Session = Depends
     return {"ok": True}
 
 
+@router.get("/{machine_id}/baseline")
+def get_baseline(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
+    """The learned normal the phone stored (any of the owner's phones may read it)."""
+    machine = _get_machine(db, machine_id)
+    return {"baseline_model": machine.baseline_model, "anomaly_threshold": machine.anomaly_threshold,
+            "baseline_done_at": machine.baseline_done_at}
+
+
 @router.post("/{machine_id}/baseline/start", response_model=MachineOut)
 def start_baseline(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Machine:
     machine = _get_machine(db, machine_id, lock=True)
@@ -102,6 +110,7 @@ def start_baseline(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Mach
     machine.state = "baseline"
     machine.baseline_started_at = datetime.now(UTC)
     machine.baseline_done_at = None
+    machine.baseline_model = None
     audit(db, actor="operator", action="baseline_started", entity="machine", entity_id=machine.id,
           details={"from_state": previous})
     db.commit()
@@ -117,8 +126,9 @@ def complete_baseline(machine_id: uuid.UUID, body: BaselineComplete, db: Session
     machine.anomaly_threshold = machine.threshold_base = body.anomaly_threshold
     machine.model_version = body.model_version
     machine.baseline_done_at = datetime.now(UTC)
+    machine.baseline_model = body.baseline
     audit(db, actor="device", action="baseline_completed", entity="machine", entity_id=machine.id,
-          details=body.model_dump())
+          details={**body.model_dump(exclude={"baseline"}), "has_baseline": body.baseline is not None})
     owner = db.get(Owner, machine.owner_id)
     if owner is not None:  # tell the owner learning is done and watching starts
         notify_owner(db, owner, "learning_done", machine=machine.name)

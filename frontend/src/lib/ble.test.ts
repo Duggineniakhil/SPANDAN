@@ -67,6 +67,9 @@ describe("gateway with the real sensor", () => {
     const gw = new Gateway("m-ble", 2880, 1000, new MemoryReadingStore());
     await gw.connectBluetooth();
     gw.pause();
+    expect(gw.state.phase).toBe("idle"); // connecting never starts learning: the owner taps "Start learning"
+    await gw.startBaseline();
+    gw.pause();
     expect(gw.state).toMatchObject({ source: "bluetooth", sensorName: "SPANDAN-1A2B", phase: "baseline" });
     expect(setPeriod).toHaveBeenLastCalledWith(LEARN_PERIOD_S); // learns from a reading every 15 s
 
@@ -134,6 +137,7 @@ describe("gateway with the real sensor", () => {
     });
     const gw = new Gateway("m-reload", 2880, 1000, new MemoryReadingStore());
     await gw.connectBluetooth();
+    await gw.startBaseline();
     gw.pause();
     const rng = makeRng(5);
     for (let i = 0; i < BASELINE_WINDOWS; i++) {

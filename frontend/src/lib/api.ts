@@ -138,6 +138,7 @@ export interface Job {
   end: string;
   job_card: JobCard | null;
   accepted_at?: string | null; // the mechanic confirmed the job (mechanic screen)
+  reply_by?: string | null; // no Accept or Decline by then = the mechanic can't come, and a new plan is made
   // The plan's part: on_hold until the mechanic checks the machine, then ordered or cancelled (null: no part)
   part_status?: "on_hold" | "ordered" | "cancelled" | null;
   checked_fault?: string | null; // what the mechanic found
@@ -390,6 +391,9 @@ const who = (as?: Who) => (as === "admin" ? { admin: true } : as === "mech" ? { 
 export interface MechanicAuth { token: string; mechanic: MechanicMe }
 const patch = <T>(path: string, body: unknown) => request<T>(path, { method: "PATCH", body: JSON.stringify(body) });
 
+/** A learned normal as stored on the server (opaque to it): which input learned it, and the model. */
+export interface SavedBaseline { source: string; baseline: unknown }
+
 export const api = {
   health: () => request<{ status: string }>("/health"),
   createOwner: (body: { name: string; phone: string; language: string; spending_limit_inr: number }) =>
@@ -421,8 +425,11 @@ export const api = {
   setSensorKey: (machineId: string, key: string) =>
     request<{ ok: boolean }>(`/api/v1/machines/${machineId}/sensor-key`, { method: "PUT", body: JSON.stringify({ key }) }),
   startBaseline: (id: string) => post<Machine>(`/api/v1/machines/${id}/baseline/start`),
-  completeBaseline: (id: string, anomaly_threshold: number, model_version: string) =>
-    post<Machine>(`/api/v1/machines/${id}/baseline/complete`, { anomaly_threshold, model_version }),
+  completeBaseline: (id: string, anomaly_threshold: number, model_version: string, baseline?: SavedBaseline) =>
+    post<Machine>(`/api/v1/machines/${id}/baseline/complete`, { anomaly_threshold, model_version, ...(baseline ? { baseline } : {}) }),
+  /** The learned normal kept on the server: any of the owner's phones uses it instead of learning again. */
+  machineBaseline: (id: string) =>
+    request<{ baseline_model: SavedBaseline | null; anomaly_threshold: number | null; baseline_done_at: string | null }>(`/api/v1/machines/${id}/baseline`),
   uploadBatch: (machine_id: string, device_id: string, rows: TelemetryRow[]) =>
     post<BatchResult>("/api/v1/telemetry/batch", { machine_id, device_id, rows }),
   uploadRunLog: (machineId: string, sensor_id: string, records: RunLogRow[]) =>
@@ -477,9 +484,9 @@ export const api = {
   mechanicJobs: (mechanicId: string, as: Who = "admin") => request<MechanicJob[]>(`/api/v1/mechanics/${mechanicId}/jobs`, who(as)),
   acceptJob: (mechanicId: string, jobId: string, as: Who = "admin") =>
     request<MechanicJob>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/accept`, { method: "POST", ...who(as) }),
-  declineJob: (mechanicId: string, jobId: string, reason?: string) =>
+  declineJob: (mechanicId: string, jobId: string, reason?: string, as: Who = "mech") =>
     request<unknown>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/decline`,
-      { method: "POST", body: JSON.stringify(reason ? { reason } : {}), mech: true }),
+      { method: "POST", body: JSON.stringify(reason ? { reason } : {}), ...who(as) }),
   // After checking the machine: confirmed → the held part is ordered; otherwise say what it is (part cancelled)
   inspectJob: (mechanicId: string, jobId: string, body: { confirmed: boolean; actual_fault?: ActualFault }, as: Who = "admin") =>
     request<MechanicJob>(`/api/v1/mechanics/${mechanicId}/jobs/${jobId}/inspection`,

@@ -28,7 +28,8 @@ export const MESSAGE_LABEL: Record<string, string> = {
   alert: "Alert", plan_ready: "Repair plan", reminder: "Reminder", booking_confirmed: "Booked", rejected: "Plan cancelled",
   expired: "Plan expired", slot_lost: "Slot lost", could_not_plan: "Couldn't plan", inspection: "Inspection",
   job_done: "Repair done", false_alarm: "False alarm", owner_fixed: "Fixed by you",
-  part_ordered: "Part ordered", part_not_needed: "Part not needed",
+  part_ordered: "Part ordered", part_not_needed: "Part not needed", learning_done: "Learning done",
+  mechanic_declined: "Mechanic can't come", mechanic_no_reply: "Mechanic didn't reply", sensor_silent: "Sensor silent",
 };
 
 export const when = (iso: string) =>
@@ -129,7 +130,7 @@ export default function RepairPanel({ machineId, owner }: { machineId: string; o
               <p className={`small ${job.accepted_at ? "ok-text" : "muted"}`}>
                 {job.accepted_at
                   ? <><Check size={13} /> {job.mechanic} confirmed the job at {new Date(job.accepted_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}. The job card is filed on the Mechanic page.</>
-                  : <>Waiting for {job.mechanic} to confirm on the Mechanic page.</>}
+                  : <>Waiting for {job.mechanic} to confirm{job.reply_by ? ` by ${new Date(job.reply_by).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}. If not, we find another mechanic` : " on the Mechanic page"}.</>}
               </p>
             )}
             {job?.job_card && <JobDone job={job} />}

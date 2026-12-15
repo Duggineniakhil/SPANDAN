@@ -1,4 +1,5 @@
 """Request/response schemas (contract C2, doc 07 §1)."""
+import json
 import re
 import uuid
 from datetime import datetime
@@ -152,6 +153,14 @@ class SensorKey(StrictModel):
 class BaselineComplete(StrictModel):
     anomaly_threshold: float = Field(gt=0)
     model_version: str = Field(min_length=1, max_length=60)
+    baseline: dict | None = None  # the phone's learned normal, stored as-is (<= 64 KB)
+
+    @field_validator("baseline")
+    @classmethod
+    def _small(cls, v: dict | None) -> dict | None:
+        if v is not None and len(json.dumps(v)) > 65536:
+            raise ValueError("baseline is larger than 64 KB")
+        return v
 
 
 # ---------- Telemetry ----------
@@ -279,6 +288,7 @@ class JobOut(BaseModel):
     end: datetime
     job_card: dict | None = None
     accepted_at: datetime | None = None  # when the mechanic confirmed it (mechanic screen)
+    reply_by: datetime | None = None  # the mechanic must accept or decline by then, else the job is cancelled
     part_status: str | None = None  # on_hold until the mechanic confirms the fault; then ordered or cancelled
     checked_fault: str | None = None  # what the mechanic found on inspection
     rating: "RatingView | None" = None  # the owner's stars, once given

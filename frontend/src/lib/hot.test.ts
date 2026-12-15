@@ -67,9 +67,36 @@ describe("gateway with temperature", () => {
       { name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {}, sendState, temperatureC: 41 } as unknown as BleSensor);
     const gw = new Gateway("m-box", 2880, 1000, new MemoryReadingStore());
     await gw.connectBluetooth();
+    await gw.startBaseline();
     gw.pause();
     await gw.ingest(generateWindow("none", 0, 2880), { temperatureC: 41 });
     expect(sendState).toHaveBeenLastCalledWith("learning", 3); // 1 of 30 readings learned: the box shows 3%
+    gw.dispose();
+  });
+
+  it("a switched-off motor is not learned from or compared, and the box shows Motor off with the last health", async () => {
+    vi.spyOn(api, "startBaseline").mockResolvedValue(undefined as never);
+    vi.spyOn(api, "completeBaseline").mockResolvedValue(undefined as never);
+    const sendState = vi.fn(async () => {});
+    vi.spyOn(BleSensor, "pair").mockResolvedValue(
+      { name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {}, sendState, temperatureC: null } as unknown as BleSensor);
+    const gw = new Gateway("m-off", 2880, 1000, new MemoryReadingStore());
+    await gw.connectBluetooth();
+    await gw.startBaseline();
+    gw.pause();
+    const n = 6400;
+    const still = { x: new Float64Array(n), y: Float64Array.from({ length: n }, (_, i) => 0.01 * Math.sin(i * 7.1)), z: new Float64Array(n), fs: 3200, rpm: 2880 };
+    await gw.ingest(still);
+    expect(gw.state).toMatchObject({ phase: "baseline", motorOff: true, baselineProgress: 0 }); // not learned from
+    for (let i = 0; i < 30; i++) await gw.ingest(generateWindow("none", 0, 2880));
+    await vi.waitFor(() => expect(gw.state.phase).toBe("monitoring"));
+    const health = gw.state.health;
+    for (let i = 0; i < 4; i++) await gw.ingest(still);
+    expect(gw.state).toMatchObject({ motorOff: true, alertActive: false, health }); // no false alarm, health holds
+    expect(gw.state.offSince).not.toBeNull();
+    expect(sendState).toHaveBeenLastCalledWith("off", health);
+    await gw.ingest(generateWindow("none", 0, 2880));
+    expect(gw.state.motorOff).toBe(false);
     gw.dispose();
   });
 });

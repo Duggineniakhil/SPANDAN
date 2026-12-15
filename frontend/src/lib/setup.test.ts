@@ -72,12 +72,37 @@ describe("no sensor until the user picks one", () => {
     again.dispose();
   });
 
+  it("the learned normal is sent to the server and a phone without it gets it back instead of learning", async () => {
+    const mem = storage(); const a = mockApi();
+    const box = { name: "SPANDAN-1A2B", id: "dev-1", testBoard: false, disconnect() {}, setPeriod: async () => {}, sendState: async () => {}, temperatureC: null };
+    vi.spyOn(BleSensor, "pair").mockResolvedValue(box as unknown as BleSensor);
+    const first = make("m-srv");
+    await first.connectBluetooth();
+    await first.startBaseline();
+    await learn(first);
+    await vi.waitFor(() => expect(a.complete).toHaveBeenCalled());
+    const saved = a.complete.mock.calls[0][3]!;
+    expect(saved.source).toBe("bluetooth");
+    first.dispose();
+
+    mem.clear(); // Chrome data cleared, or a new phone
+    vi.spyOn(api, "machineBaseline").mockResolvedValue({ baseline_model: saved, anomaly_threshold: 1, baseline_done_at: null });
+    a.start.mockClear();
+    const fresh = make("m-srv");
+    await fresh.connectBluetooth();
+    fresh.pause();
+    expect(fresh.state.phase).toBe("monitoring"); // watching at once with the server's copy
+    expect(a.start).not.toHaveBeenCalled();
+    fresh.dispose();
+  });
+
   it("a remembered Bluetooth box is reconnected by itself; otherwise a Reconnect button is needed", async () => {
     storage(); const a = mockApi();
     const box = { name: "SPANDAN-1A2B", id: "dev-1", testBoard: false, disconnect() {}, setPeriod: async () => {}, sendState: async () => {}, temperatureC: null };
     vi.spyOn(BleSensor, "pair").mockResolvedValue(box as unknown as BleSensor);
     const first = make("m-ble-re");
     await first.connectBluetooth();
+    await first.startBaseline();
     await learn(first);
     first.dispose();
     a.start.mockClear();

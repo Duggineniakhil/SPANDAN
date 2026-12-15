@@ -205,6 +205,8 @@ def test_decline_cancels_the_booking_and_reopens_the_alert(client, owner, event_
         assert declined_for(db, event_id) == {uuid.UUID(mid)}
         offered = rank(db, event, db.get(Owner, event_owner(db, event)), None, None, None, datetime.now(UTC))
         assert uuid.UUID(mid) not in {c["mechanic_id"] for c in offered}
+    # nor in the owner's "call a mechanic" list
+    assert mid not in [m["id"] for m in client.get(f"/api/v1/events/{event_id}/mechanics?limit=10").json()]
 
 
 def test_cannot_decline_after_inspecting(client, job_id):  # noqa: F811

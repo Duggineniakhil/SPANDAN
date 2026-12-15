@@ -2,7 +2,7 @@
 Never auto-approves: silence means no action."""
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from sqlalchemy import select
@@ -12,7 +12,8 @@ from app.approval.decision import expire
 from app.approval.messages import notify_owner, plan_values
 from app.approval.state import now_utc
 from app.audit import audit
-from app.models import Owner, Plan
+from app.config import get_settings
+from app.models import Job, Owner, Plan
 
 log = logging.getLogger(__name__)
 REMIND_AFTER = timedelta(hours=24)
@@ -22,6 +23,8 @@ REMIND_AFTER = timedelta(hours=24)
 class SweepResult:
     reminded: int = 0
     expired: int = 0
+    no_reply: int = 0
+    replan: list = field(default_factory=list)  # events whose booked mechanic never answered
 
 
 def sweep(db: Session, now: datetime | None = None) -> SweepResult:
@@ -55,6 +58,20 @@ def sweep(db: Session, now: datetime | None = None) -> SweepResult:
         except Exception:  # one bad plan must not block the others
             db.rollback()
             log.exception("approval sweep: plan %s failed", plan_id)
+    from app.mechanics import decline_unanswered  # app.mechanics imports the approval package
+
+    late = db.scalars(select(Job.id).where(Job.status == "scheduled", Job.accepted_at.is_(None),
+                                           Job.reply_by < now)).all()
+    db.rollback()
+    for job_id in late:
+        try:
+            event_id = decline_unanswered(db, job_id, now)
+            if event_id:
+                result.no_reply += 1
+                result.replan.append(event_id)
+        except Exception:
+            db.rollback()
+            log.exception("approval sweep: job %s failed", job_id)
     return result
 
 
@@ -72,6 +89,11 @@ async def sweep_loop(interval_s: float) -> None:
                     top_up_slots(db)  # self-registered mechanics' calendars stay 14 days ahead
                     return result
             r = await asyncio.to_thread(_run)
+            if get_settings().agent_auto_plan and r.replan:
+                from app.events import plan_in_background
+
+                for event_id in r.replan:  # a new plan for each alert whose mechanic did not reply
+                    await asyncio.to_thread(plan_in_background, event_id)
             if r.reminded or r.expired:
                 log.info("approval sweep: %s reminded, %s expired", r.reminded, r.expired)
         except Exception:

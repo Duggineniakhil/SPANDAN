@@ -4,7 +4,7 @@
  *
  * Demo speed: one window every `intervalMs` stands for one minute on a real mill.
  */
-import { ApiError, api, type BatchResult, type TelemetryRow } from "./api";
+import { ApiError, api, type SavedBaseline, type BatchResult, type TelemetryRow } from "./api";
 import { AlertRule, HotRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, medianTemp, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
 import { BleSensor, type BoxInfo, type BoxState, type SensorEvents } from "./ble";
@@ -123,6 +123,8 @@ export interface GatewayState {
   health: number | null;
   scoreValue: number | null;
   alertActive: boolean;
+  motorOff: boolean;             // the last reading had the motor stopped: nothing is compared, health holds
+  offSince: number | null;       // when the motor stopped (ms), for "Motor off since 6:40 pm"
   temperatureC: number | null;   // motor body, from the sensor box's DS18B20 (or the simulator); null = no probe
   hot: boolean;                  // "motor running hot" warning (detector.ts HotRule), separate from health
   contributors: { name: string; z: number }[];
@@ -155,7 +157,7 @@ export class Gateway {
   private pendingReport: { startedAt: string; peak: number; windows: number[][] } | null = null;
   private reporting = false;                       // one anomaly report in flight at a time
   private reportTimer: ReturnType<typeof setTimeout> | null = null;
-  private pendingComplete: { threshold: number; model_version: string } | null; // baseline not yet accepted by the server
+  private pendingComplete: Pending | null; // baseline not yet accepted by the server
   private completing = false;
   private completeTries = 0;
   private completeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -192,7 +194,7 @@ export class Gateway {
     this.state = {
       phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "none", main, otherTab: false, needsReconnect: false, sensorName: null, bleLinked: false, testBoard: false, chipFault: false, sensorFw: null, sensorCanUpdate: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
       windowCount: 0, lastReadingAt: null, baselineProgress: 0, baseline: null, lastWave: null, spectrum: null,
-      envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, temperatureC: null, hot: false, contributors: [],
+      envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, motorOff: false, offSince: null, temperatureC: null, hot: false, contributors: [],
       history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [],
     };
     this.ready = this.restore();
@@ -244,15 +246,38 @@ export class Gateway {
     this.set({ source, baseline: loadBaseline(this.machineId, source), windowCount: 0, sensorSilent: false, silentSince: null, needsReconnect: false });
   }
 
-  /** After a source is picked. Main phone: learn when the server wants a new baseline, or (the user tapped) when
-   *  there is none yet. Otherwise use the saved baseline. Member phone, or no baseline and no tap: just watch. */
+  /** After a source is picked. A real sensor learns only when the owner taps "Start learning" (setup card), or carries on
+   *  when the server is in the middle of one (a reload while learning, or relearning after a repair). With a learned
+   *  normal (this phone's or the server's), it just watches. */
   private async settle(userAction: boolean) {
+    await this.pullServerBaseline();
     const serverLearning = this.serverState === "baseline" && !this.pendingComplete;
-    if (this.main && (serverLearning || (userAction && !this.state.baseline))) { await this.startBaseline(); return; }
+    // the demo is a show: picking it learns to 100% by itself; a real sensor waits for "Start learning"
+    const demoStart = userAction && this.state.source === "simulated" && !this.state.baseline;
+    if (this.main && (serverLearning || demoStart)) { await this.startBaseline(); return; }
     if (this.state.baseline && !serverLearning) { this.resume(); return; }
     this.set({ phase: "idle" });
     this.start();
     if (!this.main) this.log("info", "Learning is done on the main phone. This phone only watches.");
+  }
+
+  /** The server keeps the learned normal (any phone, a cleared browser or a new phone gets it back without learning).
+   *  The server's copy wins unless this phone has one it has not uploaded yet. Offline: this phone's copy is used. */
+  private async pullServerBaseline() {
+    const source = this.state.source;
+    if ((source !== "bluetooth" && source !== "microphone") || this.pendingComplete) return;
+    try {
+      const r = await api.machineBaseline(this.machineId);
+      const saved = r.baseline_model;
+      if (!saved || saved.source !== source || this.state.source !== source) return;
+      const baseline = saved.baseline as Baseline;
+      if (!baseline || !Array.isArray(baseline.names) || typeof baseline.threshold !== "number") return;
+      saveBaseline(this.machineId, source, baseline);
+      this.baselineOnServer = true;
+      this.set({ baseline });
+    } catch {
+      // offline or an older server: keep this phone's copy
+    }
   }
 
   /** Readings saved on this device but never uploaded (tab closed, reload, phone died while offline)
@@ -555,6 +580,18 @@ export class Gateway {
     this.mic = null;
   }
 
+  /** The user tapped Disconnect: the only way (besides going out of range) the sensor link is let go. The learned
+   *  normal is kept, so connecting the same box again carries on watching without learning. */
+  disconnectSensor() {
+    if (this.state.source !== "bluetooth") return;
+    this.stopInputs();
+    this.pause();
+    saveSource(this.machineId, null);
+    this.set({ source: "none", phase: "idle", baseline: null, health: null, alertActive: false, sensorName: null, bleLinked: false,
+      needsReconnect: false, testBoard: false, chipFault: false, fault: "none", severity: 0, motorOff: false, offSince: null });
+    this.log("info", "Sensor disconnected. Tap Connect sensor box to use it again.");
+  }
+
   /** The demo (no hardware). Only runs when the user picks it, and is remembered for this machine. */
   async useSimulator() {
     if (this.state.otherTab) return;
@@ -727,6 +764,18 @@ export class Gateway {
     const temp = extra.temperatureC ?? null;
     const tempRow = temp === null ? {} : { temperature_c: Math.round(temp * 10) / 10 };
     patch.temperatureC = temp;
+    // Motor switched off (no shaft peak and little vibration): a stopped motor is not compared with the running
+    // normal, never raises an alert and is not learned from; health keeps its last value. The demo always runs.
+    const off = s.source === "bluetooth" && rpmEstimate === 0;
+    if (off !== s.motorOff) this.log("info", off ? "Motor is off: readings are not compared until it runs again." : "Motor is running again.");
+    patch.motorOff = off;
+    patch.offSince = off ? s.offSince ?? t : null;
+    if (off && (s.phase === "baseline" || s.phase === "monitoring")) {
+      this.queueRow({ row_id: crypto.randomUUID(), ts: new Date(t).toISOString(), features, rpm_estimate: 0, ...tempRow });
+      this.set(patch);
+      this.tellBox();
+      return;
+    }
 
     if (s.phase === "baseline") {
       this.baselineSamples.push(features);
@@ -742,7 +791,9 @@ export class Gateway {
         this.log("ok", `Baseline learned. Alert threshold ${baseline.threshold.toFixed(2)}.${baseline.tempC !== undefined ? ` Normal motor temperature ${baseline.tempC.toFixed(1)} °C.` : ""}`);
         this.sensorPeriod(MONITOR_PERIOD_S);
         this.tellBox();
-        this.setPending({ threshold: baseline.threshold, model_version: MODEL_VERSION });
+        // the learned normal goes to the server too (not the demo's): every phone of this owner keeps it
+        const saved = s.source === "simulated" ? undefined : { source: s.source, baseline };
+        this.setPending({ threshold: baseline.threshold, model_version: MODEL_VERSION, saved });
         await this.completeOnServer();
         return;
       }
@@ -793,7 +844,7 @@ export class Gateway {
     if (this.queue.length >= SYNC_EVERY && this.state.online) void this.sync();
   }
 
-  private setPending(p: { threshold: number; model_version: string } | null) {
+  private setPending(p: Pending | null) {
     this.pendingComplete = p;
     this.completeTries = 0;
     if (this.completeTimer) { clearTimeout(this.completeTimer); this.completeTimer = null; }
@@ -808,7 +859,7 @@ export class Gateway {
     if (this.completeTimer) { clearTimeout(this.completeTimer); this.completeTimer = null; }
     this.completing = true;
     try {
-      await api.completeBaseline(this.machineId, p.threshold, p.model_version);
+      await api.completeBaseline(this.machineId, p.threshold, p.model_version, p.saved);
       if (this.pendingComplete !== p) return; // learning was started again meanwhile
       this.setPending(null);
       this.baselineOnServer = true;
@@ -836,9 +887,9 @@ export class Gateway {
   private tellBox() {
     const s = this.state;
     if (s.source !== "bluetooth" || !this.ble) return;
-    const state: BoxState = s.phase === "baseline" ? "learning" : s.alertActive ? "alert" : s.hot ? "hot" : "ok";
+    const state: BoxState = s.motorOff ? "off" : s.phase === "baseline" ? "learning" : s.alertActive ? "alert" : s.hot ? "hot" : "ok";
     // while learning the number is how much is learned (0-100), so the box's screen fills up with the app's ring
-    const value = state === "learning" ? Math.round((s.baselineProgress ?? 0) * 100) : s.health;
+    const value = state === "learning" || (state === "off" && s.phase === "baseline") ? Math.round((s.baselineProgress ?? 0) * 100) : s.health;
     this.ble.sendState(state, value).catch(() => undefined); // older firmware: ignored
   }
 
@@ -883,6 +934,7 @@ function toList(y: Float64Array): number[] {
 // The phone keeps its baseline locally (doc 04 §6); here that's localStorage. One per input: a normal learned from
 // the Bluetooth sensor says nothing about the simulator's or the microphone's readings (comparing them is a false
 // alarm), so after a reload the simulator never inherits the sensor's baseline.
+type Pending = { threshold: number; model_version: string; saved?: SavedBaseline };
 const baselineKey = (machineId: string, source: Source) => `spandan.baseline.${source}.${machineId}`;
 
 const store = {
@@ -904,10 +956,10 @@ function loadSensor(m: string): { id: string; name: string } | null {
   try { const v = JSON.parse(store.get(sensorKey(m)) ?? "null"); return v && typeof v.name === "string" ? v : null; } catch { return null; }
 }
 const saveSensor = (m: string, s: { id: string; name: string }) => store.set(sensorKey(m), JSON.stringify(s));
-function loadPending(m: string): { threshold: number; model_version: string } | null {
+function loadPending(m: string): Pending | null {
   try { const v = JSON.parse(store.get(pendingKey(m)) ?? "null"); return v && typeof v.threshold === "number" ? v : null; } catch { return null; }
 }
-const savePending = (m: string, p: { threshold: number; model_version: string } | null) => store.set(pendingKey(m), p && JSON.stringify(p));
+const savePending = (m: string, p: Pending | null) => store.set(pendingKey(m), p && JSON.stringify(p));
 const clearBaseline = (m: string, source: Source) => store.set(baselineKey(m, source), null);
 
 const boxFields = (i?: BoxInfo) => ({ chipFault: i?.chipFault ?? false, sensorFw: i?.fw ?? null, sensorCanUpdate: i?.canUpdate ?? false });

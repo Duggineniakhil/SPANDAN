@@ -24,6 +24,11 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
   const silent: Status = { tone: "warn", label: "No readings", title: "The sensor has stopped sending",
     detail: "No readings for 5 minutes, so we can't check your machine. Check that the sensor is clipped on and its cable or battery is fine." };
   if (state.sensorSilent && !(event && OPEN.includes(event.status))) return silent;
+  const offAt = state.offSince ? new Date(state.offSince).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" }) : "";
+  if (state.phase === "baseline" && state.motorOff) {
+    return { tone: "learning", label: "Motor off", title: "Motor is off",
+      detail: `Learning waits until the motor runs again (off since ${offAt}). Switch it on at its normal load.` };
+  }
   if (state.phase === "baseline") {
     const n = Math.round(state.baselineProgress * BASELINE_WINDOWS);
     return { tone: "learning", title: "Getting to know your machine",
@@ -37,7 +42,8 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
     const d = event.diagnosis;
     if (job?.status === "scheduled" || plan?.state === "executed") {
       const who = job?.mechanic ?? "The mechanic";
-      const confirmed = job?.accepted_at ? `${who} has confirmed and comes` : `${who} comes`;
+      const confirmed = job?.accepted_at ? `${who} has confirmed and comes`
+        : `Waiting for ${who} to confirm${job?.reply_by ? ` (by ${new Date(job.reply_by).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}; if not, we find another mechanic)` : ""}. Booked to come`;
       return { tone: "done", title: "Mechanic visit booked", detail: `${confirmed} on ${when(job?.start ?? mechanic(plan)?.start ?? "")} to check the machine. A part is bought only if they confirm the problem.` };
     }
     if (!d) return { tone: "warn", title: "Unusual vibration", detail: "Checking what it is. You'll get a message in your language." };
@@ -49,6 +55,10 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
     // The sensor's guess, not a verdict: a mechanic confirms it on the machine before anything is bought.
     return { tone: "bad", label: "Check needed", title: `Likely problem: ${name}`,
       detail: `It still runs, but it may get worse. Get a mechanic to check it.${by}` };
+  }
+  if (state.motorOff && state.phase === "monitoring") {
+    return { tone: "learning", label: "Motor off", title: `Motor off since ${offAt}`,
+      detail: "Nothing is checked while it is off. The last health is kept and checking starts again when it runs." };
   }
   if (state.alertActive) return { tone: "warn", title: "Unusual vibration", detail: "Checking what it is. You'll get a message in your language." };
   if (state.hot) {

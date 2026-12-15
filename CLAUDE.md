@@ -57,6 +57,7 @@ cd frontend && npx vitest run && npx tsc -b
 - Owner messages reach the phone via an outbox (`app/sms/delivery.py` for Twilio, `app/telegram.py` for Telegram,
   per-channel rows in `message_deliveries`); text replies (SMS, WhatsApp, Telegram) use the same intent rules and
   `decide()` as voice and taps. A Telegram chat counts as the owner only after `/start <code>` from the app.
+- A booked mechanic must answer within 2 h (or 3 h before the visit, at least 30 min); no answer counts as a decline (job_no_reply) and a new plan is made.
 - Reports (`app/reports.py`): money saved is an estimate from settings, always labelled "estimated".
 - Owner phone is returned masked (last 4); the web app keeps the full number in its local session.
 

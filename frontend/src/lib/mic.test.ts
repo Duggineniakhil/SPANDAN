@@ -50,6 +50,7 @@ describe("gateway with the phone microphone", () => {
 
     const gw = new Gateway("m-mic", 2880, 1000, new MemoryReadingStore());
     await gw.connectMicrophone();
+    await gw.startBaseline(); // a real input learns only on "Start learning"
     gw.pause();
     expect(gw.state).toMatchObject({ source: "microphone", phase: "baseline" });
 

@@ -27,6 +27,7 @@
     "rejected": "Okay, the repair plan for {machine} was cancelled. Nothing was booked.",
     "slot_lost": "The mechanic's slot is no longer available, so nothing was booked. We are preparing a new plan for {machine}.",
     "mechanic_declined": "{mechanic} cannot come on {when} for {machine}, so that visit is cancelled and no part was bought. We are preparing a new plan.",
+    "mechanic_no_reply": "{mechanic} did not reply in time for the visit on {when} for {machine}, so that visit is cancelled and no part was bought. We are preparing a new plan with another mechanic.",
     "could_not_plan": "{machine} is vibrating unusually. We could not prepare a repair plan automatically. Please call a mechanic.",
     "inspection": "{machine} is vibrating unusually, but the cause is not clear. Please get it inspected by a mechanic.",
     "job_done": "Repair of {machine} is done: {fault}. The sensor is now learning the machine's normal vibration again. Run the machine as usual.",

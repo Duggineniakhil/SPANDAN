@@ -14,7 +14,7 @@
 
 namespace spandan {
 
-enum class BoxState : uint8_t { Waiting, Learning, Ok, Alert, Hot };
+enum class BoxState : uint8_t { Waiting, Learning, Ok, Alert, Hot, Off };  // Off: the motor is switched off
 
 constexpr uint32_t kStaleMs = 5u * 60u * 1000u;  // the phone sends STATE every reading (1/min while monitoring)
 
@@ -25,7 +25,8 @@ inline bool parseState(const char* cmd, BoxState& state, int& health) {
   if (strncmp(cmd, "STATE ", 6) != 0) return false;
   const char* p = cmd + 6;
   struct { const char* name; BoxState s; } names[] = {
-      {"learning", BoxState::Learning}, {"ok", BoxState::Ok}, {"alert", BoxState::Alert}, {"hot", BoxState::Hot}};
+      {"learning", BoxState::Learning}, {"ok", BoxState::Ok}, {"alert", BoxState::Alert}, {"hot", BoxState::Hot},
+      {"off", BoxState::Off}};
   for (auto& n : names) {
     const size_t len = strlen(n.name);
     if (strncmp(p, n.name, len) == 0 && (p[len] == 0 || p[len] == ' ')) {
@@ -75,6 +76,7 @@ inline const char* stateText(BoxState s) {
     case BoxState::Ok: return "Running OK";
     case BoxState::Alert: return "CHECK MACHINE";
     case BoxState::Hot: return "RUNNING HOT";
+    case BoxState::Off: return "Motor off";
     default: return "Waiting for phone";
   }
 }

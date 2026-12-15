@@ -119,6 +119,8 @@ class Machine(Base):
     model_version: Mapped[str | None] = mapped_column(String(60))
     baseline_started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     baseline_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # the phone's learned normal (opaque JSON, <= 64 KB), kept here so any of the owner's phones has it
+    baseline_model: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = _created_at()
 
 
@@ -345,6 +347,7 @@ class Job(Base):
     status: Mapped[str] = mapped_column(String(10), default="scheduled")
     job_card: Mapped[dict | None] = mapped_column(JSONB)
     accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # the mechanic confirmed the job
+    reply_by: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # no accept/decline by then = declined
     # None: the plan has no part. on_hold until the mechanic checks the machine; then ordered or cancelled.
     part_status: Mapped[str | None] = mapped_column(String(10))
     checked_fault: Mapped[str | None] = mapped_column(String(40))  # what the mechanic found on inspection

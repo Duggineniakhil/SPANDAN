@@ -230,7 +230,7 @@ type Bluetooth = { requestDevice(o: unknown): Promise<Device>; getDevices?(): Pr
 const bluetooth = (): Bluetooth | undefined => (globalThis.navigator as unknown as { bluetooth?: Bluetooth } | undefined)?.bluetooth;
 
 /** What the phone tells the sensor box to show (firmware include/panel.h). */
-export type BoxState = "learning" | "ok" | "alert" | "hot";
+export type BoxState = "learning" | "ok" | "alert" | "hot" | "off"; // off = motor switched off (firmware 0.2.1+)
 
 export const bluetoothSupported = () => !!bluetooth() && (globalThis.isSecureContext ?? false);
 
@@ -453,8 +453,10 @@ export class BleSensor {
     await this.control?.writeValue(new TextEncoder().encode("NOW"));
   }
 
+  /** The link dropped (box out of range, switched off, phone Bluetooth blip): keep trying until the user taps
+   *  Disconnect. Waits grow to 30 s between tries, so a box away for hours comes back on its own. */
   private async reconnect() {
-    for (let i = 0; !this.stopped && i < 30; i++) {
+    for (let i = 0; !this.stopped; i++) {
       await new Promise((r) => setTimeout(r, Math.min(30_000, 2000 * 2 ** Math.min(i, 4))));
       if (this.stopped) return;
       try { await this.open(); return; } catch (e) {

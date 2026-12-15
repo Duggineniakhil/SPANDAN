@@ -2,6 +2,7 @@
 listed actions in the sandbox, each step audited. No payments, no machine start/stop."""
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -12,6 +13,12 @@ from app.audit import audit
 from app.models import Job, Machine, MechanicSlot, Owner, Plan
 
 ALLOWED_ACTIONS = {"buy_part", "book_mechanic", "schedule_downtime"}
+
+
+def reply_deadline(booked: datetime, visit: datetime) -> datetime:
+    """The mechanic must accept or decline by: 2 h after booking or 3 h before the visit (the earlier), but
+    never less than 30 min after booking."""
+    return max(min(booked + timedelta(hours=2), visit - timedelta(hours=3)), booked + timedelta(minutes=30))
 
 
 @dataclass
@@ -55,7 +62,8 @@ def execute_plan(db: Session, plan: Plan) -> ExecutionResult:
 
     # 1. book the mechanic (held -> booked) and create the job
     slot.status, slot.held_until = "booked", None
-    job = Job(id=uuid.uuid4(), plan_id=plan.id, mechanic_id=uuid.UUID(book["mechanic_id"]), slot_id=slot.id)
+    job = Job(id=uuid.uuid4(), plan_id=plan.id, mechanic_id=uuid.UUID(book["mechanic_id"]), slot_id=slot.id,
+              reply_by=reply_deadline(now, slot.start_at))
     db.add(job)
     db.flush()
     audit(db, actor="system", action="mechanic_booked", entity="job", entity_id=job.id,
