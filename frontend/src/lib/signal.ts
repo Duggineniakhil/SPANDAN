@@ -56,8 +56,9 @@ export function generateWindow(
   severity: number,
   rpm = 2880,
   rand: () => number = Math.random,
+  n = WINDOW_SAMPLES,
+  fs = FS,
 ): Window {
-  const n = WINDOW_SAMPLES;
   const f1 = rpm / 60;
   const s = Math.max(0, Math.min(1, severity));
   const x = new Float64Array(n);
@@ -75,7 +76,7 @@ export function generateWindow(
   const noise = 0.02 * (fault === "looseness" ? 1 + 1.5 * s : 1);
 
   for (let i = 0; i < n; i++) {
-    const t = i / FS;
+    const t = i / fs;
     let base =
       a1 * Math.sin(2 * Math.PI * f1 * t + phase1) +
       a2 * Math.sin(2 * Math.PI * 2 * f1 * t + phase2) +
@@ -96,13 +97,13 @@ export function generateWindow(
     const resonance = 1200;
     const decay = 900; // 1/s — rings die out well before the next impact
     const impact = 0.9 * s * s + 0.15 * s;
-    const ringLen = Math.floor(FS * 0.004);
+    const ringLen = Math.floor(fs * 0.004);
     let tImpact = rand() / bpfo;
-    while (tImpact < n / FS) {
-      const start = Math.floor(tImpact * FS);
+    while (tImpact < n / fs) {
+      const start = Math.floor(tImpact * fs);
       const amp = impact * (0.7 + 0.6 * rand());
       for (let k = 0; k < ringLen && start + k < n; k++) {
-        const tt = k / FS;
+        const tt = k / fs;
         const v = amp * Math.exp(-decay * tt) * Math.sin(2 * Math.PI * resonance * tt);
         y[start + k] += v;
         x[start + k] += 0.6 * v;
@@ -113,5 +114,24 @@ export function generateWindow(
     }
   }
 
-  return { x, y, z, fs: FS, rpm };
+  return { x, y, z, fs, rpm };
+}
+
+/**
+ * Only the fault's part of the vibration, sized for a real sensor window (`n` samples at `fs`): the same seeded
+ * window with and without the fault, subtracted. Demo controls add it to the real box's readings.
+ */
+export function faultOverlay(fault: FaultType, severity: number, rpm: number, n: number, fs: number, seed = Date.now()): Window {
+  const on = generateWindow(fault, severity, rpm, makeRng(seed), n, fs);
+  const off = generateWindow("none", 0, rpm, makeRng(seed), n, fs);
+  for (const k of ["x", "y", "z"] as const) for (let i = 0; i < n; i++) on[k][i] -= off[k][i];
+  return on;
+}
+
+/** The real window with a fault mixed in (same length, rate and RPM as the reading). */
+export function withFault(w: Window, fault: FaultType, severity: number, rpm: number): Window {
+  if (fault === "none" || severity <= 0) return w;
+  const o = faultOverlay(fault, severity, rpm, w.y.length, w.fs);
+  const add = (a: Float64Array, b: Float64Array) => a.map((v, i) => v + b[i]);
+  return { ...w, x: add(w.x, o.x), y: add(w.y, o.y), z: add(w.z, o.z) };
 }

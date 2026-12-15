@@ -160,7 +160,7 @@ describe("gateway with the real sensor", () => {
     expect(inputText({ ...base, source: "microphone", phase: "baseline" }).source).toBe("phone microphone");
   });
 
-  it("sends injected faults to the test board, never to a real sensor", async () => {
+  it("sends injected faults to the test board; a real sensor keeps them in the app", async () => {
     vi.spyOn(api, "startBaseline").mockResolvedValue(undefined as never);
     const make = (testBoard: boolean) => {
       const board = { name: "SPANDAN-1A2B", testBoard, disconnect() {}, setPeriod: vi.fn(async () => {}), sendFault: vi.fn(async () => {}), sendState: vi.fn(async () => {}) };
@@ -188,7 +188,9 @@ describe("gateway with the real sensor", () => {
     gw2.pause();
     monitoring(gw2);
     gw2.injectFault("imbalance", false);
-    expect(real.sendFault).not.toHaveBeenCalled();
+    expect(real.sendFault).not.toHaveBeenCalled(); // a real box is never sent a fault: the app mixes it into its readings
+    expect(gw2.state.fault).toBe("imbalance");
+    gw2.injectFault("none", false);
     expect(gw2.state.fault).toBe("none");
     gw2.dispose();
   });

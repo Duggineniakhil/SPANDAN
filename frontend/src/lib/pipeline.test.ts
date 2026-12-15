@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AlertRule, fitAutoencoder, fitBaseline, healthIndex, score } from "./detector";
 import { extractFeatures, moment, rms } from "./features";
 import { fft } from "./fft";
-import { FS, generateWindow, makeRng, type FaultType } from "./signal";
+import { FS, generateWindow, makeRng, withFault, type FaultType } from "./signal";
 
 describe("fft", () => {
   it("puts a pure tone in the right bin", () => {
@@ -110,5 +110,18 @@ describe("silent sensor (M1-18)", () => {
     const w = new SilenceWatch(5000, 0);
     w.restart(60_000); // resumed after a minute's pause
     expect(w.check(61_000)).toBeNull();
+  });
+});
+
+describe("fault on a real reading (demo controls, real sensor box)", () => {
+  it("keeps the reading's size and raises the fault's own feature", () => {
+    const fs = 1600, n = fs * 10; // a real box window: 10 s at 1600 Hz
+    const real = generateWindow("none", 0, 1550, makeRng(3), n, fs);
+    expect(withFault(real, "none", 0, 1550)).toBe(real);
+    const bad = withFault(real, "bearing_outer", 0.7, 1550);
+    expect([bad.y.length, bad.fs]).toEqual([n, fs]);
+    expect(extractFeatures(bad).features.env_bpfo_y).toBeGreaterThan(3 * extractFeatures(real).features.env_bpfo_y);
+    const unbalanced = withFault(real, "imbalance", 0.7, 1550);
+    expect(extractFeatures(unbalanced).features.amp_1x_y).toBeGreaterThan(3 * extractFeatures(real).features.amp_1x_y);
   });
 });

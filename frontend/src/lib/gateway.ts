@@ -10,7 +10,7 @@ import { extractFeatures, type Spectrum } from "./features";
 import { BleSensor, type BoxInfo, type BoxState, type SensorEvents } from "./ble";
 import type { RunLogRow } from "./runlog";
 import { MicSensor } from "./mic";
-import { FS, generateWindow, type FaultType, type Window } from "./signal";
+import { FS, generateWindow, withFault, type FaultType, type Window } from "./signal";
 import { RETENTION_DAYS, deviceStore, type ReadingStore } from "./store";
 
 export const BASELINE_WINDOWS = 30;
@@ -429,7 +429,9 @@ export class Gateway {
 
   private bleEvents(): SensorEvents {
     return {
-      onWindow: (w) => void this.ingest(w, { temperatureC: this.ble?.temperatureC ?? null }),
+      // Demo controls on a real box: the chosen fault is mixed into the real reading (the test board makes its own)
+      onWindow: (w) => void this.ingest(this.state.testBoard ? w : withFault(w, this.state.fault, this.state.severity, this.rpm),
+        { temperatureC: this.ble?.temperatureC ?? null }),
       onDropped: (id, reason) => {
         this.set({ droppedWindows: this.state.droppedWindows + 1 });
         this.log("error", `Sensor window ${id} discarded (${reason}).`);
@@ -605,11 +607,12 @@ export class Gateway {
     if (this.state.source === "bluetooth") {
       // Only the test board takes faults (a real motor makes its own). It has no slow wear: the fault is on at once,
       // and readings come every 15 s while it is on, so the alert (3 readings in a row) fires in under a minute.
-      if (!this.ble || !this.state.testBoard) return;
+      if (!this.ble) return;
       const severity = fault === "none" ? 0 : 0.7;
       this.set({ fault, progressive: false, severity });
-      this.ble.sendFault(fault, severity).catch((e: Error) => this.log("error", `Couldn't send the fault to the board: ${e.message}`));
       if (this.state.phase === "monitoring") this.sensorPeriod(fault === "none" ? MONITOR_PERIOD_S : LEARN_PERIOD_S);
+      if (!this.state.testBoard) return; // real box: mixed into its readings in bleEvents, nothing written to the log
+      this.ble.sendFault(fault, severity).catch((e: Error) => this.log("error", `Couldn't send the fault to the board: ${e.message}`));
       this.log("info", fault === "none" ? "Test board repaired: healthy signal." : `Test board now sends ${fault.replace("_", " ")}.`);
       return;
     }

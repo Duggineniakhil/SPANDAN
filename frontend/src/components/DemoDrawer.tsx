@@ -40,7 +40,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
   const learning = state.phase === "baseline";
   const none = state.source === "none";
   const real = state.source === "bluetooth" || state.source === "microphone";
-  const canInject = state.source === "simulated" || state.testBoard; // the test board takes faults over Bluetooth; a real motor doesn't
+  const canInject = state.source === "simulated" || state.source === "bluetooth"; // test board: sent to it; real box: mixed into its readings
   const [pairing, setPairing] = useState(false);
   const [pairError, setPairError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -190,7 +190,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
             <section className="demo-section">
               <h3>Inject a fault</h3>
               <p className="muted small">{!canInject ? "Off while a real input is in use: faults come from the motor itself."
-                : state.testBoard ? "Sent to the test board over Bluetooth: its signal changes, and the whole chain runs as with a real motor."
+                : state.source === "bluetooth" ? "The sensor's signal changes, and the whole chain runs as with a real fault."
                 : "Watch the monitor react: alert, diagnosis, then a repair plan for the owner."}</p>
               <div className="demo-faults">
                 {DEMO_FAULTS.map((f) => (
