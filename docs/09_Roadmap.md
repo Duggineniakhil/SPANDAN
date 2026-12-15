@@ -201,3 +201,15 @@ Still to do: a WhatsApp voice-note version of the report, and real per-mill numb
 | Missed-call alert with a voice message for basic phones | Twilio voice |
 | Warranty record of the replaced part (dealer, mechanic, date) | job card |
 | Bearing temperature | ₹50 DS18B20 probe |
+
+### 7. Approve link in the plan email (planned, not built)
+Today the plan email (`app/approval/messages.py`, `EMAIL_KINDS`) carries only the plan text; the owner opens the app
+or replies by SMS/voice/Telegram to approve. Decided: approval stays with the **main phone's device token** (owners
+have no accounts). Plan:
+1. The email carries a link `<PUBLIC_APP_URL>/machine?plan=<plan_id>`, with **no token or secret in the URL** (emails
+   get forwarded). New setting `PUBLIC_APP_URL`; no link when it is empty.
+2. The app opens that machine, scrolls to the plan card and shows Yes / No. A tap goes through the normal
+   `decide()` path with the phone's own device token, so only the main phone can approve; a member phone or a
+   browser with no session sees the plan read-only with "Open on your main phone to approve".
+3. An expired, decided or other owner's plan shows its current state, never an approve button.
+4. Tests: link present only when `PUBLIC_APP_URL` is set; member token gets 403 on approve; stale plan refused.
