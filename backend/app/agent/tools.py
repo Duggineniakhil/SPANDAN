@@ -184,9 +184,12 @@ def request_quote(ctx: AgentContext, dealer_id: str, part_code: str, qty: int) -
     }
 
 
-def find_repair_slots(ctx: AgentContext, skill: str, from_hour_ist: int | None = None,
+def find_repair_slots(ctx: AgentContext, skill: str | None = None, from_hour_ist: int | None = None,
                       until_hour_ist: int | None = None, part_lead_time_days: int | None = None,
                       max_rate_inr: int | None = None) -> dict:
+    if not skill:  # left out by the model: the diagnosis decides it (rules, not the model)
+        top = (ctx.diagnosis.faults or [{}])[0].get("fault") if ctx.diagnosis else None
+        skill = FAULT_SKILL.get(top or "", "general")
     if skill not in SKILLS:
         raise ToolError(f"skill must be one of {SKILLS}")
     for h in (from_hour_ist, until_hour_ist):
@@ -448,14 +451,15 @@ TOOLS: list[ToolSpec] = [
              "asked for the afternoon: from_hour_ist 14). If the chosen part is not in stock, pass its lead_time_days as "
              "part_lead_time_days so only slots after it arrives are returned. On a tight budget, pass max_rate_inr "
              "(spending limit minus the part's price) to see only mechanics you can afford.",
-             _obj({"skill": {"type": "string", "enum": SKILLS},
+             _obj({"skill": {"type": "string", "enum": SKILLS,
+                             "description": "omit to use the skill the diagnosed fault needs"},
                    "from_hour_ist": {"type": "integer", "minimum": 0, "maximum": 24, "description": "slot starts at or after this hour (IST)"},
                    "until_hour_ist": {"type": "integer", "minimum": 0, "maximum": 24, "description": "slot ends by this hour (IST)"},
                    "part_lead_time_days": {"type": "integer", "minimum": 0, "maximum": 30,
                                            "description": "days until the chosen part arrives; slots start after that"},
                    "max_rate_inr": {"type": "integer", "minimum": 0,
                                     "description": "only mechanics whose rate is at most this (budget left after the part)"}},
-                  ["skill"]), find_repair_slots),
+                  []), find_repair_slots),
     ToolSpec("check_mechanic_availability",
              "Ask the mechanic to confirm a slot (no commitment). Returns available true/false and their reply.",
              _obj({"slot_id": {"type": "string"}}, ["slot_id"]), check_mechanic_availability),

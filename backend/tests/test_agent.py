@@ -84,6 +84,12 @@ def test_slots_are_free_before_deadline_and_ranked(ctx):
     assert slot.status == "free"
 
 
+def test_slots_without_a_skill_use_the_diagnosed_fault(ctx):
+    # a model once called find_repair_slots with {} and the whole plan failed: the diagnosis decides the skill
+    out, err = call(ctx, "find_repair_slots")
+    assert not err and out["skill"] == "bearing" and out["slots"]
+
+
 def test_slots_can_be_narrowed_to_the_afternoon(ctx):
     """Found by the agent eval: 'send him after 2 pm' could not be followed when the 3 earliest slots were mornings."""
     from app.sim.seed import IST
