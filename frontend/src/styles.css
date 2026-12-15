@@ -1037,3 +1037,6 @@ p { line-height: 1.6; margin: 0; }
 /* owner: remove machine (records kept) */
 .btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
 .btn.danger:hover { border-color: var(--bad); }
+
+/* plan link from the e-mail: the plan card is found and marked */
+.owner-step.plan-linked { outline: 2px solid var(--volt-ink); outline-offset: 4px; border-radius: 12px; }

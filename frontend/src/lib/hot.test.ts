@@ -79,7 +79,7 @@ describe("gateway with temperature", () => {
     vi.spyOn(api, "completeBaseline").mockResolvedValue(undefined as never);
     const sendState = vi.fn(async () => {});
     vi.spyOn(BleSensor, "pair").mockResolvedValue(
-      { name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {}, sendState, temperatureC: null } as unknown as BleSensor);
+      { name: "SPANDAN-1A2B", disconnect() {}, setPeriod: async () => {}, sendState, temperatureC: null, boxInfo: { fw: "0.2.1", chipFault: false, canUpdate: false } } as unknown as BleSensor);
     const gw = new Gateway("m-off", 2880, 1000, new MemoryReadingStore());
     await gw.connectBluetooth();
     await gw.startBaseline();

@@ -2,7 +2,7 @@
 import { motion } from "framer-motion";
 import { ArrowLeft, Eye, EyeOff, Loader2, LocateFixed, LogIn, UserPlus, Wrench } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import ServiceMap from "../components/ServiceMap";
 import { api, mechanicSession, type MechanicAuth } from "../lib/api";
 import { DEFAULT_SHOP, SKILLS } from "../lib/mechanicJoin";
@@ -64,7 +64,8 @@ export function MechanicLogin() {
   const signedIn = useSignedIn();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  // set when the home page sent the mechanic here (e.g. a suspended account)
+  const [error, setError] = useState<string | null>((useLocation().state as { notice?: string } | null)?.notice ?? null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {

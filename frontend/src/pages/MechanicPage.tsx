@@ -34,7 +34,8 @@ function Sandbox() {
   const [mechanics, setMechanics] = useState<MechanicInfo[]>([]);
   const [pick, setPick] = useState<string | null>(() => localStorage.getItem(PICK_KEY));
   const [jobs, setJobs] = useState<MechanicJob[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); // the poll: server not reachable
+  const [jobErr, setJobErr] = useState<Record<string, string>>({}); // per job, until the next action on it
   const [busy, setBusy] = useState<string | null>(null);
 
   const me = mechanics.find((m) => m.id === pick) ?? null;
@@ -65,11 +66,12 @@ function Sandbox() {
   async function decline(job: MechanicJob) {
     if (!me || !window.confirm(`Decline this job for ${me.name}? The owner is told and gets a new plan with another mechanic.`)) return;
     setBusy(job.id);
+    setJobErr(({ [job.id]: _gone, ...rest }) => rest);
     try {
       await api.declineJob(me.id, job.id, "Declined on the demo mechanic page", "admin");
       await refresh();
     } catch (e) {
-      setError((e as Error).message);
+      setJobErr((m) => ({ ...m, [job.id]: (e as Error).message }));
     } finally {
       setBusy(null);
     }
@@ -78,11 +80,12 @@ function Sandbox() {
   async function accept(job: MechanicJob) {
     if (!me) return;
     setBusy(job.id);
+    setJobErr(({ [job.id]: _gone, ...rest }) => rest);
     try {
       await api.acceptJob(me.id, job.id);
       await refresh();
     } catch (e) {
-      setError((e as Error).message);
+      setJobErr((m) => ({ ...m, [job.id]: (e as Error).message }));
     } finally {
       setBusy(null);
     }
@@ -150,6 +153,7 @@ function Sandbox() {
                           </div>
                         </>
                       )}
+                      {jobErr[j.id] && <p className="small notice" role="alert">{jobErr[j.id]}</p>}
                     </motion.li>
                   ))}
                 </AnimatePresence>
@@ -190,7 +194,8 @@ export function JobOutcome({ job }: { job: MechanicJob }) {
     const how = job.answered_by === "support" ? "Declined from the demo page" : job.answered_by === "no_reply" ? "No answer in time, so counted as declined" : "Declined by the mechanic";
     return <p className="mech-declined"><X size={15} /> {how}. The owner gets a new plan with another mechanic.</p>;
   }
-  if (job.status === "no_show") return <p className="mech-declined"><X size={15} /> Marked as not visited.</p>;
+  if (job.status === "no_show") return <p className="mech-declined"><X size={15} /> The owner says the mechanic did not come.</p>;
+  if (job.status === "cancelled") return <p className="mech-declined"><X size={15} /> Cancelled by the owner.</p>;
   return null;
 }
 

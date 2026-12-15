@@ -7,7 +7,7 @@
 import { ApiError, api, type SavedBaseline, type BatchResult, type TelemetryRow } from "./api";
 import { AlertRule, HotRule, MODEL_VERSION, ema, fitAutoencoder, healthIndex, medianTemp, score, topContributors, type Baseline } from "./detector";
 import { extractFeatures, type Spectrum } from "./features";
-import { BleSensor, type BoxInfo, type BoxState, type SensorEvents } from "./ble";
+import { BleSensor, versionAtLeast, type BoxInfo, type BoxState, type SensorEvents } from "./ble";
 import type { RunLogRow } from "./runlog";
 import { MicSensor } from "./mic";
 import { FS, generateWindow, withFault, type FaultType, type Window } from "./signal";
@@ -42,6 +42,12 @@ const RESEND_EVERY = 5; // readings between fresh alert windows while an alert s
 const SYNC_EVERY = 10;
 const DEVICE_ID = "web-gateway-01";
 const MAX_HISTORY = 120;
+const MACHINE_CHECK_MS = 30_000; // how often a running phone asks whether the machine was removed or reset elsewhere
+const LEARN_KEEP_MS = 60 * 60_000; // learning readings saved on the phone are used again for up to 1 hour
+/** The box shows "Motor off" only from this firmware on. */
+export const MOTOR_OFF_FW = "0.2.1";
+export const OLD_FW_NOTICE = `Update the sensor box (firmware ${MOTOR_OFF_FW} or newer) to show Motor off.`;
+export const SERVER_DOWN_NOTICE = "Server not reachable: readings are kept on this phone.";
 const STATE_CHECK_MS = 10_000; // how often uploads also ask the server whether the machine was repaired
 /** No reading for this many reading intervals = the sensor went silent (M1-18: 5 minutes on a mill). */
 export const SILENT_AFTER_READINGS = 5;
@@ -134,6 +140,8 @@ export interface GatewayState {
   synced: number;
   duplicates: number;
   log: LogEntry[];
+  notice: string | null;         // one plain sentence for the owner (shown on the setup card), e.g. a refused re-learn
+  removed: boolean;              // the machine was removed on another phone: this gateway has stopped
 }
 
 type Listener = (s: GatewayState) => void;
@@ -151,6 +159,7 @@ export class Gateway {
   // to "baseline" mean a repair elsewhere (mechanic's job card), not our own unfinished upload.
   private baselineOnServer = true;
   private lastStateCheck = 0;
+  private lastMachineCheck = Date.now();
   private logId = 0;
   private syncing = false;
   private sinceResend = 0;
@@ -195,7 +204,7 @@ export class Gateway {
       phase: "idle", running: false, online: this.netUp, sensorConnected: true, source: "none", main, otherTab: false, needsReconnect: false, sensorName: null, bleLinked: false, testBoard: false, chipFault: false, sensorFw: null, sensorCanUpdate: false, droppedWindows: 0, sensorSilent: false, silentSince: null, fault: "none", severity: 0, progressive: true,
       windowCount: 0, lastReadingAt: null, baselineProgress: 0, baseline: null, lastWave: null, spectrum: null,
       envSpectrum: null, rpm, health: null, scoreValue: null, alertActive: false, motorOff: false, offSince: null, temperatureC: null, hot: false, contributors: [],
-      history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [],
+      history: [], queued: 0, stored: 0, synced: 0, duplicates: 0, log: [], notice: null, removed: false,
     };
     this.ready = this.restore();
     if (typeof window !== "undefined") {
@@ -254,7 +263,7 @@ export class Gateway {
     const serverLearning = this.serverState === "baseline" && !this.pendingComplete;
     // the demo is a show: picking it learns to 100% by itself; a real sensor waits for "Start learning"
     const demoStart = userAction && this.state.source === "simulated" && !this.state.baseline;
-    if (this.main && (serverLearning || demoStart)) { await this.startBaseline(); return; }
+    if (this.main && (serverLearning || demoStart)) { await this.startBaseline(true, serverLearning); return; }
     if (this.state.baseline && !serverLearning) { this.resume(); return; }
     this.set({ phase: "idle" });
     this.start();
@@ -365,10 +374,29 @@ export class Gateway {
     this.log("info", `False alarm noted. Alert threshold raised ${raisePct}% to ${threshold.toFixed(2)}.`);
   }
 
-  async startBaseline(tellServer = true) {
+  /** `resume`: the server is already learning (a reload): carry on with the readings saved on this phone, if recent. */
+  async startBaseline(tellServer = true, resume = false) {
     if (!this.main || this.state.otherTab) { // a member phone never starts or finishes learning: it would reset the machine
       this.log("info", "Learning is done on the main phone.");
       return;
+    }
+    // The server decides first: if it refuses, nothing on this phone is wiped.
+    if (tellServer) {
+      try {
+        await api.startBaseline(this.machineId);
+        this.serverState = "baseline";
+      } catch (e) {
+        // 409 while the server is already learning (reload, pairing or re-learn mid-way): it is where we want it
+        if (e instanceof ApiError && e.status === 409) {
+          const st = await this.serverStateNow();
+          if (st !== "baseline") {
+            this.refuse(st === "alert"
+              ? "Close the alert first (repair it or mark it a false alarm), then learn again."
+              : `Cannot learn now: ${e.message}`);
+            return;
+          }
+        } else this.log("error", `Baseline start not recorded on server: ${(e as Error).message}`);
+      }
     }
     if (this.paused) this.ble?.setSending(true).catch(() => {});
     this.paused = false;
@@ -377,33 +405,32 @@ export class Gateway {
     this.pendingReport = null; // an alert from before a repair must not be reported against the repaired machine
     if (this.reportTimer) { clearTimeout(this.reportTimer); this.reportTimer = null; }
     clearBaseline(this.machineId, this.state.source);
-    this.baselineSamples = [];
+    const kept = resume ? loadLearn(this.machineId, this.state.source) : null;
+    if (!kept) saveLearn(this.machineId, null);
+    this.baselineSamples = kept?.samples ?? [];
+    this.learnTemps = kept?.temps ?? [];
     this.alertRule = new AlertRule(3);
     this.hotRule = new HotRule(3);
-    this.learnTemps = [];
     this.smoothHealth = null;
-    this.set({ phase: "baseline", baseline: null, baselineProgress: 0, fault: "none", severity: 0, history: [],
-      alertActive: false, hot: false, scoreValue: null, health: null, contributors: [] });
-    if (tellServer) {
-      try {
-        await api.startBaseline(this.machineId);
-        this.serverState = "baseline";
-      } catch (e) {
-        // 409 while the server is already learning (reload, pairing or re-learn mid-way): it is where we want it
-        if (!(e instanceof ApiError && e.status === 409 && (await this.serverLearning())))
-          this.log("error", `Baseline start not recorded on server: ${(e as Error).message}`);
-      }
-    }
-    this.log("info", `Learning this machine's normal vibration (${BASELINE_WINDOWS} readings)…`);
+    this.set({ phase: "baseline", baseline: null, baselineProgress: this.baselineSamples.length / BASELINE_WINDOWS, fault: "none", severity: 0, history: [],
+      alertActive: false, hot: false, scoreValue: null, health: null, contributors: [], notice: null });
+    this.log("info", kept ? `Learning carries on: ${kept.samples.length} of ${BASELINE_WINDOWS} readings were kept on this phone.`
+      : `Learning this machine's normal vibration (${BASELINE_WINDOWS} readings)…`);
     this.sensorPeriod(LEARN_PERIOD_S);
     this.start();
   }
 
-  private async serverLearning(): Promise<boolean> {
+  /** The owner is told in plain words why nothing changed (log and the notice shown on the setup card). */
+  private refuse(text: string) {
+    this.log("error", text);
+    this.set({ notice: text });
+  }
+
+  private async serverStateNow(): Promise<string | null> {
     try {
-      return (await api.getMachine(this.machineId)).state === "baseline";
+      return (await api.getMachine(this.machineId)).state;
     } catch {
-      return false;
+      return null;
     }
   }
 
@@ -590,6 +617,7 @@ export class Gateway {
     this.queue = [];
     for (const src of ["bluetooth", "microphone", "simulated"] as const) clearBaseline(this.machineId, src);
     this.setPending(null);
+    saveLearn(this.machineId, null);
     this.baselineOnServer = false;
     this.serverState = "setup";
     this.baselineSamples = [];
@@ -750,6 +778,7 @@ export class Gateway {
 
   private async tick() {
     const s = this.state;
+    if (Date.now() - this.lastMachineCheck >= MACHINE_CHECK_MS) void this.checkMachine();
     if (s.source === "none") return; // no sensor chosen yet: nothing is made up
     if (s.source !== "simulated" || !s.sensorConnected) { // real sensor or microphone: readings arrive by themselves
       if (this.silence.check(Date.now()) === "silent") {
@@ -764,6 +793,28 @@ export class Gateway {
     if (s.fault !== "none" && s.progressive) severity = Math.min(1, severity + 0.015);
     // no temperature in the demo: the box has no probe for now, so the app shows no temperature at all
     await this.ingest(generateWindow(s.fault, severity, this.rpm), { severity });
+  }
+
+  /** Every 30 s while running: was this machine removed, or reset on another phone? Network trouble is ignored. */
+  async checkMachine() {
+    this.lastMachineCheck = Date.now();
+    let m;
+    try { m = await api.getMachine(this.machineId); } catch { return; }
+    if (this.disposed || this.state.removed) return;
+    if (this.state.notice === SERVER_DOWN_NOTICE) this.set({ notice: null });
+    if (m.removed_at) {
+      this.stopInputs();
+      this.pause();
+      this.set({ removed: true });
+      this.log("error", "This machine was removed. The phone stopped watching it.");
+      return;
+    }
+    const doneAt = (m as { baseline_done_at?: string | null }).baseline_done_at;
+    // reset elsewhere: the server has no learned normal, yet this phone holds one it already uploaded
+    if (m.state === "setup" && !doneAt && this.state.baseline && !this.pendingComplete && this.baselineOnServer) {
+      await this.resetLocal();
+      this.set({ notice: "This machine was reset on another phone. Tap Start learning." });
+    }
   }
 
   /** One sensor window (simulated or from the real node) → features → score → alert → queue. */
@@ -801,11 +852,13 @@ export class Gateway {
     if (s.phase === "baseline") {
       this.baselineSamples.push(features);
       if (temp !== null) this.learnTemps.push(temp);
+      saveLearn(this.machineId, { at: t, source: s.source, samples: this.baselineSamples, temps: this.learnTemps });
       patch.baselineProgress = this.baselineSamples.length / BASELINE_WINDOWS;
       this.queueRow({ row_id: crypto.randomUUID(), ts: new Date(t).toISOString(), features, rpm_estimate: rpmEstimate, ...tempRow });
       if (this.baselineSamples.length >= BASELINE_WINDOWS) {
         const baseline: Baseline = { ...fitAutoencoder(this.baselineSamples), tempC: medianTemp(this.learnTemps) };
         saveBaseline(this.machineId, s.source, baseline);
+        saveLearn(this.machineId, null);
         patch.baseline = baseline;
         patch.phase = "monitoring";
         this.set(patch);
@@ -911,7 +964,11 @@ export class Gateway {
     const state: BoxState = s.motorOff ? "off" : s.phase === "baseline" ? "learning" : s.alertActive ? "alert" : s.hot ? "hot" : "ok";
     // while learning the number is how much is learned (0-100), so the box's screen fills up with the app's ring
     const value = state === "learning" || (state === "off" && s.phase === "baseline") ? Math.round((s.baselineProgress ?? 0) * 100) : s.health;
-    this.ble.sendState(state, value).catch(() => undefined); // older firmware: ignored
+    // firmware before 0.2.1 ignores "off" and keeps its last state, which would be wrong: send "ok" and say so
+    const oldBox = state === "off" && !versionAtLeast(s.sensorFw, MOTOR_OFF_FW);
+    if (oldBox && s.notice !== OLD_FW_NOTICE) { this.set({ notice: OLD_FW_NOTICE }); this.log("info", OLD_FW_NOTICE); }
+    else if (!oldBox && state !== "off" && s.notice === OLD_FW_NOTICE) this.set({ notice: null });
+    this.ble.sendState(oldBox ? "ok" : state, value).catch(() => undefined); // older firmware: ignored
   }
 
   private queueRow(row: TelemetryRow) {
@@ -924,12 +981,15 @@ export class Gateway {
     if (this.syncing || this.queue.length === 0 || !this.state.online) return null;
     this.syncing = true;
     const batch = this.queue.slice(0, 500);
-    try {
-      const res = await api.uploadBatch(this.machineId, DEVICE_ID, batch);
+    const done = async () => {
       const sent = new Set(batch.map((r) => r.row_id));
       this.queue = this.queue.filter((r) => !sent.has(r.row_id)); // by id: restored rows may have been added meanwhile
       await this.writes; // the rows are on the device before they are marked sent
       await this.store.markSent(batch.map((r) => r.row_id)).catch(() => undefined);
+    };
+    try {
+      const res = await api.uploadBatch(this.machineId, DEVICE_ID, batch);
+      await done();
       this.set({
         queued: this.queue.length,
         synced: this.state.synced + res.accepted,
@@ -939,12 +999,21 @@ export class Gateway {
       void this.checkRepaired();
       return res;
     } catch (e) {
-      this.log("error", `Upload failed, will retry: ${(e as Error).message}`);
+      const status = e instanceof ApiError ? e.status : 0;
+      if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
+        // the server will never take this batch (machine removed, reset, bad rows): drop it, retrying would loop forever
+        await done();
+        this.set({ queued: this.queue.length });
+        this.log("error", `Server refused ${batch.length} readings (${(e as Error).message}); dropped them.`);
+      } else this.log("error", `Upload failed, will retry: ${(e as Error).message}`);
       return null;
     } finally {
       this.syncing = false;
     }
   }
+
+  /** Shown to the owner when the server could not be reached at start (readings are kept and queued). */
+  setNotice(notice: string | null) { this.set({ notice }); }
 }
 
 /** Raw window → plain numbers, rounded to 0.1 mg (keeps the upload small). */
@@ -979,6 +1048,16 @@ function loadSensor(m: string): { id: string; name: string } | null {
 const saveSensor = (m: string, s: { id: string; name: string }) => store.set(sensorKey(m), JSON.stringify(s));
 function loadPending(m: string): Pending | null {
   try { const v = JSON.parse(store.get(pendingKey(m)) ?? "null"); return v && typeof v.threshold === "number" ? v : null; } catch { return null; }
+}
+/** Learning readings kept on the phone, so a reload during learning does not start again from 0. */
+type Learn = { at: number; source: Source; samples: Record<string, number>[]; temps: number[] };
+const learnKey = (m: string) => `spandan.learn.${m}`;
+const saveLearn = (m: string, l: Learn | null) => store.set(learnKey(m), l && JSON.stringify(l));
+function loadLearn(m: string, source: Source): Learn | null {
+  try {
+    const v = JSON.parse(store.get(learnKey(m)) ?? "null");
+    return v && v.source === source && Array.isArray(v.samples) && v.samples.length < BASELINE_WINDOWS && Date.now() - v.at < LEARN_KEEP_MS ? v : null;
+  } catch { return null; }
 }
 const savePending = (m: string, p: Pending | null) => store.set(pendingKey(m), p && JSON.stringify(p));
 const clearBaseline = (m: string, source: Source) => store.set(baselineKey(m, source), null);

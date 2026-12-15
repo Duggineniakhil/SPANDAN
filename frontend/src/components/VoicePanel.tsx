@@ -24,6 +24,12 @@ function pickMime(): string {
   return "";
 }
 
+/** What the owner reads for a reply: "Approved by voice" only if something was really booked. */
+export function heardText(r: VoiceReply): string {
+  if (r.decision?.executed === false) return `Not booked: ${r.decision.reason ?? "it could not be done"}.`;
+  return HEARD[r.action];
+}
+
 export default function VoicePanel({ planId, phone, lang, onDone }: {
   planId: string; phone: string; lang: string; onDone: () => void;
 }) {
@@ -112,7 +118,7 @@ export default function VoicePanel({ planId, phone, lang, onDone }: {
         <div className={`heard ${heard.action}`}>
           <span className="mono dim">heard ({heard.intent_source})</span>
           <p lang={lang}>“{heard.transcript || "…"}”</p>
-          <b>{HEARD[heard.action]}</b>
+          <b>{heardText(heard)}</b>
           {heard.question && <span className="muted small">Request: {heard.question}</span>}
           <span className="small" lang={heard.say.lang}>{heard.say.text}</span>
         </div>

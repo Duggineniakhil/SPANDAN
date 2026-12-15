@@ -3,14 +3,14 @@
  * the charts and model details stay in the technical view. Same cloud data and decision rules as RepairPanel.
  */
 import { motion } from "framer-motion";
-import { BellOff, Bot, CalendarCheck, CircleAlert, Hourglass, PhoneCall, ShieldCheck, Unplug, WifiOff, Wrench } from "lucide-react";
-import { useEffect, useState } from "react";
+import { BellOff, Bot, CalendarCheck, CircleAlert, Hourglass, PhoneCall, ShieldCheck, Unplug, UserX, WifiOff, Wrench, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { HealthRing } from "./Charts";
 import { FixForm } from "./MaintenanceCard";
 import NextSteps from "./NextSteps";
 import RatingForm from "./RatingForm";
-import { FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
-import { api, isMainPhone, type EventDetail, type Machine, type MechanicContact, type Owner, type Plan, type PlanAction } from "../lib/api";
+import { currentJob, FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
+import { api, isMainPhone, type EventDetail, type Job, type Machine, type MechanicContact, type Owner, type Plan, type PlanAction } from "../lib/api";
 import { BASELINE_WINDOWS, type GatewayState } from "../lib/gateway";
 import ServerNote from "./ServerNote";
 
@@ -32,15 +32,15 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
   if (state.phase === "baseline") {
     const n = Math.round(state.baselineProgress * BASELINE_WINDOWS);
     return { tone: "learning", title: "Getting to know your machine",
-      detail: `The sensor is learning how your machine sounds when it is healthy (${n} of ${BASELINE_WINDOWS}). Keep it running normally.` };
+      detail: `${event?.status === "resolved" && currentJob(event)?.job_card ? "Repaired. " : ""}The sensor is learning how ${event?.status === "resolved" ? "the repaired machine" : "your machine"} sounds when it is healthy (${n} of ${BASELINE_WINDOWS}). Keep it running normally.` };
   }
   const plan = event?.plans[0];
-  const job = event?.jobs[0];
+  const job = currentJob(event);
   if (event && OPEN.includes(event.status)) {
     const fault = event.diagnosis?.faults[0]?.fault;
     const name = fault && fault !== "unknown" ? FAULT_NAMES[fault]?.toLowerCase() ?? fault : null;
     const d = event.diagnosis;
-    if (job?.status === "scheduled" || plan?.state === "executed") {
+    if (job?.status === "scheduled" || (plan?.state === "executed" && !["cancelled", "no_show", "declined"].includes(job?.status ?? ""))) {
       const who = job?.mechanic ?? "The mechanic";
       const confirmed = job?.accepted_at ? `${who} has confirmed and comes`
         : `Waiting for ${who} to confirm${job?.reply_by ? ` (by ${new Date(job.reply_by).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })}; if not, we find another mechanic)` : ""}. Booked to come`;
@@ -65,15 +65,26 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
     return { tone: "warn", label: "Running hot", title: "Your motor is running hot",
       detail: `It is at ${state.temperatureC?.toFixed(0)} °C. Check that it is not overloaded and that its cooling vents are not blocked by flour dust.` };
   }
-  if (event?.status === "resolved" && job?.job_card) {
-    return { tone: "ok", title: "Repaired and running", detail: "The sensor is learning how the repaired machine sounds." };
+  // Paused or the Bluetooth link is down: the machine is not being watched, so never say it runs normally.
+  if (state.phase === "monitoring" && state.running === false) {
+    return { tone: "learning", label: "Paused", title: "Readings are paused",
+      detail: "Nothing is checked while readings are paused. Start them again from the machine page." };
+  }
+  if (state.phase === "monitoring" && state.source === "bluetooth" && state.bleLinked === false) {
+    return { tone: "warn", label: "No link", title: "Sensor not connected",
+      detail: "Check that the box has power and is close to this phone. It reconnects by itself." };
   }
   if (state.phase !== "monitoring") {  // no sensor or nothing learned yet: we can't say it is fine
     return { tone: "learning", label: "Not watching yet", title: "Not watching this machine yet",
       detail: "Connect the sensor box and let it learn the normal sound. Health shows here after that." };
   }
-  return { tone: "ok", title: "Your machine is running normally", detail: "Nothing to do. You'll get a message if anything changes." };
+  // After a repair the sensor learns first (the baseline branch above); once it is watching, the normal status shows.
+  const repaired = event?.status === "resolved" && job?.job_card ? `Repaired on ${new Date(job.end).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}. ` : "";
+  return { tone: "ok", title: "Your machine is running normally", detail: `${repaired}Nothing to do. You'll get a message if anything changes.` };
 }
+
+/** The visit time has come: the "mechanic did not come" button may show. */
+export const visitStarted = (start: string, now = Date.now()) => now >= new Date(start).getTime();
 
 const mechanic = (p?: Plan) => p?.plan.actions.find((a): a is Extract<PlanAction, { type: "book_mechanic" }> => a.type === "book_mechanic");
 
@@ -83,8 +94,11 @@ const ICON: Record<Tone, typeof ShieldCheck> = { ok: ShieldCheck, learning: Hour
 export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepaired }: {
   machine: Machine; owner: Owner; state: GatewayState; onFalseAlarm: (threshold: number, raisePct: number) => void; onRepaired: () => void;
 }) {
-  const { event, messages, error, refresh } = useCloud(machine.id, owner.id);
-  const [busy, setBusy] = useState<"approve" | "reject" | "replan" | "false_alarm" | null>(null);
+  const { event, messages, error, loaded, refresh, markSent } = useCloud(machine.id, owner.id);
+  const [busy, setBusy] = useState<"approve" | "reject" | "replan" | "false_alarm" | "visit" | null>(null);
+  const [now, setNow] = useState(Date.now());
+  const planRef = useRef<HTMLDivElement>(null);
+  const linkedId = new URLSearchParams(window.location.search).get("plan"); // from the plan e-mail; no token in it
   const [contact, setContact] = useState<MechanicContact | undefined>(undefined);
   const [notice, setNotice] = useState<string | null>(null);
   const [fixing, setFixing] = useState(false);
@@ -96,6 +110,19 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
   const ended = plan != null && ["rejected", "expired", "cancelled"].includes(plan.state);
   const learning = state.phase === "baseline";
   const mechId = mechanic(plan)?.mechanic_id;
+  const job = currentJob(event);
+  const linked = linkedId ? event?.plans.find((p) => p.id === linkedId) : undefined;
+  const linkedLive = linked != null && linked.id === plan?.id && linked.state === "pending";
+
+  // the visit time is re-checked every 30 s: "Mechanic did not come" only shows after it
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  // coming from the plan link: bring the plan card into view
+  useEffect(() => {
+    if (linkedId && loaded) planRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [linkedId, loaded, linked?.state]);
 
   // The plan's mechanic: phone, skills and distance, so the owner knows who is coming.
   useEffect(() => {
@@ -128,12 +155,33 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
     setNotice(null);
     try {
       const r = await api.decide(plan.id, decision, owner.phone);
+      markSent(); // older poll answers still say "waiting": drop them so the card does not flip back
       setNotice(r.executed === false ? `Not booked: ${r.reason}.${r.replanning ? " A new plan is being prepared." : ""}` : null);
     } catch (e) {
       setNotice((e as Error).message);
     } finally {
+      await refresh(); // the card stays on "Sending…" until this newer answer is in
       setBusy(null);
-      void refresh();
+    }
+  }
+
+  // Main phone: cancel a booked visit (before its time) or say the mechanic did not come (after it).
+  async function visit(kind: "cancel" | "noshow", j: Job) {
+    const sure = kind === "cancel"
+      ? "Cancel this visit? The mechanic is told and we look for another mechanic."
+      : "Tell us the mechanic did not come? We will look for another mechanic.";
+    if (!window.confirm(sure)) return;
+    setBusy("visit");
+    setNotice(null);
+    try {
+      await (kind === "cancel" ? api.cancelJob(j.id) : api.jobNoShow(j.id));
+      markSent();
+      setNotice("We are finding another mechanic.");
+    } catch (e) {
+      setNotice((e as Error).message);
+    } finally {
+      await refresh();
+      setBusy(null);
     }
   }
 
@@ -166,14 +214,29 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
         <h2 className="owner-step-title">Say yes or no to this repair</h2>
         <PlanCard plan={plan} owner={owner} busy={busy} onDecide={main ? decide : undefined}
           onVoice={main ? () => void refresh() : undefined} onReplan={main ? replan : undefined} failBy={null} contact={contact} />
-        {!main && <p className="muted small">This phone can watch. The owner's main phone says yes or no.</p>}
+        {!main && <p className="muted small">{linkedId ? "Open on your main phone to approve." : "This phone can watch. The owner's main phone says yes or no."}</p>}
       </>
     );
-  } else if (plan?.state === "executed" && event?.jobs[0]?.status === "scheduled") {
+  } else if (plan?.state === "executed" && job?.status === "scheduled") {
+    const started = visitStarted(job.start, now);
     step = (
       <>
         <h2 className="owner-step-title">Your booking</h2>
-        <PlanCard plan={plan} owner={owner} failBy={null} contact={contact} job={event.jobs[0]} />
+        <PlanCard plan={plan} owner={owner} failBy={null} contact={contact} job={job} />
+        {main && (
+          <div className="plan-buttons">
+            {!started && (
+              <button className="btn btn-ghost" disabled={busy !== null} onClick={() => void visit("cancel", job)}>
+                <X size={15} /> Cancel visit
+              </button>
+            )}
+            {started && (
+              <button className="btn btn-ghost" disabled={busy !== null} onClick={() => void visit("noshow", job)}>
+                <UserX size={15} /> Mechanic did not come
+              </button>
+            )}
+          </div>
+        )}
       </>
     );
   } else if (event && OPEN.includes(event.status) && (couldNotPlan || ended)) {
@@ -196,6 +259,14 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
     );
   }
 
+  // The plan link points at a plan that is not the one waiting for a yes: show where it stands, never a button.
+  const staleLink = linkedId && loaded && !linkedLive ? (
+    <section className="owner-step" ref={planRef}>
+      <p className="notice"><b>This plan is no longer waiting for you.</b></p>
+      {linked && <PlanCard plan={linked} owner={owner} failBy={null} />}
+    </section>
+  ) : null;
+
   return (
     <div className="owner-view">
       <motion.section className={`owner-status tone-${status.tone}`} key={status.title}
@@ -216,8 +287,9 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
       </motion.section>
 
       <ServerNote error={error} />
+      {staleLink}
       {(step || canFalseAlarm || notice) && (
-        <section className="owner-step">
+        <section ref={linkedLive ? planRef : undefined} className={`owner-step${linkedLive ? " plan-linked" : ""}`}>
           {step}
           {canFalseAlarm && (
             <button className="btn btn-ghost owner-fine" disabled={busy !== null} onClick={falseAlarm}
@@ -240,8 +312,8 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
         </section>
       )}
 
-      {event?.jobs[0]?.job_card && (
-        <RatingForm jobId={event.jobs[0].id} mechanic={event.jobs[0].mechanic} rating={event.jobs[0].rating} onRated={() => void refresh()} />
+      {job?.job_card && (
+        <RatingForm jobId={job.id} mechanic={job.mechanic} rating={job.rating} onRated={() => void refresh()} />
       )}
 
       <section className="owner-messages">

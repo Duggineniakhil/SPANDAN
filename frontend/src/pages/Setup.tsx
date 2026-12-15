@@ -7,6 +7,18 @@ import { ApiError, api, LANGUAGES, session, type Language, type Machine } from "
 import { useMachine } from "../lib/machine";
 
 
+// A new owner is made in three calls. If the 2nd or 3rd fails, what was made is kept here so a retry with the same
+// phone continues from the failed step instead of hitting "already registered".
+const PARTIAL = "spandan.setupPartial";
+interface Partway { phone: string; ownerId: string; machineId?: string }
+function readPartway(phone: string): Partway | null {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(PARTIAL) ?? "null") as Partway | null;
+    return p && p.phone === phone ? p : null;
+  } catch { return null; }
+}
+const savePartway = (p: Partway) => sessionStorage.setItem(PARTIAL, JSON.stringify(p));
+
 export default function Setup() {
   const nav = useNavigate();
   const { connect, switchMachine } = useMachine();
@@ -76,10 +88,15 @@ export default function Setup() {
         session.selectMachine(m.id);
       } else {
         session.clear(); // a new owner is registered with the admin token, not an old device's
-        const o = await api.createOwner(owner);
-        const m = await api.createMachine({ owner_id: o.id, ...machine, sensor_id });
-        const device = await api.addDevice(o.id, "Web app");
-        session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone, token: device.token, role: "main" });
+        let p = readPartway(owner.phone);
+        if (!p) { p = { phone: owner.phone, ownerId: (await api.createOwner(owner)).id }; savePartway(p); }
+        if (!p.machineId) {
+          p = { ...p, machineId: (await api.createMachine({ owner_id: p.ownerId, ...machine, sensor_id })).id };
+          savePartway(p);
+        }
+        const device = await api.addDevice(p.ownerId, "Web app");
+        session.set({ ownerId: p.ownerId, machineId: p.machineId!, phone: owner.phone, token: device.token, role: "main" });
+        sessionStorage.removeItem(PARTIAL);
       }
       connect(); // the shared page switches to the new machine; its Machine page then guides sensor setup
       nav("/machine");
@@ -90,7 +107,8 @@ export default function Setup() {
           + "SPANDAN support can give you a new main-phone code.");
         setExists(true);
       } else {
-        setError((err as Error).message);
+        const kept = formMode === "owner" && sessionStorage.getItem(PARTIAL) != null;
+        setError(`${(err as Error).message}${kept ? " Your details are saved. Tap the button again to finish." : ""}`);
       }
     } finally {
       setBusy(false);
@@ -102,9 +120,11 @@ export default function Setup() {
     setBusy(true);
     setError(null);
     try {
-      session.clear(); // this browser now acts for the owner whose code was typed
+      // the old session stays until the code is accepted: a wrong code must not log this phone out
       const r = await api.pair(join.code, join.phone, join.name);
-      if (!r.machine_ids.length) throw new Error("This owner has no machine yet. Add one on the first phone, then join again.");
+      if (!r.machine_ids.length) {
+        throw new Error("This owner has no machine yet, and this code is now used up. Add a machine on the main phone, then ask it for a new code.");
+      }
       session.set({ ownerId: r.owner_id, machineId: r.machine_ids[0], phone: join.phone, token: r.token, role: r.role });
       connect(); // this phone only watches: the main phone learns the machine's normal
       nav("/machine");

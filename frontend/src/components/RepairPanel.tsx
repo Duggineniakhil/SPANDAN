@@ -47,35 +47,71 @@ export function span(low: number, high?: number): string {
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
 const maskPhone = (p: string) => p.replace(/\d(?=\d{4})/g, "•");
 
+/** Keeps poll answers in order. A slow answer to an older request must never replace a newer one, and after the
+ *  owner's tap nothing older than the tap may show (the card would flip back to Yes/No). */
+export function orderGuard() {
+  let issued = 0, applied = 0, floor = 0;
+  return {
+    next: () => ++issued,
+    /** true: show this answer. */
+    accept(id: number) {
+      if (id <= floor || id < applied) return false;
+      applied = id;
+      return true;
+    },
+    /** The server took the owner's tap: ignore every request sent before now. */
+    sent() { floor = issued; },
+  };
+}
+
+/** The job of the newest plan. The server lists jobs newest first; when the newest plan has no job yet, the first one. */
+export function currentJob(event: EventDetail | null | undefined): Job | undefined {
+  if (!event) return undefined;
+  const planId = event.plans[0]?.id;
+  return (planId ? event.jobs.find((j) => j.plan_id === planId) : undefined) ?? event.jobs[0];
+}
+
 export function useCloud(machineId: string, ownerId: string) {
   const [health, setHealth] = useState<Health | null>(null);
   const [event, setEvent] = useState<EventDetail | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const lastEventId = useRef<string | null>(null);
+  const guard = useRef(orderGuard());
 
   const refresh = useCallback(async () => {
+    const my = guard.current.next();
     try {
       const [h, msgs] = await Promise.all([api.machineHealth(machineId), api.ownerMessages(ownerId)]);
-      setHealth(h);
-      setMessages(msgs);
       // Keep showing the last event after it is planned/booked, until a new one opens.
       const id = h.open_event?.id ?? lastEventId.current;
+      const ev = id ? await api.getEvent(id) : null;
+      if (!guard.current.accept(my)) return;
       lastEventId.current = id;
-      setEvent(id ? await api.getEvent(id) : null);
+      setHealth(h);
+      setMessages(msgs);
+      setEvent(ev);
+      setLoaded(true);
       setError(null);
     } catch (e) {
       setError((e as Error).message);
     }
   }, [machineId, ownerId]);
 
+  /** Call right after the server took the owner's tap, before refresh(): older answers are dropped. */
+  const markSent = useCallback(() => guard.current.sent(), []);
+
   useEffect(() => {
     void refresh();
-    const t = setInterval(() => void refresh(), POLL_MS);
-    return () => clearInterval(t);
+    // a hidden tab does not poll; coming back refreshes at once
+    const t = setInterval(() => { if (!document.hidden) void refresh(); }, POLL_MS);
+    const onVisible = () => { if (!document.hidden) void refresh(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", onVisible); };
   }, [refresh]);
 
-  return { health, event, messages, error, refresh };
+  return { health, event, messages, error, loaded, refresh, markSent };
 }
 
 export const OPEN = ["open", "diagnosed", "planned"];
@@ -89,7 +125,7 @@ export default function RepairPanel({ machineId, owner }: { machineId: string; o
   const plan: Plan | undefined = event?.plans[0];
   const eventMessages = messages.filter((m) => m.event_id === event?.id);
   const couldNotPlan = eventMessages.find((m) => m.kind === "could_not_plan" || m.kind === "inspection");
-  const job = event?.jobs[0];
+  const job = currentJob(event);
   const isOpen = event != null && OPEN.includes(event.status);
 
   return (
@@ -266,8 +302,8 @@ export function PlanCard({ plan, owner, busy = null, onDecide, onVoice, onReplan
         <>
           <VoicePanel planId={plan.id} phone={owner.phone} lang={plan.voice_script?.lang ?? owner.language} onDone={onVoice} />
           <div className="plan-buttons">
-            <button className="btn btn-primary" disabled={busy !== null} onClick={() => onDecide("approve")}><Check size={16} /> Yes, book the visit</button>
-            <button className="btn btn-ghost" disabled={busy !== null} onClick={() => onDecide("reject")}><X size={16} /> No</button>
+            <button className="btn btn-primary" disabled={busy !== null} onClick={() => onDecide("approve")}><Check size={16} /> {busy === "approve" ? "Sending…" : "Yes, book the visit"}</button>
+            <button className="btn btn-ghost" disabled={busy !== null} onClick={() => onDecide("reject")}><X size={16} /> {busy === "reject" ? "Sending…" : "No"}</button>
             {onReplan && (
               <button className="btn btn-ghost" disabled={busy !== null} onClick={onReplan}
                 title="Another day, another mechanic or a cheaper part: this plan is withdrawn and a new one is made">

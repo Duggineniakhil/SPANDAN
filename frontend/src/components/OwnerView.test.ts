@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { EventDetail } from "../lib/api";
 import type { GatewayState } from "../lib/gateway";
-import { ownerStatus } from "./OwnerView";
+import { ownerStatus, visitStarted } from "./OwnerView";
 
 const phone = (over: Partial<GatewayState> = {}) =>
   ({ phase: "monitoring", baselineProgress: 1, alertActive: false, online: true, health: 95, ...over }) as GatewayState;
@@ -84,5 +84,40 @@ describe("owner status once the mechanic confirms", () => {
       jobs: [{ id: "j", plan_id: "p", status: "scheduled", mechanic: "Suresh", start: "2026-12-05T08:30:00Z", end: "2026-12-05T10:30:00Z", job_card: null, accepted_at: "2026-12-04T10:00:00Z" }],
     }));
     expect(s.detail).toContain("Suresh has confirmed");
+  });
+});
+
+describe("owner status: paused, dropped link, repaired", () => {
+  it("says paused, not running normally, when readings are paused", () => {
+    expect(ownerStatus(phone({ running: false }), null)).toMatchObject({ title: "Readings are paused" });
+  });
+
+  it("says the sensor is not connected when the Bluetooth link is down", () => {
+    const s = ownerStatus(phone({ running: true, source: "bluetooth", bleLinked: false }), null);
+    expect(s.title).toBe("Sensor not connected");
+    expect(s.detail).toContain("reconnects by itself");
+  });
+
+  it("is normal again once the link is up", () => {
+    expect(ownerStatus(phone({ running: true, source: "bluetooth", bleLinked: true }), null).title).toBe("Your machine is running normally");
+  });
+
+  it("shows the normal status after a repair once watching, with the repair date", () => {
+    const ev = event({ status: "resolved", jobs: [{ id: "j", plan_id: "p", status: "done", end: "2026-12-10T10:00:00Z", job_card: {} }] as never });
+    const s = ownerStatus(phone(), ev);
+    expect(s.title).toBe("Your machine is running normally");
+    expect(s.detail).toContain("Repaired on");
+  });
+
+  it("does not call a cancelled visit booked", () => {
+    const ev = event({ plans: [{ id: "p", state: "executed", plan: { actions: [] } }] as never, jobs: [{ id: "j", plan_id: "p", status: "cancelled" }] as never });
+    expect(ownerStatus(phone({ alertActive: true }), ev).title).not.toBe("Mechanic visit booked");
+  });
+});
+
+describe("visitStarted", () => {
+  it("is false before the visit and true after", () => {
+    expect(visitStarted("2026-12-15T10:00:00Z", Date.parse("2026-12-15T09:59:00Z"))).toBe(false);
+    expect(visitStarted("2026-12-15T10:00:00Z", Date.parse("2026-12-15T10:01:00Z"))).toBe(true);
   });
 });

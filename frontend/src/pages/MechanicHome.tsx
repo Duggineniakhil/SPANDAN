@@ -15,7 +15,8 @@ export default function MechanicHome() {
   const nav = useNavigate();
   const [me, setMe] = useState<MechanicMe | null>(mechanicSession.get()?.mechanic ?? null);
   const [jobs, setJobs] = useState<MechanicJob[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null); // the poll: server not reachable
+  const [jobErr, setJobErr] = useState<Record<string, string>>({}); // per job: shown under its buttons until the next action on it
   const [busy, setBusy] = useState<string | null>(null);
   const [declining, setDeclining] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -28,7 +29,9 @@ export default function MechanicHome() {
       setError(null);
     } catch (e) {
       if (e instanceof ApiError && (e.status === 401 || e.status === 403)) { // signed out or suspended: back to log in
-        mechanicSession.clear(); setRole(null); nav("/mechanic/login"); return;
+        const suspended = e.status === 403 && String(e.detail ?? "").includes("suspended");
+        mechanicSession.clear(); setRole(null);
+        nav("/mechanic/login", { state: suspended ? { notice: "Your account is suspended. Call SPANDAN support." } : null }); return;
       }
       setError((e as Error).message);
     }
@@ -42,15 +45,16 @@ export default function MechanicHome() {
 
   async function run(id: string, fn: () => Promise<unknown>) {
     setBusy(id);
+    setJobErr(({ [id]: _gone, ...rest }) => rest);
     try { await fn(); setDeclining(null); setReason(""); await refresh(); }
-    catch (e) { setError((e as Error).message); }
+    catch (e) { setJobErr((m) => ({ ...m, [id]: (e as Error).message })); }
     finally { setBusy(null); }
   }
   async function toggle() {
     if (!me) return;
     setMe({ ...me, available: !me.available });
     try { setMe(await api.updateMechanic(me.id, { available: !me.available })); }
-    catch (e) { setMe(me); setError((e as Error).message); }
+    catch (e) { setMe(me); setJobErr((m) => ({ ...m, available: (e as Error).message })); }
   }
 
   if (!me) return <div className="page"><ServerNote error={error} />{!error && <div className="loader" />}</div>;
@@ -77,6 +81,7 @@ export default function MechanicHome() {
         <div><dt>Earned this month</dt><dd><IndianRupee size={16} />{me.earned_inr_month.toLocaleString("en-IN")}</dd></div>
       </dl>
 
+      {jobErr.available && <p className="small notice" role="alert">{jobErr.available}</p>}
       <ServerNote error={error} />
       {jobs === null ? (!error && <div className="loader" />) : (
         <>
@@ -107,6 +112,7 @@ export default function MechanicHome() {
                         <button className="btn btn-ghost" disabled={busy !== null} onClick={() => setDeclining(j.id)}><X size={16} /> Decline</button>
                       </div>
                     )}
+                    {jobErr[j.id] && <p className="small notice" role="alert">{jobErr[j.id]}</p>}
                   </li>
                 ))}
               </ul>

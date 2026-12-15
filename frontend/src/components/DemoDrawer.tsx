@@ -3,12 +3,11 @@
  * inject a fault. Kept in a side drawer so the monitor shows only what the owner would see.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { Bluetooth, BluetoothOff, CloudUpload, Cpu, Download, Mic, Pause, Play, Plug, RotateCcw, Unplug, Wifi, WifiOff, X } from "lucide-react";
+import { Bluetooth, BluetoothOff, CloudUpload, Cpu, Download, Mic, Pause, Play, Plug, Unplug, Wifi, WifiOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { bluetoothSupported } from "../lib/ble";
 import { micSupported } from "../lib/mic";
 import { createPortal } from "react-dom";
-import { bleErrorText, type Gateway, type GatewayState } from "../lib/gateway";
+import { type Gateway, type GatewayState } from "../lib/gateway";
 import { FAULT_LABELS, type FaultType } from "../lib/signal";
 
 export const DEMO_FAULTS: { id: FaultType; tag: string; hint: string }[] = [
@@ -57,18 +56,6 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
       setFw({ busy: false, pct: 0, msg: (e as Error).message, ok: false });
     }
     if (fileRef.current) fileRef.current.value = ""; // the same file can be picked again
-  }
-
-  async function pair() {
-    setPairing(true); setPairError(null);
-    try {
-      await gw.connectBluetooth();
-    } catch (e) {
-      const err = e as Error;
-      setPairError(bleErrorText(err)); // null when the picker was closed without choosing
-    } finally {
-      setPairing(false);
-    }
   }
 
   async function listen() {
@@ -147,19 +134,14 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                 </>
               ) : (
                 <>
-                  <p className="muted small">{none ? "No sensor connected yet." : "Showing demo data."} Pair the clip-on ESP32 sensor, lay this phone on the motor and listen with its microphone, or try the demo.</p>
+                  <p className="muted small">{none ? "No sensor connected yet." : "Showing demo data."} Connect the sensor box from the Machine page, lay this phone on the motor and listen with its microphone, or try the demo.</p>
                   <div className="demo-row">
-                    <button className="btn btn-ghost" disabled={pairing || !bluetoothSupported()} onClick={() => void pair()}
-                      title={bluetoothSupported() ? "Opens the Bluetooth picker: choose SPANDAN-…" : "Needs Chrome on Android or a laptop, over https or localhost"}>
-                      <Bluetooth size={16} /> {pairing ? "Connecting…" : "Pair Bluetooth sensor"}
-                    </button>
                     <button className="btn btn-ghost" disabled={pairing || !micSupported()} onClick={() => void listen()}
                       title="Asks for the microphone. Only vibration features leave the phone, never the sound.">
                       <Mic size={16} /> Use phone microphone
                     </button>
                     {none && <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> Use demo data</button>}
                   </div>
-                  {!bluetoothSupported() && <p className="muted small">This browser has no Bluetooth (use Chrome on Android or a laptop).</p>}
                 </>
               )}
               {pairError && <p className="error small">{pairError}</p>}
@@ -174,13 +156,11 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                 <button className={`btn ${state.online ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setOnline(!state.online)}>
                   {state.online ? <><Wifi size={16} /> Online</> : <><WifiOff size={16} /> Offline</>}
                 </button>
-                <button className={`btn ${state.sensorConnected ? "btn-ghost" : "btn-warn"}`} disabled={real} onClick={() => gw.setSensorConnected(!state.sensorConnected)}
+                <button className={`btn ${state.sensorConnected ? "btn-ghost" : "btn-warn"}`} disabled={real} onClick={() => {
+                  if (!state.sensorConnected || window.confirm("Unplug the sensor? The phone gets no readings until it is plugged in again.")) gw.setSensorConnected(!state.sensorConnected);
+                }}
                   title="Unplug: the phone keeps running but gets no readings; after 5 minutes it warns the owner">
                   {state.sensorConnected ? <><Unplug size={16} /> Unplug sensor</> : <><Plug size={16} /> Plug in sensor</>}
-                </button>
-                <button className="btn btn-ghost" disabled={none || !state.main} onClick={() => void gw.startBaseline()}
-                  title={state.main ? "Re-learn normal vibration, e.g. after a repair" : "Learning is done on the main phone"}>
-                  <RotateCcw size={16} /> Re-learn
                 </button>
               </div>
               <div className="sync-row">

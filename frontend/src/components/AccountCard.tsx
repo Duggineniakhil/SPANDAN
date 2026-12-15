@@ -12,6 +12,12 @@ const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "n
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 const last4 = (phone: string) => `•••• ${phone.replace(/\D/g, "").slice(-4)}`;
 
+/** "9:41" left on a pairing code, or null once it has expired. */
+export function codeLeft(expiresAt: string, now: number): string | null {
+  const s = Math.floor((new Date(expiresAt).getTime() - now) / 1000);
+  return s <= 0 ? null : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 export default function AccountCard({ owner, machine }: { owner: Owner; machine: Machine }) {
   const { connect, refreshDetails, gw } = useMachine();
   const nav = useNavigate();
@@ -28,6 +34,14 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
 
   const loadDevices = useCallback(() => api.listDevices(owner.id).then(setDevices).catch(() => setDevices([])), [owner.id]);
   useEffect(() => { if (open) void loadDevices(); }, [open, loadDevices]);
+  // While a code is shown: tick the countdown, and reload the phone list so a phone that just joined appears.
+  const [nowMs, setNowMs] = useState(Date.now());
+  useEffect(() => {
+    if (!code) return;
+    const tick = setInterval(() => setNowMs(Date.now()), 1000);
+    const list = setInterval(() => void loadDevices(), 5000);
+    return () => { clearInterval(tick); clearInterval(list); };
+  }, [code, loadDevices]);
   useEffect(() => { setWho({ name: owner.name, language: owner.language, spending_limit_inr: owner.spending_limit_inr }); }, [owner]);
   useEffect(() => {
     setMc({ name: machine.name, motor_rpm: machine.motor_rpm ?? 2880, bearing_model: machine.bearing_model ?? "" });
@@ -139,9 +153,13 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
                 phones are done on the main phone.</p>
             ) : code ? (
               <div className="pair-code" role="status">
-                <span className="muted small">Code for the new phone, valid till {time(code.expires_at)}, one use</span>
-                <strong>{code.code}</strong>
-                <button className="btn btn-ghost" onClick={() => void navigator.clipboard?.writeText(code.code)}><Copy size={14} /> Copy</button>
+                <span className="muted small">{codeLeft(code.expires_at, nowMs) === null
+                  ? "This code has expired."
+                  : `Code for the new phone, one use. Expires in ${codeLeft(code.expires_at, nowMs)} (at ${time(code.expires_at)}).`}</span>
+                <strong style={codeLeft(code.expires_at, nowMs) === null ? { textDecoration: "line-through", opacity: 0.5 } : undefined}>{code.code}</strong>
+                {codeLeft(code.expires_at, nowMs) === null
+                  ? <button className="btn" disabled={busy} onClick={newCode}><Smartphone size={14} /> Get a new code</button>
+                  : <button className="btn btn-ghost" onClick={() => void navigator.clipboard?.writeText(code.code)}><Copy size={14} /> Copy</button>}
                 <ol className="small muted">
                   <li>On the new phone, open SPANDAN and go to <b>Setup</b>.</li>
                   <li>Tap <b>Join with a code</b>, type this code and the owner's phone number ({last4(owner.phone)}).</li>

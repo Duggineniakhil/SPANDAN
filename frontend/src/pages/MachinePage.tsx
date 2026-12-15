@@ -16,6 +16,10 @@ import RunHoursCard from "../components/RunHoursCard";
 import { Tilt } from "../components/Tilt";
 import { FAULT_LABELS } from "../lib/signal";
 import { can3D } from "../three/support";
+import { pickView } from "../lib/machine";
+import { useRole } from "../lib/role";
+
+const VIEW_KEY = "spandan.machineView";
 
 const MotorTwin = lazy(() => import("../three/MotorTwin"));
 
@@ -23,8 +27,12 @@ export default function MachinePage() {
   const cc = useChartColors();
   const [params, setParams] = useSearchParams();
   // Owner view: plain words for the mill owner; technical view: for us and the judges. ?view=owner links to it.
-  const ownerView = params.get("view") === "owner";
-  const setView = (v: "owner" | "tech") => setParams(v === "owner" ? { view: "owner" } : {}, { replace: true });
+  const role = useRole();
+  const ownerView = pickView(role, params.get("view"), params.has("plan"), localStorage.getItem(VIEW_KEY)) === "owner";
+  const setView = (v: "owner" | "tech") => {
+    if (role === "owner") localStorage.setItem(VIEW_KEY, v === "owner" ? "owner" : "technical"); // owners come back to the tab they left
+    setParams({ view: v === "owner" ? "owner" : "technical" }, { replace: true });
+  };
 
   const viewSwitch = (
     <div className="view-switch" role="tablist" aria-label="View">

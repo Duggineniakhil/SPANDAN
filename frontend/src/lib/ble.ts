@@ -234,6 +234,18 @@ export type BoxState = "learning" | "ok" | "alert" | "hot" | "off"; // off = mot
 
 export const bluetoothSupported = () => !!bluetooth() && (globalThis.isSecureContext ?? false);
 
+/** "0.2.10" >= "0.2.1"? Numbers compared part by part. An unknown version (null, junk) counts as too old. */
+export function versionAtLeast(v: string | null, min: string): boolean {
+  const num = (x: string) => x.split(".").map((p) => parseInt(p, 10));
+  if (!v || !/^\d+(\.\d+)*/.test(v)) return false;
+  const a = num(v), b = num(min);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] || 0) - (b[i] || 0);
+    if (d) return d > 0;
+  }
+  return true;
+}
+
 /** What the box says about itself in STATUS (shown in the demo drawer; the setup card reads chipFault). */
 export interface BoxInfo { fw: string | null; chipFault: boolean; canUpdate: boolean }
 

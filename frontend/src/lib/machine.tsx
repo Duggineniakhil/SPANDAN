@@ -4,7 +4,26 @@
  */
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { ApiError, api, isMainPhone, session, type Machine, type Owner } from "./api";
-import { Gateway, type GatewayState } from "./gateway";
+import { Gateway, SERVER_DOWN_NOTICE, type GatewayState } from "./gateway";
+
+const cacheKey = (machineId: string) => `spandan.machineCache.${machineId}`;
+function readCache(machineId: string): { machine: Machine; owner: Owner | null } | null {
+  try { const v = JSON.parse(localStorage.getItem(cacheKey(machineId)) ?? "null"); return v?.machine?.id ? v : null; } catch { return null; }
+}
+function writeCache(machineId: string, part: { machine?: Machine; owner?: Owner }) {
+  try {
+    localStorage.setItem(cacheKey(machineId), JSON.stringify({ ...(readCache(machineId) ?? {}), ...part }));
+  } catch { /* storage full or unavailable: the cache is only a help */ }
+}
+
+/** Which Machine tab shows: ?view= wins, then a repair-plan link, then an owner's last choice (default Owner);
+ *  support and admin keep the technical view unless asked. */
+export function pickView(role: string | null, view: string | null, hasPlan: boolean, stored: string | null): "owner" | "tech" {
+  if (view === "owner") return "owner";
+  if (view === "technical" || view === "tech") return "tech";
+  if (hasPlan) return "owner";
+  return role === "owner" && stored !== "technical" ? "owner" : "tech";
+}
 
 export interface MachineCtx {
   ids: ReturnType<typeof session.get>;
@@ -56,18 +75,48 @@ export function MachineProvider({ children }: { children: ReactNode }) {
     let unsub = () => {};
     let cancelled = false; // StrictMode runs effects twice; ignore the stale request
     // decisions are sent from this device's own number; the API only returns its last 4 digits
-    api.getOwner(ids.ownerId).then((o) => !cancelled && setOwner({ ...o, phone: ids.phone ?? o.phone })).catch(() => {});
-    api.getMachine(ids.machineId).then((m) => {
-      if (cancelled) return;
+    api.getOwner(ids.ownerId).then((o) => {
+      writeCache(ids.machineId, { owner: o });
+      if (!cancelled) setOwner({ ...o, phone: ids.phone ?? o.phone });
+    }).catch(() => {
+      const c = readCache(ids.machineId)?.owner;
+      if (!cancelled && c) setOwner({ ...c, phone: ids.phone ?? c.phone });
+    });
+    // Builds the gateway for a machine. `offline`: the server could not be reached, so it is the cached copy.
+    const build = (m: Machine, offline: boolean) => {
       setMachine(m);
       g = new Gateway(m.id, m.motor_rpm ?? 2880, 1000, undefined, isMainPhone());
       unsub = g.subscribe(setState);
       setGw(g);
+      if (offline) g.setNotice(SERVER_DOWN_NOTICE);
       // Goes back to the sensor chosen last time. Nothing is simulated or learned until the user chooses.
       void g.init(m.state);
-    }).catch((e) => !cancelled && setError({ message: (e as Error).message, status: e instanceof ApiError ? e.status : 0 }));
+    };
+    let retry: ReturnType<typeof setInterval> | null = null;
+    api.getMachine(ids.machineId).then((m) => {
+      if (cancelled) return;
+      writeCache(m.id, { machine: m });
+      build(m, false);
+    }).catch((e) => {
+      if (cancelled) return;
+      const status = e instanceof ApiError ? e.status : 0;
+      const cached = status === 0 ? readCache(ids.machineId) : null;
+      if (!cached) { setError({ message: (e as Error).message, status }); return; }
+      // server down: watch from the cached copy, readings are kept; ask again until the server answers
+      build(cached.machine, true);
+      retry = setInterval(() => {
+        api.getMachine(ids.machineId).then((m) => {
+          if (cancelled) return;
+          writeCache(m.id, { machine: m });
+          setMachine(m);
+          g?.setNotice(null);
+          if (retry) clearInterval(retry);
+        }).catch(() => {});
+      }, 15_000);
+    });
     return () => {
       cancelled = true;
+      if (retry) clearInterval(retry);
       unsub();
       g?.dispose();
     };

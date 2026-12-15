@@ -133,13 +133,13 @@ export interface JobCard {
 export interface Job {
   id: string;
   plan_id: string;
-  status: "scheduled" | "done" | "no_show" | "declined";
+  status: "scheduled" | "done" | "no_show" | "declined" | "cancelled";
   mechanic: string;
   start: string;
   end: string;
   job_card: JobCard | null;
   accepted_at?: string | null; // the mechanic confirmed the job (mechanic screen)
-  answered_by?: "mechanic" | "support" | "no_reply" | null; // support = the demo mechanic page
+  answered_by?: "mechanic" | "support" | "no_reply" | "owner" | null; // support = the demo mechanic page; owner = cancelled by the owner
   reply_by?: string | null; // no Accept or Decline by then = the mechanic can't come, and a new plan is made
   // The plan's part: on_hold until the mechanic checks the machine, then ordered or cancelled (null: no part)
   part_status?: "on_hold" | "ordered" | "cancelled" | null;
@@ -311,20 +311,40 @@ export interface PlannerResult {
 }
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) {
+  /** message: plain words for the user. detail: what the server said (for code, never shown). */
+  constructor(public status: number, message: string, public detail?: unknown) {
     super(message);
   }
 }
 
 export const SERVER_DOWN = "Can't reach the SPANDAN server right now. This page keeps trying.";
+export const NO_ACCESS = "This phone has no access to this. Join again with a code or ask the main phone.";
 
-/** What the user reads for a failed call: the server's own reason for 4xx (validation, permissions), one plain
- * sentence for network failures (status 0) and server faults (5xx) instead of "Internal Server Error". */
-export function errorText(status: number, detail?: unknown): string {
+const rawDetail = (detail: unknown): string =>
+  typeof detail === "string" ? detail
+    : Array.isArray(detail) && typeof detail[0]?.msg === "string" ? detail[0].msg : ""; // FastAPI validation list
+// A plain sentence, not a code word: no quotes or underscores
+const isHuman = (s: string) => s !== "" && !/["'_`]|Cannot start baseline/.test(s);
+
+/** What the user reads for a failed call. Server wording (ids, code names, "Internal Server Error") never reaches
+ * the screen: each status gets one plain sentence. 400 and 409 keep the server's own sentence when it is plain.
+ * keepDetail: sign-in calls, where the server's reason ("Wrong email or password", locked for 15 min) is the answer. */
+export function errorText(status: number, detail?: unknown, keepDetail = false): string {
   if (status === 0 || status >= 500) return SERVER_DOWN;
-  if (typeof detail === "string" && detail) return detail;
-  if (Array.isArray(detail) && typeof detail[0]?.msg === "string") return detail[0].msg; // FastAPI validation list
+  const raw = rawDetail(detail);
+  if (keepDetail && raw) return raw;
+  if (status === 401 || status === 403) return NO_ACCESS;
+  if (status === 404) return "Not found. It may have been removed.";
+  if (status === 409) return isHuman(raw) ? raw : "That cannot be done right now.";
+  if (status === 422) return "Please check what you typed.";
+  if (isHuman(raw)) return raw;
   return `Request failed (${status}).`;
+}
+
+/** The ApiError for a failed response; the raw server text goes to the console only. */
+function failure(status: number, detail: unknown, keepDetail = false): ApiError {
+  if (detail !== undefined) console.warn(`SPANDAN API ${status}:`, detail);
+  return new ApiError(status, errorText(status, detail, keepDetail), detail);
 }
 
 /** Daily run-hours and power cuts from the sensor's minute log (server: GET /machines/{id}/run-hours). */
@@ -378,7 +398,7 @@ async function request<T>(path: string, init?: RequestInit & { admin?: boolean; 
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new ApiError(res.status, errorText(res.status, body?.detail));
+    throw failure(res.status, body?.detail, path.includes("/mechanic-auth/") && !path.endsWith("/logout"));
   }
   return res.json() as Promise<T>;
 }
@@ -416,7 +436,7 @@ export const api = {
     `/api/v1/owners/${ownerId}/pairing-code?role=main`, { method: "POST", admin: true }),
   /** New phone: no token yet; the code and the owner's phone number are the proof. */
   pair: (code: string, phone: string, name: string) =>
-    post<{ owner_id: string; device_id: string; role: "main" | "member"; token: string; machine_ids: string[] }>("/api/v1/pair", { code, phone, name }),
+    postOpen<{ owner_id: string; device_id: string; role: "main" | "member"; token: string; machine_ids: string[] }>("/api/v1/pair", { code, phone, name }), // no token: the code is the proof
   ownerPlans: (ownerId: string) => request<Plan[]>(`/api/v1/owners/${ownerId}/plans`),
   createMachine: (body: { owner_id: string; name: string; motor_rpm: number; bearing_model: string; sensor_id: string }) =>
     post<Machine>("/api/v1/machines", body),
@@ -516,6 +536,10 @@ export const api = {
   // Owner's rating of a finished repair (main phone); 409 = already rated
   rateJob: (jobId: string, body: { stars: number; tags: RatingTag[]; note?: string }) =>
     post<Rating>(`/api/v1/jobs/${jobId}/rating`, body),
+  /** Main phone: the mechanic did not come (only after the visit time; 409 before). A new plan is made. */
+  jobNoShow: (jobId: string) => post<Job>(`/api/v1/jobs/${jobId}/no-show`),
+  /** Main phone: cancel a booked visit (only before the visit time). A new plan is made. */
+  cancelJob: (jobId: string) => post<Job>(`/api/v1/jobs/${jobId}/cancel`),
   mechanicMatches: (eventId: string) => request<MechanicMatch[]>(`/api/v1/events/${eventId}/mechanic-matches`),
   falseAlarm: (eventId: string, from_phone: string, note = "") =>
     post<FalseAlarmResult>(`/api/v1/alerts/${eventId}/false-alarm`, { from_phone, note }),
@@ -532,7 +556,7 @@ export const api = {
     form.append("from_phone", from_phone);
     const res = await send(`/api/v1/plans/${planId}/voice-reply`, { method: "POST", body: form, headers: auth() });
     const body = await res.json().catch(() => ({}));
-    if (!res.ok) throw new ApiError(res.status, errorText(res.status, body?.detail));
+    if (!res.ok) throw failure(res.status, body?.detail);
     return body as VoiceReply;
   },
 };

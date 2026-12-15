@@ -11,6 +11,8 @@ import { api, session, type Machine, type Owner } from "../lib/api";
 import { inputText, type Gateway, type GatewayState } from "../lib/gateway";
 import { useMachine } from "../lib/machine";
 
+const REMOVED_TEXT = "This phone was removed from the mill, or the machine was removed. Join again with a code or set up again.";
+
 export interface Ready { machine: Machine; owner: Owner | null; gw: Gateway; state: GatewayState; openDemo: () => void }
 
 export default function MachineFrame({ kicker, showSource = false, actions, banner = true, children }: {
@@ -30,6 +32,8 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
     api.listMachines(ids.ownerId).then((m) => { if (alive) setMine(m); }).catch(() => {});
     return () => { alive = false; };
   }, [ids?.ownerId, machine?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // a phone that was removed (or a machine that is gone) must not keep a session that fails on every load
+  useEffect(() => { if ([401, 403, 404].includes(error?.status ?? 0)) session.clear(); }, [error?.status]);
   const closeDemo = useCallback(() => setDemoOpen(false), []);
 
   if (!ids) {
@@ -41,15 +45,16 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
       </div>
     );
   }
-  if (error) {
-    // Server down: retry, never push the owner into clearing their machine. Machine gone (404): set up again.
-    const gone = error.status === 404;
+  if (error || state?.removed) {
+    // Server down: retry, never push the owner into clearing their machine. This phone removed, or the machine gone
+    // (401, 403, 404): the saved session is no use, join or set up again.
+    const gone = state?.removed || [401, 403, 404].includes(error?.status ?? 0);
     return (
       <div className="page center-page">
-        <h1>{gone ? "This machine isn't on the server any more" : "Couldn't load the machine"}</h1>
-        <p className="muted">{gone ? "The server was probably reset. Pair the machine again to continue." : error.message}</p>
+        <h1>{gone ? "This phone or machine is no longer on the mill" : "Couldn't load the machine"}</h1>
+        <p className="muted">{gone ? REMOVED_TEXT : error?.message}</p>
         {gone
-          ? <button className="btn btn-primary" onClick={() => { session.clear(); location.href = "/setup"; }}>Set up again</button>
+          ? <button className="btn btn-primary" onClick={() => { session.clear(); location.href = "/setup"; }}>Join or set up again</button>
           : <RetryButton onRetry={() => connect()} />}
       </div>
     );
@@ -82,7 +87,7 @@ export default function MachineFrame({ kicker, showSource = false, actions, bann
           )}
           {actions}
           <button className="btn btn-ghost demo-open-btn" onClick={() => setDemoOpen(true)} aria-haspopup="dialog"
-            title="Choose the sensor, pause, go offline, re-learn, or use the demo">
+            title="Pause, go offline, use the microphone or the demo, or try a fault">
             <SlidersHorizontal size={16} /> Demo controls
             {demoSummary(state) && <span className="demo-state">{demoSummary(state)}</span>}
           </button>

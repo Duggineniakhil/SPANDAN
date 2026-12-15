@@ -65,13 +65,23 @@ describe("learning again while the server is already learning", () => {
     gw.dispose();
   });
 
-  it("still reports a refusal for any other reason", async () => {
+  it("a refusal in the alert state keeps what was learned and tells the owner what to do", async () => {
     start409();
     vi.spyOn(api, "getMachine").mockResolvedValue({ state: "alert" } as Machine);
+    vi.spyOn(api, "completeBaseline").mockResolvedValue(undefined as never);
+    vi.spyOn(api, "uploadWindows").mockResolvedValue({ stored: 1, rediagnosed: false });
+    vi.spyOn(api, "startBaseline").mockResolvedValueOnce(undefined as never).mockRejectedValue(new ApiError(409, "Cannot start baseline while machine is 'alert'"));
     const gw = new Gateway("m-refused", 2880, 1000, new MemoryReadingStore());
     await gw.startBaseline();
     gw.pause();
-    expect(errors(gw)).toEqual(["Baseline start not recorded on server: Cannot start baseline while machine is 'baseline'"]);
+    for (let i = 0; i < 30; i++) await gw.ingest(generateWindow("none", 0, 2880));
+    expect(gw.state.phase).toBe("monitoring");
+    const baseline = gw.state.baseline;
+    await gw.startBaseline();
+    expect(gw.state.phase).toBe("monitoring");
+    expect(gw.state.baseline).toBe(baseline);
+    expect(gw.state.notice).toBe("Close the alert first (repair it or mark it a false alarm), then learn again.");
+    expect(errors(gw)).toContain(gw.state.notice);
     gw.dispose();
   });
 });
