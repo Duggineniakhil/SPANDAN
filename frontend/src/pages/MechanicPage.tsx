@@ -164,6 +164,7 @@ function Sandbox() {
                 {done.map((j) => (
                   <li key={j.id} className="mech-job done">
                     <JobBody job={j} />
+                    <JobOutcome job={j} />
                     {j.job_card && (
                       <p className="mech-accepted"><ClipboardCheck size={15} /> Job card filed: {ACTUAL_FAULTS.find((f) => f.id === j.job_card!.actual_fault)?.label ?? j.job_card.actual_fault}
                         {j.job_card.parts_replaced.length > 0 && <> · replaced {j.job_card.parts_replaced.join(", ")}</>}</p>
@@ -177,6 +178,13 @@ function Sandbox() {
       )}
     </div>
   );
+}
+
+/** Why a finished job ended, the same words on the demo page and the mechanic's own page. */
+export function JobOutcome({ job }: { job: MechanicJob }) {
+  if (job.status === "declined") return <p className="mech-declined"><X size={15} /> Declined. The owner gets a new plan with another mechanic.</p>;
+  if (job.status === "no_show") return <p className="mech-declined"><X size={15} /> Marked as not visited.</p>;
+  return null;
 }
 
 export function JobBody({ job }: { job: MechanicJob }) {
@@ -193,7 +201,9 @@ export function JobBody({ job }: { job: MechanicJob }) {
       </div>
       <ul className="mech-facts">
         <li><CalendarClock size={15} /><span><b>{when(job.start)}</b> – {time(job.end)} · machine stopped</span></li>
-        {job.part && job.part_status === "cancelled" ? (
+        {job.part && job.status === "declined" ? (
+          <li><Package size={15} /><span>Part {job.part.part_code} was not ordered</span></li>
+        ) : job.part && job.part_status === "cancelled" ? (
           <li><Package size={15} /><span>Part {job.part.part_code} not ordered: you found {(FAULT_NAMES[job.checked_fault ?? ""] ?? job.checked_fault ?? "another problem").toLowerCase()}</span></li>
         ) : job.part && job.part_status === "on_hold" ? (
           <li><Package size={15} /><span>Part <b>{job.part.qty} × {job.part.part_code}</b> from <b>{job.part.dealer}</b> ({inr(job.part.price_inr)}) is ordered only after you check the machine and confirm the fault</span></li>

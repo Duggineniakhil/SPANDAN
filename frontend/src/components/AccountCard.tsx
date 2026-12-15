@@ -7,6 +7,7 @@ import { api, isMainPhone, LANGUAGES, session, type DeviceInfo, type Language, t
 import { useMachine } from "../lib/machine";
 
 const KEY = "spandan.accountOpen";
+const KEY_M = "spandan.machineOpen";
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
 const last4 = (phone: string) => `•••• ${phone.replace(/\D/g, "").slice(-4)}`;
@@ -15,6 +16,8 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
   const { connect, refreshDetails, gw } = useMachine();
   const nav = useNavigate();
   const [open, setOpen] = useState(() => localStorage.getItem(KEY) === "1");
+  const [openM, setOpenM] = useState(() => localStorage.getItem(KEY_M) === "1");
+  const [msgAt, setMsgAt] = useState<"phones" | "machine">("phones"); // which card shows the last note or error
   const [who, setWho] = useState({ name: owner.name, language: owner.language, spending_limit_inr: owner.spending_limit_inr });
   const [mc, setMc] = useState({ name: machine.name, motor_rpm: machine.motor_rpm ?? 2880, bearing_model: machine.bearing_model ?? "" });
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
@@ -33,9 +36,12 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
   function toggle() {
     setOpen((o) => { localStorage.setItem(KEY, o ? "0" : "1"); return !o; });
   }
+  function toggleM() {
+    setOpenM((o) => { localStorage.setItem(KEY_M, o ? "0" : "1"); return !o; });
+  }
 
-  async function run(work: () => Promise<string | null>) {
-    setBusy(true); setError(null); setNote(null);
+  async function run(work: () => Promise<string | null>, at: "phones" | "machine" = "phones") {
+    setBusy(true); setError(null); setNote(null); setMsgAt(at);
     try { setNote(await work()); } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   }
 
@@ -50,7 +56,7 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
     // a new motor speed changes what the sensor's readings mean: restart the session; a name or bearing does not
     if ((mc.motor_rpm ?? 2880) !== (machine.motor_rpm ?? 2880)) connect(); else await refreshDetails();
     return "Machine details are saved.";
-  }); };
+  }, "machine"); };
 
   const resetData = () => {
     if (!window.confirm(`Reset ${machine.name}? Its readings, run hours and learned normal are deleted and it learns again. This cannot be undone.`)) return;
@@ -59,7 +65,7 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
       await gw?.resetLocal();
       await refreshDetails();
       return "Data reset. Tap Start learning when the motor runs at its normal load.";
-    });
+    }, "machine");
   };
 
   const removeMachine = () => {
@@ -71,7 +77,7 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
       if (left.length) { session.selectMachine(left[0].id); connect(); nav("/machine"); }
       else nav("/setup");
       return null;
-    });
+    }, "machine");
   };
 
   const newCode = () => run(async () => { setCode(await api.pairingCode(owner.id)); return null; });
@@ -92,12 +98,18 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
   const active = (devices ?? []).filter((d) => !d.revoked_at);
   const main = isMainPhone();
 
+  const msg = (at: "phones" | "machine") => msgAt === at && <>
+    {note && <p className="ok small" role="status">{note}</p>}
+    {error && <p className="error small" role="alert">{error}</p>}
+  </>;
+
   return (
-    <section className="card account-card" aria-label="Phones and details">
+    <>
+    <section className="card account-card" aria-label="Phones and owner details">
       <div className="card-head">
         <h2>
           <button className="fold-btn" aria-expanded={open} aria-controls="account-body" onClick={toggle}>
-            Phones &amp; details <ChevronDown size={18} className={open ? "fold-open" : ""} />
+            Phones &amp; owner <ChevronDown size={18} className={open ? "fold-open" : ""} />
           </button>
         </h2>
         {!open && devices && <span className="muted small">{active.length} phone{active.length === 1 ? "" : "s"} with access</span>}
@@ -159,8 +171,27 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
             <button className="btn" disabled={busy}>Save my details</button>
           </form>
 
+          </>}
+
+          {msg("phones")}
+        </div>
+      )}
+    </section>
+
+    {main && (
+      <section className="card account-card" aria-label="Machine details">
+        <div className="card-head">
+          <h2>
+            <button className="fold-btn" aria-expanded={openM} aria-controls="machine-body" onClick={toggleM}>
+              Machine details <ChevronDown size={18} className={openM ? "fold-open" : ""} />
+            </button>
+          </h2>
+          {!openM && <span className="muted small">{machine.name}</span>}
+        </div>
+        {openM && (
+          <div id="machine-body" className="account-body">
           <form className="account-block" onSubmit={saveMachine}>
-            <h3>This machine</h3>
+            <h3>Name and motor</h3>
             <label>Name<input required maxLength={120} value={mc.name} onChange={(e) => setMc({ ...mc, name: e.target.value })} /></label>
             <div className="row">
               <label>Motor speed (RPM)
@@ -174,7 +205,6 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
             <button className="btn" disabled={busy}>Save machine</button>
           </form>
 
-          {main && (
             <div className="account-block">
               <h3>Start again or remove</h3>
               <p className="muted small"><b>Reset data</b> deletes this machine's readings, run hours and learned normal, so it learns again from the start. Past repairs stay.</p>
@@ -184,13 +214,12 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
                 <button type="button" className="btn btn-ghost danger" disabled={busy} onClick={removeMachine}><Trash2 size={15} /> Remove machine</button>
               </div>
             </div>
-          )}
-          </>}
 
-          {note && <p className="ok small" role="status">{note}</p>}
-          {error && <p className="error small" role="alert">{error}</p>}
-        </div>
-      )}
-    </section>
+            {msg("machine")}
+          </div>
+        )}
+      </section>
+    )}
+    </>
   );
 }

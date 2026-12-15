@@ -133,7 +133,7 @@ export interface JobCard {
 export interface Job {
   id: string;
   plan_id: string;
-  status: "scheduled" | "done" | "no_show";
+  status: "scheduled" | "done" | "no_show" | "declined";
   mechanic: string;
   start: string;
   end: string;

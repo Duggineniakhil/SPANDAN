@@ -7,7 +7,7 @@ import ServerNote from "../components/ServerNote";
 import { Stars } from "../components/Stars";
 import { api, ApiError, mechanicSession, type MechanicJob, type MechanicMe } from "../lib/api";
 import { setRole, TAG_LABEL } from "../lib/role";
-import { FaultCheck, JobBody, time } from "./MechanicPage";
+import { FaultCheck, JobBody, JobOutcome, time } from "./MechanicPage";
 
 const POLL_MS = 5000;
 
@@ -137,6 +137,7 @@ export default function MechanicHome() {
                 {finished.map((j) => (
                   <li key={j.id} className="mech-job done">
                     <JobBody job={j} />
+                    <JobOutcome job={j} />
                     {j.job_card && (
                       <p className="mech-accepted"><ClipboardCheck size={15} /> Job card filed: {ACTUAL_FAULTS.find((f) => f.id === j.job_card!.actual_fault)?.label ?? j.job_card.actual_fault}</p>
                     )}
@@ -146,7 +147,7 @@ export default function MechanicHome() {
                         {j.rating.tags.length > 0 && <ul className="rating-tags">{j.rating.tags.map((t) => <li key={t}>{TAG_LABEL[t] ?? t}</li>)}</ul>}
                         {j.rating.note && <p className="small">“{j.rating.note}”</p>}
                       </div>
-                    ) : <p className="muted small">The owner has not rated this job yet.</p>}
+                    ) : j.status === "done" && <p className="muted small">The owner has not rated this job yet.</p>}
                   </li>
                 ))}
               </ul>

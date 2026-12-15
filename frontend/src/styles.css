@@ -713,6 +713,7 @@ p { line-height: 1.6; margin: 0; }
 .mech-facts svg { flex-shrink: 0; margin-top: 3px; color: var(--volt-ink); }
 .mech-accept { justify-self: start; }
 .mech-accepted { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--volt-ink); font-size: 0.92rem; }
+.mech-declined { display: flex; gap: 8px; align-items: center; margin: 0; color: var(--bad); font-size: 0.92rem; }
 @media (max-width: 560px) { .mech-job-head { flex-direction: column; } .mech-pay { justify-items: start; } }
 
 /* grid items may shrink below their content (charts, canvases, long ids), so pages never scroll sideways */
