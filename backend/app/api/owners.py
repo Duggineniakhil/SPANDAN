@@ -168,6 +168,21 @@ def pair_device(body: PairIn, db: Session = Depends(get_db)) -> PairOut:
     return PairOut(owner_id=owner.id, device_id=device.id, role=row.role, token=token, machine_ids=machine_ids)
 
 
+@router.post("/{owner_id}/devices/current/sign-out")
+def sign_out_device(owner_id: uuid.UUID, db: Session = Depends(get_db), who: Principal = Depends(authorize)) -> dict:
+    """A phone signs itself out (main or member): only its own token is revoked. A main phone that does this
+    needs a new pairing code from support (the app warns first)."""
+    device = db.get(Device, who.device_id) if who.device_id else None
+    if device is None or device.owner_id != owner_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No device signed in with this token")
+    if device.revoked_at is None:
+        device.revoked_at = datetime.now(UTC)
+        audit(db, actor="owner", action="device_signed_out", entity="device", entity_id=device.id,
+              details={"owner_id": str(owner_id), "role": device.role})
+        db.commit()
+    return {"ok": True}
+
+
 @router.delete("/{owner_id}/devices/{device_id}", response_model=DeviceOut)
 def revoke_device(owner_id: uuid.UUID, device_id: uuid.UUID, db: Session = Depends(get_db),
                   who: Principal = Depends(authorize)) -> Device:

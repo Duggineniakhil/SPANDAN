@@ -430,6 +430,7 @@ export const api = {
   listDevices: (ownerId: string) => request<DeviceInfo[]>(`/api/v1/owners/${ownerId}/devices`),
   removeDevice: (ownerId: string, deviceId: string) =>
     request<DeviceInfo>(`/api/v1/owners/${ownerId}/devices/${deviceId}`, { method: "DELETE" }),
+  signOutThisPhone: (ownerId: string) => post<{ ok: boolean }>(`/api/v1/owners/${ownerId}/devices/current/sign-out`),
   pairingCode: (ownerId: string) => post<{ code: string; expires_at: string }>(`/api/v1/owners/${ownerId}/pairing-code`),
   /** Support (admin token): a code that makes the joining phone the owner's main phone; the lost one is removed. */
   mainPhoneCode: (ownerId: string) => request<{ code: string; expires_at: string }>(

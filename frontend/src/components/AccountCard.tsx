@@ -75,8 +75,7 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
   const resetData = () => {
     if (!window.confirm(`Reset ${machine.name}? Its readings, run hours and learned normal are deleted and it learns again. This cannot be undone.`)) return;
     void run(async () => {
-      await api.resetMachine(machine.id);
-      await gw?.resetLocal();
+      if (gw) await gw.resetMachineData(); else await api.resetMachine(machine.id);
       await refreshDetails();
       return "Data reset. Tap Start learning when the motor runs at its normal load.";
     }, "machine");

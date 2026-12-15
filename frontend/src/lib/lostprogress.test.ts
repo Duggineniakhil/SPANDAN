@@ -105,6 +105,41 @@ describe("machine removed or reset on another phone", () => {
   });
 });
 
+describe("this phone's own reset", () => {
+  it("a check that sees 'setup' while our reset is in flight shows no other-phone notice", async () => {
+    storage(); quiet();
+    const gw = make("m-own");
+    await gw.startBaseline();
+    gw.pause();
+    await ingest(gw, BASELINE_WINDOWS);
+    let release!: () => void;
+    vi.spyOn(api, "resetMachine").mockImplementation(() => new Promise((r) => { release = () => r({} as Machine); }));
+    vi.spyOn(api, "getMachine").mockResolvedValue({ state: "setup" } as Machine);
+    const reset = gw.resetMachineData();
+    await gw.checkMachine(); // mid-reset: ignored
+    release();
+    await reset;
+    expect(gw.state.notice).not.toBe("This machine was reset on another phone. Tap Start learning.");
+    gw.dispose();
+  });
+  it("a check started before the reset finished is ignored", async () => {
+    storage(); quiet();
+    const gw = make("m-own2");
+    await gw.startBaseline();
+    gw.pause();
+    await ingest(gw, BASELINE_WINDOWS);
+    let answer!: (m: Machine) => void;
+    vi.spyOn(api, "getMachine").mockImplementation(() => new Promise((r) => { answer = r; }));
+    const check = gw.checkMachine();
+    vi.spyOn(api, "resetMachine").mockResolvedValue({} as Machine);
+    await gw.resetMachineData();
+    answer({ state: "setup" } as Machine);
+    await check;
+    expect(gw.state.notice).not.toBe("This machine was reset on another phone. Tap Start learning.");
+    gw.dispose();
+  });
+});
+
 describe("reload during learning", () => {
   it("carries on from the saved readings while the server is still learning", async () => {
     storage(); quiet();

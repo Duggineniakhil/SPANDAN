@@ -3,7 +3,7 @@
  * localStorage. Sessions (owner device token, mechanic token) are stored separately in api.ts.
  */
 import { useSyncExternalStore } from "react";
-import { ApiError, api, mechanicSession, RATING_TAGS, type RatingTag } from "./api";
+import { ApiError, api, isMainPhone, mechanicSession, session, RATING_TAGS, type RatingTag } from "./api";
 
 export type Role = "owner" | "mechanic" | "admin";
 export const ROLE_KEY = "spandan.role";
@@ -133,3 +133,22 @@ export const TAG_LABEL: Record<RatingTag, string> = {
   on_time: "On time", fair_price: "Fair price", explained_well: "Explained well", clean_work: "Clean work",
   late: "Late", overcharged: "Overcharged",
 };
+
+/** Owner log out. A member phone signs out fully. The main phone asks whether to unlink too: unlinking needs a new
+ *  code from support to approve repairs again, so it is a separate, plainly worded choice. False = cancelled. */
+export async function logOutOwner(connect: () => void): Promise<boolean> {
+  const s = session.get();
+  const signOut = async () => {
+    if (!s) return;
+    try { await api.signOutThisPhone(s.ownerId); } catch { /* signed out on this phone anyway */ }
+    session.clear(); connect();
+  };
+  if (s && !isMainPhone()) {
+    if (!window.confirm("Log out? This phone will be signed out of the mill. You will need a new code to join again.")) return false;
+    await signOut();
+  } else if (s) {
+    if (!window.confirm("Log out? Anyone using this phone can open the Owner view again.")) return false;
+    if (window.confirm("Also unlink this phone from the mill? You will need a new code from SPANDAN support to approve repairs again. OK = unlink, Cancel = just log out.")) await signOut();
+  }
+  return true;
+}

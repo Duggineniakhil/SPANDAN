@@ -64,6 +64,8 @@ cd frontend && npx vitest run && npx tsc -b
 - `security.py` reads body ids for any content type (FastAPI also parses `application/*+json`) and refuses a body id that differs from the URL id.
   A removed machine gets no plan, booking or owner write. Plan email links (`PUBLIC_APP_URL/machine?plan=<id>`) carry no token.
 - A latched alert (and Hot) stays on the sensor box when the phone is away (`panel.h`); the box shows "phone away".
+- The sweep sends the owner one `visit_check` message ("Did the mechanic come?") 2 h after an accepted visit's start if the job is still scheduled.
+  A phone can sign itself out (`POST /owners/{id}/devices/current/sign-out`, any role); a main phone that does needs a new `role=main` code from support.
 - Reports (`app/reports.py`): money saved is an estimate from settings, always labelled "estimated".
 - Owner phone is returned masked (last 4); the web app keeps the full number in its local session.
 

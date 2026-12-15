@@ -9,14 +9,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.approval.decision import expire
-from app.approval.messages import notify_owner, plan_values
+from app.approval.messages import fmt_when, notify_owner, plan_values
 from app.approval.state import now_utc
 from app.audit import audit
 from app.config import get_settings
-from app.models import AnomalyEvent, Job, Owner, Plan
+from app.models import AnomalyEvent, Job, Mechanic, MechanicSlot, Message, Owner, Plan
 
 log = logging.getLogger(__name__)
 REMIND_AFTER = timedelta(hours=24)
+VISIT_CHECK_AFTER = timedelta(hours=2)
 
 
 @dataclass
@@ -77,6 +78,28 @@ def sweep(db: Session, now: datetime | None = None) -> SweepResult:
         except Exception:
             db.rollback()
             log.exception("approval sweep: job %s failed", job_id)
+    # "Did the mechanic come?": one message per plan, 2 h after the visit start; nothing else changes.
+    due = db.execute(select(Job.id).join(MechanicSlot, MechanicSlot.id == Job.slot_id)
+                     .where(Job.status == "scheduled", MechanicSlot.start_at < now - VISIT_CHECK_AFTER,
+                            ~select(Message.id).where(Message.plan_id == Job.plan_id, Message.kind == "visit_check")
+                            .exists())).scalars().all()
+    db.rollback()
+    for job_id in due:
+        try:
+            job = db.scalars(select(Job).where(Job.id == job_id, Job.status == "scheduled")
+                             .with_for_update(skip_locked=True).execution_options(populate_existing=True)).first()
+            plan = db.get(Plan, job.plan_id) if job else None
+            if plan is None or db.scalar(select(Message.id).where(Message.plan_id == plan.id,
+                                                                   Message.kind == "visit_check")):
+                db.rollback()
+                continue
+            owner = db.get(Owner, plan.owner_id)
+            notify_owner(db, owner, "visit_check", plan=plan, mechanic=db.get(Mechanic, job.mechanic_id).name,
+                         when=fmt_when(db.get(MechanicSlot, job.slot_id).start_at, owner.language))
+            db.commit()
+        except Exception:
+            db.rollback()
+            log.exception("approval sweep: visit check for job %s failed", job_id)
     return result
 
 

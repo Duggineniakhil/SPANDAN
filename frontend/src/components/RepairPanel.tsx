@@ -29,6 +29,7 @@ export const MESSAGE_LABEL: Record<string, string> = {
   expired: "Plan expired", slot_lost: "Slot lost", could_not_plan: "Couldn't plan", inspection: "Inspection",
   job_done: "Repair done", false_alarm: "False alarm", owner_fixed: "Fixed by you",
   part_ordered: "Part ordered", part_not_needed: "Part not needed", learning_done: "Learning done",
+  visit_check: "Did the mechanic come?",
   mechanic_declined: "Mechanic can't come", mechanic_no_reply: "Mechanic didn't reply", sensor_silent: "Sensor silent",
 };
 

@@ -11,8 +11,8 @@ import MechanicJoin from "./pages/MechanicJoin";
 import MechanicPage from "./pages/MechanicPage";
 import MechanicProfile from "./pages/MechanicProfile";
 import RolePicker from "./components/RolePicker";
-import { barButtons, mechanicLogout, mechanicRedirect, navItems, PICKER_EVENT, ROLES, roleLabel, roleTarget, setRole, useRole } from "./lib/role";
-import { api, isMainPhone, mechanicSession, session } from "./lib/api";
+import { barButtons, logOutOwner, mechanicLogout, mechanicRedirect, navItems, PICKER_EVENT, ROLES, roleLabel, roleTarget, setRole, useRole } from "./lib/role";
+import { isMainPhone, mechanicSession, session } from "./lib/api";
 import { useMachine } from "./lib/machine";
 import OwnerFleet from "./pages/OwnerFleet";
 import Messages from "./pages/Messages";
@@ -37,24 +37,8 @@ export default function App() {
     window.addEventListener(PICKER_EVENT, open);
     return () => window.removeEventListener(PICKER_EVENT, open);
   }, []);
-  // Owner log out. A member phone signs out fully. The main phone asks whether to unlink too: unlinking needs a new
-  // code from support to approve repairs again, so it is a separate, plainly worded choice.
   async function ownerLogout() {
-    const s = session.get();
-    if (s && !isMainPhone()) {
-      if (!window.confirm("Log out? This phone will be signed out of the mill. You will need a new code to join again.")) return;
-      try { // a member may not be allowed to remove itself: then it is only signed out here
-        const me = (await api.listDevices(s.ownerId)).find((d) => d.current);
-        if (me) await api.removeDevice(s.ownerId, me.id);
-      } catch { /* signed out on this phone anyway */ }
-      session.clear(); connect();
-    } else if (s) {
-      if (!window.confirm("Log out? Anyone using this phone can open the Owner view again.")) return;
-      if (window.confirm("Also unlink this phone from the mill? You will need a new code from SPANDAN support to approve repairs again. OK = unlink, Cancel = just log out.")) {
-        session.clear(); connect();
-      }
-    }
-    setRole(null); navigate("/");
+    if (await logOutOwner(connect)) { setRole(null); navigate("/"); }
   }
   const bar = barButtons(role, onLanding);
   const away = mechanicRedirect(role, location.pathname); // a mechanic never sees the owner's pages

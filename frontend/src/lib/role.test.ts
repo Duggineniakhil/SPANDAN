@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { matchMechanic } from "../pages/AdminMechanics";
 import { api, ApiError, isMainPhone, mechanicSession, session, type MechanicMe } from "./api";
 import {
-  barButtons, canRate, getRole, loginMessage, mechanicLogout, mechanicRedirect, navItems, roleLabel, roleTarget, setRole,
+  barButtons, canRate, getRole, loginMessage, logOutOwner, mechanicLogout, mechanicRedirect, navItems, roleLabel, roleTarget, setRole,
   validateRating, validateReset, validateSignup, type SignupForm,
 } from "./role";
 
@@ -169,5 +169,49 @@ describe("support list", () => {
     expect(matchMechanic(m, "RAVI@")).toBe(true);
     expect(matchMechanic(m, "98765")).toBe(true);
     expect(matchMechanic(m, "zzz")).toBe(false);
+  });
+});
+
+describe("owner log out", () => {
+  const login = (role: "main" | "member") => session.set({ ownerId: "o1", machineId: "m1", phone: "1", token: "t", role });
+  const run = async (role: "main" | "member", answers: boolean[]) => {
+    login(role);
+    const out = vi.spyOn(api, "signOutThisPhone").mockResolvedValue({ ok: true });
+    const confirm = vi.fn(() => answers.shift() ?? false);
+    vi.stubGlobal("window", { dispatchEvent: () => true, confirm });
+    const connect = vi.fn();
+    const done = await logOutOwner(connect);
+    return { out, confirm, connect, done };
+  };
+  it("member: one confirm, signs out, clears the session", async () => {
+    const r = await run("member", [true]);
+    expect(r.confirm).toHaveBeenCalledTimes(1);
+    expect(r.out).toHaveBeenCalledWith("o1");
+    expect(session.get()).toBeNull();
+    expect(r.done).toBe(true);
+  });
+  it("member: network failure still logs out", async () => {
+    login("member");
+    vi.spyOn(api, "signOutThisPhone").mockRejectedValue(new Error("down"));
+    vi.stubGlobal("window", { dispatchEvent: () => true, confirm: () => true });
+    expect(await logOutOwner(() => {})).toBe(true);
+    expect(session.get()).toBeNull();
+  });
+  it("main OK: unlinks on the server and clears the session", async () => {
+    const r = await run("main", [true, true]);
+    expect(r.confirm).toHaveBeenCalledTimes(2);
+    expect(r.out).toHaveBeenCalledWith("o1");
+    expect(session.get()).toBeNull();
+  });
+  it("main Cancel: only forgets the role, keeps the session and token", async () => {
+    const r = await run("main", [true, false]);
+    expect(r.out).not.toHaveBeenCalled();
+    expect(session.get()).not.toBeNull();
+    expect(r.done).toBe(true);
+  });
+  it("main: first confirm cancelled does nothing", async () => {
+    const r = await run("main", [false]);
+    expect(r.done).toBe(false);
+    expect(r.out).not.toHaveBeenCalled();
   });
 });

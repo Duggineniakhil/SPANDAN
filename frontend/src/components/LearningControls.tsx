@@ -15,7 +15,7 @@ export default function LearningControls({ gw, state }: { gw: Gateway; state: Ga
       ) : (
         <button className="btn btn-primary" onClick={() => gw.resumeReadings()}><Play size={15} /> Resume learning</button>
       )}
-      <button className="btn btn-ghost" onClick={() => void gw.startBaseline()}
+      <button className="btn btn-ghost" onClick={() => { if (window.confirm("Learn this machine again? The old normal is replaced.")) void gw.startBaseline(); }}
         title="Forget what was learned so far and start again from 0">
         <RotateCcw size={15} /> Start again
       </button>

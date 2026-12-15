@@ -45,7 +45,7 @@ def fmt_when(iso: str | datetime, lang: str = "en") -> str:
 # need the owner to know or act. Reports send their own richer email (app/reports.py).
 EMAIL_KINDS = frozenset({"alert", "plan_ready", "reminder", "expired", "could_not_plan", "inspection", "slot_lost",
                          "booking_confirmed", "part_ordered", "part_not_needed", "job_done", "sensor_silent",
-                         "mechanic_declined", "mechanic_no_reply"})
+                         "mechanic_declined", "mechanic_no_reply", "visit_check"})
 
 
 def send(db: Session, *, to_kind: str, to_id: uuid.UUID, kind: str, lang: str, text: str,

@@ -607,6 +607,22 @@ export class Gateway {
     this.mic = null;
   }
 
+  private resetting = false;
+  private resetGen = 0;
+
+  /** This phone resets the machine: server first, then local. The 30 s check is held off meanwhile, so it never
+   *  mistakes our own reset for one done on another phone. */
+  async resetMachineData() {
+    this.resetting = true;
+    try {
+      await api.resetMachine(this.machineId);
+      await this.resetLocal();
+    } finally {
+      this.resetGen++;
+      this.resetting = false;
+    }
+  }
+
   /** The machine's data was reset on the server: forget everything learned or waiting here too (readings not yet
    *  uploaded are dropped: they belong to the old data). The sensor stays connected; learning waits for a tap. */
   async resetLocal() {
@@ -797,10 +813,13 @@ export class Gateway {
 
   /** Every 30 s while running: was this machine removed, or reset on another phone? Network trouble is ignored. */
   async checkMachine() {
+    if (this.resetting) return;
     this.lastMachineCheck = Date.now();
+    const gen = this.resetGen;
     let m;
     try { m = await api.getMachine(this.machineId); } catch { return; }
     if (this.disposed || this.state.removed) return;
+    if (this.resetting || gen !== this.resetGen) return; // started before this phone's own reset finished: stale
     if (this.state.notice === SERVER_DOWN_NOTICE) this.set({ notice: null });
     if (m.removed_at) {
       this.stopInputs();

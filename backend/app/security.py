@@ -36,7 +36,8 @@ DEVICE_OPEN = ("/api/v1/voice/phrases/",)
 BODY_KEYS = ("owner_id", "machine_id")
 _ID = r"[0-9a-fA-F-]{36}"
 MEMBER_WRITES = re.compile(rf"^/api/v1/(telemetry/batch|events/anomaly"
-                           rf"|machines/{_ID}/(windows|run-log))$")  # learning (baseline) is the main phone's job
+                           rf"|machines/{_ID}/(windows|run-log)"  # learning (baseline) is the main phone's job
+                           rf"|owners/{_ID}/devices/current/sign-out)$")  # a phone signs itself out
 # Never reachable with a device token, whatever ids the request names (fleet-wide or operator-only).
 ADMIN_ONLY = re.compile(rf"^/api/v1/(audit|fleet|stats|sim/.*|approval/sweep|machines/{_ID}/restore)$")
 ADMIN_ONLY_POST = re.compile(r"^/api/v1/owners$")  # onboarding a new owner; a main phone may add machines for its own owner
