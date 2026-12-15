@@ -1,12 +1,19 @@
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { Activity, Download, Menu, Moon, Sun, X } from "lucide-react";
+import { Activity, ArrowLeftRight, Download, LogOut, Menu, Moon, Sun, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import Dashboard from "./pages/Dashboard";
 import Landing from "./pages/Landing";
 import MachinePage from "./pages/MachinePage";
+import AdminMechanics from "./pages/AdminMechanics";
+import { MechanicForgot, MechanicLogin, MechanicSignup, MechanicWelcome } from "./pages/MechanicAuth";
 import MechanicJoin from "./pages/MechanicJoin";
 import MechanicPage from "./pages/MechanicPage";
+import MechanicProfile from "./pages/MechanicProfile";
+import RolePicker from "./components/RolePicker";
+import { barButtons, mechanicLogout, mechanicRedirect, navItems, PICKER_EVENT, ROLES, roleLabel, roleTarget, setRole, useRole } from "./lib/role";
+import { mechanicSession, session } from "./lib/api";
+import OwnerFleet from "./pages/OwnerFleet";
 import Messages from "./pages/Messages";
 import Setup from "./pages/Setup";
 import Signals from "./pages/Signals";
@@ -20,6 +27,16 @@ export default function App() {
   const { canInstall, install } = useInstall();
   const [overHero, setOverHero] = useState(true);
   const theme = useTheme();
+  const role = useRole();
+  const navigate = useNavigate();
+  const [picker, setPicker] = useState(false);
+  useEffect(() => {
+    const open = () => setPicker(true);
+    window.addEventListener(PICKER_EVENT, open);
+    return () => window.removeEventListener(PICKER_EVENT, open);
+  }, []);
+  const bar = barButtons(role, onLanding);
+  const away = mechanicRedirect(role, location.pathname); // a mechanic never sees the owner's pages
   const linksRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   // Phones: the pages are in a menu behind the ☰ button (laptops show them in the bar).
@@ -58,14 +75,28 @@ export default function App() {
           <Activity size={22} /> <span className="brand-text">SPANDAN</span>
         </NavLink>
         <div className="nav-links" id="nav-links" ref={linksRef}>
-          <NavLink to="/setup">Setup</NavLink>
-          <NavLink to="/machine">Machine</NavLink>
-          <NavLink to="/signals">Signals</NavLink>
-          <NavLink to="/messages">Messages</NavLink>
-          <NavLink to="/fleet">Fleet</NavLink>
-          <NavLink to="/mechanic">Mechanic</NavLink>
+          {navItems(role).map((n) => <NavLink key={n.to} to={n.to} end={n.to === "/mechanic"}>{n.label}</NavLink>)}
+          {role === "mechanic" && (
+            <button className="nav-logout" onClick={() => void mechanicLogout().then(() => navigate("/"))}><LogOut size={14} /> Log out</button>
+          )}
+          {/* owners have no account: leaving only forgets the role; this phone stays linked to the mill */}
+          {(role === "owner" || role === "admin") && (
+            <button className="nav-logout" title={role === "owner" ? "Back to the start page. This phone stays linked to your mill." : "Back to the start page"}
+              onClick={() => { setRole(null); navigate("/"); }}><LogOut size={14} /> Log out</button>
+          )}
         </div>
         <div className="nav-actions">
+          {bar.pickRole && ROLES.filter((r) => r.id !== "admin").map((r) => (
+            <button key={r.id} className="nav-login" onClick={() => { setRole(r.id); navigate(roleTarget(r.id, { ownerSession: !!session.get(), mechanicSession: !!mechanicSession.get() })); }}>
+              {r.id === "owner" ? "Owner" : "Mechanic"}
+            </button>
+          ))}
+          {bar.switchRole && (
+            <button className={roleLabel(role) ? "nav-role" : "nav-theme"} onClick={() => setPicker(true)}
+              aria-label={roleLabel(role) ? `Account: ${roleLabel(role)}. Switch role` : "Switch role"} title="Switch role">
+              <ArrowLeftRight size={15} />{roleLabel(role) && <span>{roleLabel(role)}</span>}
+            </button>
+          )}
           <button className="nav-theme" onClick={() => setTheme(theme === "light" ? "dark" : "light")}
             aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"} title={theme === "light" ? "Dark mode" : "Light mode"}>
             {theme === "light" ? <Moon size={15} /> : <Sun size={15} />}
@@ -81,6 +112,7 @@ export default function App() {
           </button>
         </div>
       </nav>
+      <RolePicker open={picker} onClose={() => setPicker(false)} />
       {/* pages swing in from depth and tip away on the way out */}
       <div className="page-turn">
         <AnimatePresence mode="wait" initial={false} onExitComplete={() => window.scrollTo(0, 0)}>
@@ -89,20 +121,27 @@ export default function App() {
             animate={{ opacity: 1, rotateX: 0, y: 0, z: 0 }}
             exit={reduce ? { opacity: 0 } : { opacity: 0, rotateX: 8, y: -40, z: -120 }}
             transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}>
-            <Routes location={location}>
+            {away ? <Navigate to={away} replace /> : <Routes location={location}>
               <Route path="/" element={<Landing />} />
               <Route path="/setup" element={<Setup />} />
               <Route path="/machine" element={<MachinePage />} />
               <Route path="/signals" element={<Signals />} />
               <Route path="/messages" element={<Messages />} />
-              <Route path="/fleet" element={<Dashboard />} />
+              <Route path="/fleet" element={role === "owner" ? <OwnerFleet /> : <Dashboard />} />
+              <Route path="/mechanic/demo" element={<MechanicPage demo />} />
               <Route path="/mechanic" element={<MechanicPage />} />
               <Route path="/mechanic/join" element={<MechanicJoin />} />
+              <Route path="/mechanic/welcome" element={<MechanicWelcome />} />
+              <Route path="/mechanic/signup" element={<MechanicSignup />} />
+              <Route path="/mechanic/login" element={<MechanicLogin />} />
+              <Route path="/mechanic/forgot" element={<MechanicForgot />} />
+              <Route path="/mechanic/profile" element={<MechanicProfile />} />
+              <Route path="/admin/mechanics" element={<AdminMechanics />} />
               {/* old addresses keep working (and keep ?view=owner) */}
               <Route path="/monitor" element={<Navigate to={{ pathname: "/machine", search: location.search }} replace />} />
               <Route path="/dashboard" element={<Navigate to="/fleet" replace />} />
               <Route path="*" element={<Landing />} />
-            </Routes>
+            </Routes>}
           </motion.div>
         </AnimatePresence>
       </div>

@@ -1,81 +1,99 @@
 {
- "name": "English",
- "native": "English",
- "locale": "en-IN",
- "script": null,
- "months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
- "owner": {
-  "reminder": "Reminder: the repair plan for {machine} is waiting for your answer. Total ₹{total}, {when}. Please reply yes or no.",
-  "expired": "No reply in 48 hours, so the repair plan for {machine} was cancelled. Nothing was booked. You can ask for a new plan any time.",
-  "booking_confirmed": "Booked: {mechanic} will come on {when}.{part_line} Total ₹{total}.",
-  "part_line": " The mechanic checks the machine first: {part} from {dealer} (₹{part_cost}) is ordered only if the fault is confirmed.",
-  "part_ordered": "{mechanic} checked {machine} and confirmed the fault. {part} is ordered: pick it up from {dealer} and pay ₹{part_cost} there.",
-  "part_not_needed": "{mechanic} checked {machine}: the problem is {fault}, so {part} was not ordered. You pay nothing for it.",
-  "rejected": "Okay, the repair plan for {machine} was cancelled. Nothing was booked.",
-  "slot_lost": "The mechanic's slot is no longer available, so nothing was booked. We are preparing a new plan for {machine}.",
-  "could_not_plan": "{machine} is vibrating unusually. We could not prepare a repair plan automatically. Please call a mechanic.",
-  "inspection": "{machine} is vibrating unusually, but the cause is not clear. Please get it inspected by a mechanic.",
-  "job_done": "Repair of {machine} is done: {fault}. The sensor is now learning the machine's normal vibration again. Run the machine as usual.",
-  "false_alarm": "Okay, the alert on {machine} is marked as a false alarm. Nothing was booked. Alerts for this machine are now a little less sensitive.",
-  "owner_fixed": "Okay, the alert on {machine} is closed: you fixed it yourself ({fault}). The sensor is now learning the machine's normal vibration again. Run the machine as usual.",
-  "report_period_daily": "Yesterday",
-  "report_period_weekly": "Last week",
-  "report_period_monthly": "Last month",
-  "report_now_daily": "Today so far",
-  "report_now_weekly": "This week so far",
-  "report_now_monthly": "This month so far",
-  "report_l_run": "Ran",
-  "report_l_cuts": "Power cuts",
-  "report_l_health": "Health",
-  "report_l_alerts": "Alerts",
-  "report_l_repairs": "Repairs",
-  "report_l_saved": "Estimated money saved",
-  "report_health_none": "no data",
-  "report_hm": "{h} h {m} m",
-  "report_subject": "SPANDAN report: {period}",
-  "report_late": "(sent late: the server was off)",
-  "telegram_connected": "Connected. SPANDAN messages and reports will now come here. You can also reply yes or no to a repair plan here.",
-  "telegram_help": "This chat is not connected. Open the SPANDAN app and tap Connect Telegram.",
-  "telegram_code_invalid": "This link has expired or was already used. Open the SPANDAN app and tap Connect Telegram again."
- },
- "faults": {
-  "bearing_outer": "bearing outer-race wear",
-  "bearing_inner": "bearing inner-race wear",
-  "bearing_ball": "bearing ball damage",
-  "imbalance": "imbalance",
-  "misalignment": "misalignment",
-  "looseness": "loose parts",
-  "no_fault_found": "no fault found",
-  "other": "another fault"
- },
- "phrases": {
-  "reask": "Sorry, I did not catch that. Please say yes or no.",
-  "use_buttons": "Sorry, I could not understand. Please tap Approve or Reject on the screen.",
-  "approved": "Thank you. Your approval is received and the mechanic is booked.",
-  "rejected": "Okay, this plan is cancelled. Nothing was bought.",
-  "replanning": "Okay, we are making a new plan and will send it shortly."
- },
- "words": {
-  "approve": [
-   "approve",
-   "ok",
-   "okay",
-   "yes"
+  "name": "English",
+  "native": "English",
+  "locale": "en-IN",
+  "script": null,
+  "months": [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec"
   ],
-  "reject": [
-   "cancel",
-   "no",
-   "reject"
-  ],
-  "filler": [
-   "ahead",
-   "fine",
-   "go",
-   "it",
-   "not",
-   "now",
-   "please",
-   "sir"
-  ]
- }
+  "owner": {
+    "reminder": "Reminder: the repair plan for {machine} is waiting for your answer. Total ₹{total}, {when}. Please reply yes or no.",
+    "expired": "No reply in 48 hours, so the repair plan for {machine} was cancelled. Nothing was booked. You can ask for a new plan any time.",
+    "booking_confirmed": "Booked: {mechanic} will come on {when}.{part_line} Total ₹{total}.",
+    "part_line": " The mechanic checks the machine first: {part} from {dealer} (₹{part_cost}) is ordered only if the fault is confirmed.",
+    "part_ordered": "{mechanic} checked {machine} and confirmed the fault. {part} is ordered: pick it up from {dealer} and pay ₹{part_cost} there.",
+    "part_not_needed": "{mechanic} checked {machine}: the problem is {fault}, so {part} was not ordered. You pay nothing for it.",
+    "rejected": "Okay, the repair plan for {machine} was cancelled. Nothing was booked.",
+    "slot_lost": "The mechanic's slot is no longer available, so nothing was booked. We are preparing a new plan for {machine}.",
+    "mechanic_declined": "{mechanic} cannot come on {when} for {machine}, so that visit is cancelled and no part was bought. We are preparing a new plan.",
+    "could_not_plan": "{machine} is vibrating unusually. We could not prepare a repair plan automatically. Please call a mechanic.",
+    "inspection": "{machine} is vibrating unusually, but the cause is not clear. Please get it inspected by a mechanic.",
+    "job_done": "Repair of {machine} is done: {fault}. The sensor is now learning the machine's normal vibration again. Run the machine as usual.",
+    "false_alarm": "Okay, the alert on {machine} is marked as a false alarm. Nothing was booked. Alerts for this machine are now a little less sensitive.",
+    "owner_fixed": "Okay, the alert on {machine} is closed: you fixed it yourself ({fault}). The sensor is now learning the machine's normal vibration again. Run the machine as usual.",
+    "report_period_daily": "Yesterday",
+    "report_period_weekly": "Last week",
+    "report_period_monthly": "Last month",
+    "report_now_daily": "Today so far",
+    "report_now_weekly": "This week so far",
+    "report_now_monthly": "This month so far",
+    "report_l_run": "Ran",
+    "report_l_cuts": "Power cuts",
+    "report_l_health": "Health",
+    "report_l_alerts": "Alerts",
+    "report_l_repairs": "Repairs",
+    "report_l_saved": "Estimated money saved",
+    "report_health_none": "no data",
+    "report_hm": "{h} h {m} m",
+    "report_subject": "SPANDAN report: {period}",
+    "report_late": "(sent late: the server was off)",
+    "telegram_connected": "Connected. SPANDAN messages and reports will now come here. You can also reply yes or no to a repair plan here.",
+    "telegram_help": "This chat is not connected. Open the SPANDAN app and tap Connect Telegram.",
+    "telegram_code_invalid": "This link has expired or was already used. Open the SPANDAN app and tap Connect Telegram again.",
+    "alert": "{machine} is vibrating unusually. The sensor's guess: {fault}. We are preparing a repair plan and will send it here soon.",
+    "sensor_silent": "{machine} sensor has sent nothing for {minutes} minutes. Check the phone near the machine is on, the app is open and Bluetooth is on.",
+    "sensor_back": "{machine} sensor is sending data again.",
+    "power_cut": "Power was cut at {machine} from {from} to {to} ({minutes} min)."
+  },
+  "faults": {
+    "bearing_outer": "bearing outer-race wear",
+    "bearing_inner": "bearing inner-race wear",
+    "bearing_ball": "bearing ball damage",
+    "imbalance": "imbalance",
+    "misalignment": "misalignment",
+    "looseness": "loose parts",
+    "no_fault_found": "no fault found",
+    "other": "another fault"
+  },
+  "phrases": {
+    "reask": "Sorry, I did not catch that. Please say yes or no.",
+    "use_buttons": "Sorry, I could not understand. Please tap Approve or Reject on the screen.",
+    "approved": "Thank you. Your approval is received and the mechanic is booked.",
+    "rejected": "Okay, this plan is cancelled. Nothing was bought.",
+    "replanning": "Okay, we are making a new plan and will send it shortly."
+  },
+  "words": {
+    "approve": [
+      "approve",
+      "ok",
+      "okay",
+      "yes"
+    ],
+    "reject": [
+      "cancel",
+      "no",
+      "reject"
+    ],
+    "filler": [
+      "ahead",
+      "fine",
+      "go",
+      "it",
+      "not",
+      "now",
+      "please",
+      "sir"
+    ]
+  }
 }

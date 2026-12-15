@@ -40,7 +40,20 @@ cd frontend && npx vitest run && npx tsc -b
 - Auth: `API_TOKEN` = admin (onboarding, dashboard, sim, sweep). Each phone/browser gets a device token
   (`POST /owners/{id}/devices`, stored hashed, revocable) that only reaches its own owner. `app/security.py`
   resolves ids in path/query/body to an owner; routes naming no id are admin-only (default deny).
-  Exception: `POST /api/v1/webhooks/twilio` has no token; it is trusted only by Twilio's signature.
+  Only admin mints device tokens; a phone adds another phone with a one-time pairing code
+  (`POST /owners/{id}/pairing-code`, 10 min) that the new phone redeems with the owner's phone number (`POST /pair`).
+  Exceptions with no token: `POST /api/v1/webhooks/twilio` (Twilio's signature) and `POST /api/v1/pair` (the code).
+  Owner phone number is changed by admin only (it approves repairs).
+  Device roles: `main` (Setup phone: approves, edits, manages phones; only admin can remove it or issue a
+  `role=main` code to replace it) and `member` (joined with a code: reads, plus sensor uploads in
+  `security.MEMBER_WRITES`; never learning/baseline). Fleet-wide routes (`security.ADMIN_ONLY`) refuse device tokens even when an owned id is named. Undelivered owner messages are audited `message_undelivered` and counted on Fleet.
+- Mechanics sign up themselves (`POST /mechanic-auth/register`, email + password, scrypt + per-user salt; no SMS, no Google).
+  Their tokens are `devices` rows with role `mechanic` (mechanic_id set, owner_id null) and reach only
+  `security.MECHANIC_ROUTES` for their own id and jobs (job card: from_phone must be their own number). Login: 5 wrong → 423
+  for 15 min. Reset code: 6 digits, hashed, 15 min, single use, email only; `/forgot` always answers `{sent:true}`.
+  No-token exceptions also include `POST /mechanic-auth/{register,login,forgot,reset}`. Suspend/restore/remove/reset-code and
+  `GET /mechanics` are admin only. Owners rate a job once, from the main phone, after the job card. Mechanic matching
+  (`app/matching.py`) is rules + weighted score, never the LLM. Owners have no accounts (unchanged).
 - Owner messages reach the phone via an outbox (`app/sms/delivery.py` for Twilio, `app/telegram.py` for Telegram,
   per-channel rows in `message_deliveries`); text replies (SMS, WhatsApp, Telegram) use the same intent rules and
   `decide()` as voice and taps. A Telegram chat counts as the owner only after `/start <code>` from the app.

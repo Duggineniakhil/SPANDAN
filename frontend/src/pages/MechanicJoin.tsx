@@ -1,20 +1,15 @@
 /**
- * Mechanic sign-up, a preview: how a mechanic would join SPANDAN (shop location, service radius, skills, rate,
+ * How jobs reach a mechanic (try your area; nothing is saved; real sign-up is /mechanic/signup): how a mechanic joins SPANDAN (shop location, service radius, skills, rate,
  * working hours) and how jobs reach them. Nothing is saved; the sandbox mechanics on /mechanic stand in for now.
  */
 import { motion } from "framer-motion";
 import { ArrowLeft, BadgeCheck, CalendarClock, ClipboardCheck, IndianRupee, LocateFixed, MapPin, Radar, Wrench } from "lucide-react";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { DEFAULT_SHOP, EXAMPLE_MILLS, millsInRange, type Point } from "../lib/mechanicJoin";
+import ServiceMap from "../components/ServiceMap";
+import { DEFAULT_SHOP, EXAMPLE_MILLS, millsInRange, SKILLS, type Point } from "../lib/mechanicJoin";
 
-const SKILLS = [
-  { id: "bearing", label: "Bearings" }, { id: "belt", label: "Belts" }, { id: "alignment", label: "Alignment" },
-  { id: "balancing", label: "Balancing" }, { id: "motor", label: "Motor rewinding" }, { id: "electrical", label: "Electrical" },
-  { id: "tightening", label: "Bolts and mounts" }, { id: "general", label: "General" },
-];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const MAP_KM = 32; // the preview map shows ±32 km around the shop
 
 const STEPS = [
   { icon: Radar, title: "A mill in your radius has a problem", text: "The sensor on a flour mill motor notices unusual vibration and the cloud names the likely fault." },
@@ -56,18 +51,11 @@ export default function MechanicJoin() {
     setDone(true);
   }
 
-  // Map: km east/north of the shop → SVG units (0–200, shop in the middle)
-  const toXY = (m: Point) => {
-    const dy = (m.lat - shopAt.lat) * 111.32, dx = (m.lng - shopAt.lng) * 111.32 * Math.cos((shopAt.lat * Math.PI) / 180);
-    return { x: 100 + (dx / MAP_KM) * 100, y: 100 - (dy / MAP_KM) * 100 };
-  };
-  const inside = new Set(inRange.map((m) => m.name));
-
   return (
     <div className="page join-page">
       <header className="monitor-head">
         <div>
-          <span className="kicker">Mechanic sign-up · preview, nothing is saved</span>
+          <span className="kicker">How jobs reach you · try your area</span>
           <h1>Join SPANDAN as a mechanic</h1>
           <p className="muted small">Get repair jobs from flour mills near your shop. You choose how far you travel, what you repair and when you work.</p>
         </div>
@@ -112,27 +100,11 @@ export default function MechanicJoin() {
           </div>
 
           <button className="btn btn-primary wide" disabled={p.skills.length === 0 || p.days.length === 0}>See my profile</button>
-          <p className="muted small">Preview only: nothing is sent or saved. A real sign-up will check your phone number first.</p>
+          <p className="muted small">This only shows which mills you would cover; nothing is saved. <Link to="/mechanic/signup">Sign up as a mechanic</Link> to get jobs.</p>
         </motion.form>
 
         <div className="join-side">
-          <section className="card join-map-card" aria-label="Service area">
-            <div className="card-head"><h2><MapPin size={18} /> Your service area</h2><span className="kicker">{inRange.length} of {EXAMPLE_MILLS.length} mills</span></div>
-            <svg viewBox="0 0 200 200" className="join-map" role="img"
-              aria-label={`${p.radius} km around your shop reaches ${inRange.length} of the ${EXAMPLE_MILLS.length} example mills`}>
-              {[10, 20, 30].map((km) => <circle key={km} cx="100" cy="100" r={(km / MAP_KM) * 100} className="join-ring" />)}
-              <circle cx="100" cy="100" r={(p.radius / MAP_KM) * 100} className="join-radius" />
-              {EXAMPLE_MILLS.map((m) => {
-                const { x, y } = toXY(m);
-                return <circle key={m.name} cx={x} cy={y} r="3.2" className={inside.has(m.name) ? "join-mill in" : "join-mill"}><title>{m.name}</title></circle>;
-              })}
-              <rect x="96" y="96" width="8" height="8" className="join-shop" />
-            </svg>
-            <p className="muted small">Square: your shop. Dots: example mills around Mysuru; the bright ones are inside your radius. Rings every 10 km.</p>
-            {inRange.length > 0 && (
-              <p className="small">Nearest: {inRange.slice(0, 3).map((m) => `${m.name} (${m.km.toFixed(1)} km)`).join(", ")}</p>
-            )}
-          </section>
+          <ServiceMap shopAt={shopAt} radius={p.radius} />
 
           {done && (
             <motion.section className="card join-profile" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} aria-label="Your profile">
@@ -162,7 +134,7 @@ export default function MechanicJoin() {
             </li>
           ))}
         </ol>
-        <p className="muted small">The service radius is part of this preview. In the demo, the sandbox mechanics are offered by skill and nearness, without a radius.</p>
+        <p className="muted small">Jobs come only from mills inside your service radius, matched by skill, rating, distance, your free time and your charge.</p>
       </section>
     </div>
   );

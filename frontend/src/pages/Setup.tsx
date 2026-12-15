@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { CheckCircle2, Loader2, Plus, Server, ServerOff, UserPlus } from "lucide-react";
+import { CheckCircle2, KeyRound, Loader2, Plus, Server, ServerOff, UserPlus } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { SensorArt } from "../art/Illustrations";
@@ -20,7 +20,9 @@ export default function Setup() {
   const [saved, setSaved] = useState<{ state: "checking" | "ok" | "offline" | "none"; machines: Machine[] }>(
     { state: existing ? "checking" : "none", machines: [] });
   // null: show the saved machines; "machine": add a machine for the same owner; "owner": register a new owner
-  const [mode, setMode] = useState<null | "machine" | "owner">(null);
+  const [mode, setMode] = useState<null | "machine" | "owner" | "join">(null);
+  const [join, setJoin] = useState({ code: "", phone: "", name: "My phone" });
+  const [exists, setExists] = useState(false); // owner's phone is already registered: offer joining instead
 
   useEffect(() => {
     if (!existing) return;
@@ -42,7 +44,8 @@ export default function Setup() {
     return () => { alive = false; };
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const hasSaved = saved.state === "ok" || saved.state === "offline";
-  const formMode = hasSaved ? mode : "owner"; // no saved owner: the full form
+  // no saved owner: the full form, or joining an owner set up on another phone
+  const formMode = hasSaved ? mode : mode === "join" ? "join" : "owner";
 
   const [owner, setOwner] = useState({ name: "", phone: "", language: "kn" as Language, spending_limit_inr: 2000 });
   const [machine, setMachine] = useState({ name: "Main grinder motor", motor_rpm: 2880, bearing_model: "6205-2RS" });
@@ -73,9 +76,34 @@ export default function Setup() {
         const o = await api.createOwner(owner);
         const m = await api.createMachine({ owner_id: o.id, ...machine, sensor_id });
         const device = await api.addDevice(o.id, "Web app");
-        session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone, token: device.token });
+        session.set({ ownerId: o.id, machineId: m.id, phone: owner.phone, token: device.token, role: "main" });
       }
-      connect({ baseline: true }); // the shared sensor switches to the new machine and learns its baseline
+      connect(); // the shared page switches to the new machine; its Machine page then guides sensor setup
+      nav("/machine");
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setError("This phone number is already registered. Open SPANDAN on the owner's main phone → Machine → "
+          + "Phones & details → Add another phone, then join here with that code. Lost the main phone? "
+          + "SPANDAN support can give you a new main-phone code.");
+        setExists(true);
+      } else {
+        setError((err as Error).message);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function joinOwner(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      session.clear(); // this browser now acts for the owner whose code was typed
+      const r = await api.pair(join.code, join.phone, join.name);
+      if (!r.machine_ids.length) throw new Error("This owner has no machine yet. Add one on the first phone, then join again.");
+      session.set({ ownerId: r.owner_id, machineId: r.machine_ids[0], phone: join.phone, token: r.token, role: r.role });
+      connect(); // this phone only watches: the main phone learns the machine's normal
       nav("/machine");
     } catch (err) {
       setError((err as Error).message);
@@ -96,7 +124,7 @@ export default function Setup() {
         <h1>Pair a machine</h1>
         <p className="muted">
           Register the owner and the motor. SPANDAN then learns this machine's normal vibration before it starts
-          watching for faults. Until the hardware sensor is ready, a simulated sensor stands in for it.
+          watching for faults. If you have no sensor box yet, you can try the demo on the next screen.
         </p>
         <SensorArt className="art-lg" />
         <div className={`backend-pill ${backendUp ? "up" : backendUp === false ? "down" : ""}`}>
@@ -141,13 +169,36 @@ export default function Setup() {
           <button className="btn btn-ghost wide" onClick={() => setMode("owner")}>
             <UserPlus size={16} /> Set up a different owner
           </button>
+          <button className="btn btn-ghost wide" onClick={() => setMode("join")}>
+            <KeyRound size={16} /> Join another owner with a code
+          </button>
           <p className="muted small">A different owner replaces this owner's machines on this browser.</p>
         </motion.div>
+      ) : formMode === "join" ? (
+        <motion.form className="card form" onSubmit={joinOwner} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }}>
+          <h2>Join with a code</h2>
+          <p className="muted small">On the phone that already has SPANDAN: Machine → Phones &amp; details → Add another phone. It shows a code for 10 minutes.</p>
+          <label>Code<input required autoCapitalize="characters" autoComplete="one-time-code" placeholder="ABCD-2345"
+            value={join.code} onChange={(e) => setJoin({ ...join, code: e.target.value.toUpperCase() })} /></label>
+          <label>Owner's phone number<input required pattern="\+?[0-9]{10,13}" inputMode="tel" placeholder="+91 98xxxxxxxx"
+            value={join.phone} onChange={(e) => setJoin({ ...join, phone: e.target.value.replace(/\s/g, "") })} /></label>
+          <label>Name for this phone<input required maxLength={60} value={join.name} onChange={(e) => setJoin({ ...join, name: e.target.value })} /></label>
+          {error && <div className="error">{error}</div>}
+          <button className="btn btn-primary wide" disabled={busy || backendUp === false}>
+            {busy ? <Loader2 className="spin" size={18} /> : null} Join
+          </button>
+          <button type="button" className="btn btn-ghost wide" onClick={() => { setMode(null); setError(null); }}>Back</button>
+        </motion.form>
       ) : (
 
       <motion.form className="card form" onSubmit={submit} initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
         {formMode === "owner" && (
           <>
+            {!hasSaved && (
+              <button type="button" className="link-button" onClick={() => { setMode("join"); setError(null); }}>
+                <KeyRound size={14} /> Already using SPANDAN on another phone? Join with a code
+              </button>
+            )}
             <h2>Owner</h2>
             <label>Name<input required value={owner.name} onChange={(e) => setOwner({ ...owner, name: e.target.value })} placeholder="e.g. Ramesh" /></label>
             <label>Phone<input required pattern="\+?[0-9]{10,13}" value={owner.phone} onChange={(e) => setOwner({ ...owner, phone: e.target.value })} placeholder="+91 98xxxxxxxx" /></label>
@@ -176,8 +227,13 @@ export default function Setup() {
         </div>
 
         {error && <div className="error">{error}</div>}
+        {exists && formMode === "owner" && (
+          <button type="button" className="btn wide" onClick={() => {
+            setJoin({ ...join, phone: owner.phone }); setMode("join"); setError(null); setExists(false);
+          }}><KeyRound size={16} /> I have a code: join this owner</button>
+        )}
         <button className="btn btn-primary wide" disabled={busy || backendUp === false}>
-          {busy ? <Loader2 className="spin" size={18} /> : null} {formMode === "machine" ? "Add machine and start learning" : "Save and start learning"}
+          {busy ? <Loader2 className="spin" size={18} /> : null} {formMode === "machine" ? "Add machine and continue" : "Save and continue"}
         </button>
         {hasSaved && (
           <button type="button" className="btn btn-ghost wide" onClick={() => { setMode(null); setError(null); }}>Back</button>

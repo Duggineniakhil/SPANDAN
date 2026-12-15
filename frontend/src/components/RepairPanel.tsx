@@ -25,7 +25,7 @@ export const FAULT_NAMES: Record<string, string> = {
 };
 
 export const MESSAGE_LABEL: Record<string, string> = {
-  plan_ready: "Repair plan", reminder: "Reminder", booking_confirmed: "Booked", rejected: "Plan cancelled",
+  alert: "Alert", plan_ready: "Repair plan", reminder: "Reminder", booking_confirmed: "Booked", rejected: "Plan cancelled",
   expired: "Plan expired", slot_lost: "Slot lost", could_not_plan: "Couldn't plan", inspection: "Inspection",
   job_done: "Repair done", false_alarm: "False alarm", owner_fixed: "Fixed by you",
   part_ordered: "Part ordered", part_not_needed: "Part not needed",
@@ -227,6 +227,11 @@ export function PlanCard({ plan, owner, busy = null, onDecide, onVoice, onReplan
           <li><Wrench size={16} /><div>
             <b>{mech.mechanic}</b>
             <span className="muted small">{when(mech.start)} – {new Date(mech.end).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })} · machine stopped{mech.outside_idle_hours && <b> · during working hours (no idle-time slot before the deadline)</b>}</span>
+            {mech.match && mech.match.reasons.length > 0 && (
+              <ul className="match-why small muted" aria-label="Why this mechanic">
+                {mech.match.reasons.map((r) => <li key={r}>{r}</li>)}
+              </ul>
+            )}
             {contact && (
               <span className="muted small mech-contact">
                 <a href={`tel:${contact.phone}`}><Phone size={12} /> {contact.phone}</a>

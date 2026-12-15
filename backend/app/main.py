@@ -23,10 +23,11 @@ from app.api import (
     telemetry,
     voice,
 )
+from app.alerts import alert_loop
 from app.approval.sweep import sweep_loop
 from app.config import get_settings
 from app.db import engine
-from app.reports import report_loop
+from app.reports import email_loop, report_loop
 from app.security import authorize
 from app.sms.delivery import delivery_loop, twilio_enabled
 from app.telegram import telegram_delivery_loop, telegram_enabled, telegram_loop
@@ -46,6 +47,10 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
             tasks.append(asyncio.create_task(telegram_delivery_loop(settings.delivery_interval_s)))
     if settings.report_interval_s > 0:
         tasks.append(asyncio.create_task(report_loop(settings.report_interval_s)))
+    if settings.alert_interval_s > 0:
+        tasks.append(asyncio.create_task(alert_loop(settings.alert_interval_s)))
+    if settings.delivery_interval_s > 0 and settings.resend_api_key:
+        tasks.append(asyncio.create_task(email_loop(settings.delivery_interval_s)))
     yield
     for task in tasks:
         task.cancel()
@@ -54,6 +59,59 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="SPANDAN API", version="0.1.0", lifespan=lifespan)
+
+MAX_BODY = 4 * 1024 * 1024        # raw windows (3 x 65,536 samples as JSON) stay well under this
+MAX_VOICE_BODY = 8 * 1024 * 1024  # a 30 s recording, even as WAV
+
+
+class BodyLimit:
+    """413 for a request body over the limit: checks Content-Length, and counts bytes as they arrive (so a chunked
+    upload without a length can't stream more). One huge upload can't fill the server's memory."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        limit = MAX_VOICE_BODY if scope["path"].endswith("/voice-reply") else MAX_BODY
+        length = dict(scope["headers"]).get(b"content-length")
+        if length is not None and length.isdigit() and int(length) > limit:
+            return await _too_large(send)
+        seen, too_big, answered = 0, False, False
+
+        async def counted():
+            nonlocal seen, too_big
+            message = await receive()
+            if message["type"] == "http.request":
+                seen += len(message.get("body", b""))
+                if seen > limit:
+                    too_big = True  # stop reading: the route fails, and its answer is replaced by 413 below
+                    return {"type": "http.disconnect"}
+            return message
+
+        async def answer(message):
+            nonlocal answered
+            if not too_big:
+                return await send(message)
+            if message["type"] == "http.response.start" and not answered:
+                answered = True
+                await _too_large(send)
+
+        try:
+            await self.app(scope, counted, answer)
+        except Exception:
+            if not too_big:
+                raise
+        if too_big and not answered:
+            await _too_large(send)
+
+
+async def _too_large(send) -> None:
+    await JSONResponse({"detail": "Request too large"}, status_code=413)({"type": "http"}, None, send)
+
+
+app.add_middleware(BodyLimit)
 
 
 @app.exception_handler(RequestValidationError)
@@ -80,6 +138,8 @@ api.include_router(mechanics.router)
 app.include_router(api)
 # Twilio's callback carries no bearer token; it is checked by signature instead
 app.include_router(sms.router, prefix="/api/v1")
+app.include_router(owners.pair_router, prefix="/api/v1")  # no token: the pairing code is the proof
+app.include_router(mechanics.auth_router, prefix="/api/v1")  # no token: mechanic sign-up, login, password reset
 
 
 @app.get("/health", tags=["meta"], responses={503: {"description": "The database is not reachable"}})

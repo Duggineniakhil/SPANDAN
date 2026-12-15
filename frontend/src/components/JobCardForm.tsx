@@ -5,7 +5,7 @@
  */
 import { ClipboardCheck, Loader2 } from "lucide-react";
 import { useState } from "react";
-import { api, type ActualFault, type Job } from "../lib/api";
+import { api, type ActualFault, type Job, type Who } from "../lib/api";
 
 export const ACTUAL_FAULTS: { id: ActualFault; label: string }[] = [
   { id: "bearing_outer", label: "Bearing outer-race wear" },
@@ -18,9 +18,9 @@ export const ACTUAL_FAULTS: { id: ActualFault; label: string }[] = [
   { id: "other", label: "Something else" },
 ];
 
-export default function JobCardForm({ job, predicted, defaultPart, phone, onDone, admin = false }: {
+export default function JobCardForm({ job, predicted, defaultPart, phone, onDone, as }: {
   job: Job; predicted: string | undefined; defaultPart: string | undefined; phone: string; onDone: () => void;
-  admin?: boolean; // the mechanic screen (any owner's job) sends it with the admin token
+  as?: Who; // the mechanic screen: "admin" (sandbox, any owner's job) or "mech" (the signed-in mechanic's token)
 }) {
   const known = ACTUAL_FAULTS.some((f) => f.id === predicted);
   const [fault, setFault] = useState<ActualFault>(known ? (predicted as ActualFault) : "other");
@@ -35,7 +35,7 @@ export default function JobCardForm({ job, predicted, defaultPart, phone, onDone
     setError(null);
     try {
       const parts_replaced = parts.split(",").map((p) => p.trim()).filter(Boolean);
-      await api.jobCard(job.id, { actual_fault: fault, parts_replaced, notes: notes.trim(), from_phone: phone }, admin);
+      await api.jobCard(job.id, { actual_fault: fault, parts_replaced, notes: notes.trim(), from_phone: phone }, as);
       onDone();
     } catch (err) {
       setError((err as Error).message);

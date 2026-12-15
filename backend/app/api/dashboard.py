@@ -184,7 +184,7 @@ def fleet(limit: Annotated[int, Query(ge=1, le=200)] = 50, db: Session = Depends
         d = diags.get(ev.id) if ev else None
         top = d.faults[0] if d and d.faults else {}
         out.append(FleetMachine(
-            machine_id=m.id, name=m.name, owner_name=r.name, owner_language=r.language, state=m.state,
+            machine_id=m.id, name=m.name, owner_id=m.owner_id, owner_name=r.name, owner_language=r.language, state=m.state,
             anomaly_threshold=m.anomaly_threshold, last_ts=r.ts, health_index=r.health_index,
             anomaly_score=r.anomaly_score, open_event_id=ev.id if ev else None,
             open_event_status=ev.status if ev else None, top_fault=top.get("fault"),
@@ -218,4 +218,7 @@ def stats(db: Session = Depends(get_db)) -> StatsOut:
         alert_to_plan_median_s=round(float(median), 1) if median is not None else None,
         voice_decisions=count(select(Plan.id).where(Plan.decided_via == "voice")),
         tap_decisions=count(select(Plan.id).where(Plan.decided_via == "tap")),
+        undelivered_messages=count(select(AuditLog.id).where(
+            AuditLog.action.in_(("message_undelivered", "report_email_gave_up")),
+            AuditLog.ts >= datetime.now(UTC) - timedelta(days=7))),
     )

@@ -5,7 +5,8 @@ from datetime import datetime
 from typing import Annotated, Literal
 
 from app.locales import LANGUAGES
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_serializer, field_validator, model_validator
+from pydantic import (AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints, field_serializer, field_validator,
+                      model_validator)
 
 Language = Literal[LANGUAGES]  # app/locales/*.json
 HHMM = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
@@ -79,12 +80,50 @@ class DeviceOut(BaseModel):
     id: uuid.UUID
     owner_id: uuid.UUID
     name: str
+    role: Literal["main", "member"] = "main"
     created_at: datetime
     revoked_at: datetime | None
 
 
 class DeviceTokenOut(DeviceOut):
     token: str  # shown once; only its hash is stored
+
+
+class DeviceListItem(DeviceOut):
+    current: bool = False  # the phone asking
+
+
+class OwnerUpdate(StrictModel):
+    """What the owner may change from a phone. The phone number is the identity that approves repairs:
+    changing it is admin-only (support checks the owner first)."""
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    language: Language | None = None
+    spending_limit_inr: int | None = Field(default=None, ge=0, le=500_000)
+
+
+class MachineUpdate(StrictModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    motor_rpm: int | None = Field(default=None, gt=0, le=20_000)
+    bearing_model: str | None = Field(default=None, max_length=40)
+
+
+class PairingCodeOut(BaseModel):
+    code: str
+    expires_at: datetime
+
+
+class PairIn(StrictModel):
+    code: str = Field(min_length=6, max_length=16)
+    phone: str = Field(pattern=r"^\+?[0-9]{10,13}$")  # the owner's registered number: a second check
+    name: str = Field(min_length=1, max_length=60)
+
+
+class PairOut(BaseModel):
+    owner_id: uuid.UUID
+    device_id: uuid.UUID
+    role: Literal["main", "member"]
+    token: str
+    machine_ids: list[uuid.UUID]
 
 
 class MachineOut(BaseModel):
@@ -104,6 +143,10 @@ class MachineOut(BaseModel):
     baseline_started_at: datetime | None
     baseline_done_at: datetime | None
     created_at: datetime
+
+
+class SensorKey(StrictModel):
+    key: str = Field(pattern=r"^[0-9a-f]{32}$")  # 16 random bytes, lowercase hex
 
 
 class BaselineComplete(StrictModel):
@@ -238,6 +281,7 @@ class JobOut(BaseModel):
     accepted_at: datetime | None = None  # when the mechanic confirmed it (mechanic screen)
     part_status: str | None = None  # on_hold until the mechanic confirms the fault; then ordered or cancelled
     checked_fault: str | None = None  # what the mechanic found on inspection
+    rating: "RatingView | None" = None  # the owner's stars, once given
 
 
 class MechanicOut(BaseModel):
@@ -248,6 +292,150 @@ class MechanicOut(BaseModel):
     rate_inr: int
     sandbox: bool
     open_jobs: int
+    email: str | None = None
+    status: str = "active"
+    available: bool = True
+    rating_avg: float | None = None
+    rating_count: int = 0
+    jobs_done: int = 0
+    created_at: datetime | None = None
+
+
+# ---------- Mechanic accounts ----------
+
+Skill = Literal["bearing", "alignment", "balancing", "motor", "electrical", "belt", "tightening", "general"]  # = tools.SKILLS
+RatingTag = Literal["on_time", "fair_price", "explained_well", "clean_work", "late", "overcharged"]  # = models.RATING_TAGS
+Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=3, max_length=254,
+                                         pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+Password = Annotated[str, Field(min_length=8, max_length=128)]
+
+
+class MechanicHours(StrictModel):
+    days: list[Annotated[int, Field(ge=0, le=6)]] = Field(min_length=1, max_length=7, description="0 = Monday … 6 = Sunday")
+    start: HHMM  # IST
+    end: HHMM
+
+    @model_validator(mode="after")
+    def _valid(self) -> "MechanicHours":
+        if self.start >= self.end:
+            raise ValueError("start must be before end")
+        self.days = sorted(set(self.days))
+        return self
+
+
+class MechanicProfile(StrictModel):
+    """Work details given at sign-up."""
+    phone: str = Field(pattern=r"^\+?[0-9]{10,13}$")
+    area: str = Field(min_length=1, max_length=120)
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    radius_km: int = Field(default=10, ge=1, le=200)
+    skills: list[Skill] = Field(min_length=1, max_length=8)
+    rate_inr: int = Field(ge=0, le=100_000)
+    hours: MechanicHours
+
+
+class MechanicRegisterIn(MechanicProfile):
+    name: str = Field(min_length=1, max_length=120)
+    email: Email
+    password: Password
+
+
+class MechanicLoginIn(StrictModel):
+    email: Email
+    password: str = Field(min_length=1, max_length=128)
+
+
+class MechanicForgotIn(StrictModel):
+    email: Email
+
+
+class MechanicResetIn(StrictModel):
+    email: Email
+    code: str = Field(pattern=r"^\s*\d{6}\s*$")
+    new_password: Password
+
+
+class MechanicUpdate(StrictModel):
+    available: bool | None = None
+    rate_inr: int | None = Field(default=None, ge=0, le=100_000)
+    skills: list[Skill] | None = Field(default=None, min_length=1, max_length=8)
+    radius_km: int | None = Field(default=None, ge=1, le=200)
+    email: Email | None = None
+    area: str | None = Field(default=None, min_length=1, max_length=120)
+    hours: MechanicHours | None = None
+    lat: float | None = Field(default=None, ge=-90, le=90)
+    lng: float | None = Field(default=None, ge=-180, le=180)
+
+
+class MechanicMe(BaseModel):
+    id: uuid.UUID
+    name: str
+    email: str | None
+    phone: str
+    area: str | None
+    lat: float | None
+    lng: float | None
+    radius_km: int
+    skills: list[str]
+    rate_inr: int
+    hours: dict | None
+    available: bool
+    status: str
+    rating_avg: float | None
+    rating_count: int
+    jobs_done: int
+    earned_inr_month: int  # visit rates of jobs finished this calendar month (IST); parts are paid to the dealer
+    created_at: datetime
+
+
+class MechanicAuthOut(BaseModel):
+    token: str  # shown once; send as "Authorization: Bearer <token>"
+    mechanic: MechanicMe
+
+
+class SentOut(BaseModel):
+    sent: bool = True
+
+
+class ResetCodeOut(BaseModel):
+    code: str
+    expires_at: datetime
+
+
+class DeclineIn(StrictModel):
+    reason: str | None = Field(default=None, max_length=300)
+
+
+class RatingIn(StrictModel):
+    stars: int = Field(ge=1, le=5)
+    tags: list[RatingTag] = Field(default=[], max_length=6)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class RatingView(BaseModel):
+    stars: int
+    tags: list[str]
+    note: str | None = None
+
+
+class RatingOut(RatingView):
+    job_id: uuid.UUID
+    mechanic_id: uuid.UUID
+    created_at: datetime
+
+
+class MechanicMatchOut(BaseModel):
+    mechanic_id: uuid.UUID
+    name: str
+    score: int  # 0-100 (app/matching.py)
+    rating_avg: float | None
+    rating_count: int
+    distance_km: float | None
+    slot_id: uuid.UUID
+    slot_start: datetime
+    rate_inr: int
+    reasons: list[str]
 
 
 class MechanicPart(BaseModel):
@@ -531,6 +719,7 @@ class VoiceReplyOut(BaseModel):
 class FleetMachine(BaseModel):
     machine_id: uuid.UUID
     name: str
+    owner_id: uuid.UUID
     owner_name: str
     owner_language: str
     state: str
@@ -560,6 +749,7 @@ class StatsOut(BaseModel):
     alert_to_plan_median_s: float | None  # event opened → first plan waiting for the owner
     voice_decisions: int
     tap_decisions: int
+    undelivered_messages: int = 0  # last 7 days: owner messages or report emails that ran out of tries
 
 
 # ---------- Owner reports, Telegram, email ----------
@@ -590,3 +780,7 @@ class TelegramLinkOut(BaseModel):
     code: str
     url: str
     expires_at: datetime
+
+
+JobOut.model_rebuild()
+MechanicJobOut.model_rebuild()

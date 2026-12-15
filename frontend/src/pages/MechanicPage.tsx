@@ -1,5 +1,5 @@
 /**
- * Mechanic screen (sandbox, no sign-up yet): pick a mechanic, see the jobs SPANDAN booked for them, accept,
+ * Demo mechanic screen (support only, admin token; real mechanics use their own login): pick a mechanic, see the jobs SPANDAN booked for them, accept,
  * then file the job card after the repair. Uses the admin token like the dashboard; the job card is still
  * checked against the mechanic's number on the server.
  */
@@ -9,15 +9,28 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import JobCardForm, { ACTUAL_FAULTS } from "../components/JobCardForm";
 import { FAULT_NAMES, when } from "../components/RepairPanel";
-import { api, type ActualFault, type MechanicInfo, type MechanicJob } from "../lib/api";
+import { api, type ActualFault, type MechanicInfo, type MechanicJob, type Who } from "../lib/api";
+import { Navigate } from "react-router-dom";
+import { mechanicSession } from "../lib/api";
+import { useRole } from "../lib/role";
+import MechanicHome from "./MechanicHome";
 import ServerNote from "../components/ServerNote";
 
 const POLL_MS = 4000;
 const PICK_KEY = "spandan.mechanic";
 const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
+export const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false });
 
-export default function MechanicPage() {
+/** A mechanic signed in here sees their own jobs; otherwise (support, demo) the sandbox picker below. */
+/** `demo`: "Demo: skip login" from the mechanic welcome page opens the sandbox mechanics (no account needed). */
+export default function MechanicPage({ demo = false }: { demo?: boolean }) {
+  const role = useRole();
+  if (demo) return <Sandbox />;
+  if (role === "mechanic") return mechanicSession.get() ? <MechanicHome /> : <Navigate to="/mechanic/welcome" replace />;
+  return <Sandbox />;
+}
+
+function Sandbox() {
   const [mechanics, setMechanics] = useState<MechanicInfo[]>([]);
   const [pick, setPick] = useState<string | null>(() => localStorage.getItem(PICK_KEY));
   const [jobs, setJobs] = useState<MechanicJob[] | null>(null);
@@ -69,10 +82,10 @@ export default function MechanicPage() {
     <div className="page mechanic-page">
       <header className="monitor-head">
         <div>
-          <span className="kicker">Mechanic · sandbox, no sign-up yet</span>
+          <span className="kicker">Demo mechanic · no login · pick a mechanic below</span>
           <h1>{me ? `Hello, ${me.name}` : "Mechanic jobs"}</h1>
           <p className="muted small">Jobs SPANDAN booked after the owner said yes. Accept, do the repair, then file the job card.</p>
-          <Link to="/mechanic/join" className="join-link"><UserPlus size={15} /> New mechanic? See how to join SPANDAN</Link>
+          <Link to="/mechanic/join" className="join-link"><UserPlus size={17} strokeWidth={2.2} /> New mechanic? See how to join SPANDAN</Link>
         </div>
         <div className="mech-picker" role="tablist" aria-label="Mechanic">
           {mechanics.map((m) => (
@@ -108,7 +121,7 @@ export default function MechanicPage() {
                           )}
                           {me && j.part_status !== "on_hold" && (
                             <JobCardForm job={j} predicted={j.predicted_fault ?? undefined} defaultPart={j.part?.part_code}
-                              phone={me.phone} admin onDone={() => void refresh()} />
+                              phone={me.phone} as="admin" onDone={() => void refresh()} />
                           )}
                         </>
                       ) : (
@@ -145,7 +158,7 @@ export default function MechanicPage() {
   );
 }
 
-function JobBody({ job }: { job: MechanicJob }) {
+export function JobBody({ job }: { job: MechanicJob }) {
   const fault = job.fault_code ? FAULT_NAMES[job.fault_code] ?? job.fault_code : "Inspection";
   return (
     <>
@@ -177,7 +190,7 @@ function JobBody({ job }: { job: MechanicJob }) {
 
 
 /** Before any part is bought: the mechanic checks the machine and confirms the sensor's guess, or says what it is. */
-function FaultCheck({ job, mechanicId, onDone }: { job: MechanicJob; mechanicId: string; onDone: () => void }) {
+export function FaultCheck({ job, mechanicId, as, onDone }: { job: MechanicJob; mechanicId: string; as?: Who; onDone: () => void }) {
   const [other, setOther] = useState(false);
   const [found, setFound] = useState<ActualFault | "">("");
   const [busy, setBusy] = useState(false);
@@ -188,7 +201,7 @@ function FaultCheck({ job, mechanicId, onDone }: { job: MechanicJob; mechanicId:
     setBusy(true);
     setError(null);
     try {
-      await api.inspectJob(mechanicId, job.id, confirmed ? { confirmed } : { confirmed, actual_fault: found as ActualFault });
+      await api.inspectJob(mechanicId, job.id, confirmed ? { confirmed } : { confirmed, actual_fault: found as ActualFault }, as);
       onDone();
     } catch (e) {
       setError((e as Error).message);

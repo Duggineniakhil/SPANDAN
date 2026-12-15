@@ -112,6 +112,8 @@ def run_planner(db: Session, event_id: uuid.UUID, providers: list[Provider] | No
         ctx = AgentContext(db=db, event=event, machine=machine, owner=owner, diagnosis=diagnosis)
         audit(db, actor="agent", action="agent_started", entity="anomaly_event", entity_id=event.id,
               details={"provider": provider.name, **({"owner_request": owner_request} if owner_request else {})})
+        # Commit the start now: a run in progress then counts towards the hourly cap (too_many_agent_runs).
+        db.commit()
         try:
             calls = _run_once(ctx, provider, settings.agent_max_tool_calls, deadline, owner_request)
             total_calls += calls

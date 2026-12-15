@@ -8,8 +8,9 @@ import { useEffect, useState } from "react";
 import { HealthRing } from "./Charts";
 import { FixForm } from "./MaintenanceCard";
 import NextSteps from "./NextSteps";
+import RatingForm from "./RatingForm";
 import { FAULT_NAMES, Inbox, OPEN, PlanCard, span, useCloud, when } from "./RepairPanel";
-import { api, type EventDetail, type Machine, type MechanicContact, type Owner, type Plan, type PlanAction } from "../lib/api";
+import { api, isMainPhone, type EventDetail, type Machine, type MechanicContact, type Owner, type Plan, type PlanAction } from "../lib/api";
 import { BASELINE_WINDOWS, type GatewayState } from "../lib/gateway";
 import ServerNote from "./ServerNote";
 
@@ -56,6 +57,10 @@ export function ownerStatus(state: GatewayState, event: EventDetail | null): Sta
   }
   if (event?.status === "resolved" && job?.job_card) {
     return { tone: "ok", title: "Repaired and running", detail: "The sensor is learning how the repaired machine sounds." };
+  }
+  if (state.phase !== "monitoring") {  // no sensor or nothing learned yet: we can't say it is fine
+    return { tone: "learning", label: "Not watching yet", title: "Not watching this machine yet",
+      detail: "Connect the sensor box and let it learn the normal sound. Health shows here after that." };
   }
   return { tone: "ok", title: "Your machine is running normally", detail: "Nothing to do. You'll get a message if anything changes." };
 }
@@ -123,7 +128,8 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
   }
 
   // Nobody booked yet: the owner can still say the machine is fine (M1-26), as in the technical view.
-  const canFalseAlarm = event != null && OPEN.includes(event.status)
+  const main = isMainPhone(); // joined phones watch; the main phone approves and changes things
+  const canFalseAlarm = main && event != null && OPEN.includes(event.status)
     && !event.plans.some((p) => p.state === "approved" || p.state === "executed");
 
   async function falseAlarm() {
@@ -148,8 +154,9 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
     step = (
       <>
         <h2 className="owner-step-title">Say yes or no to this repair</h2>
-        <PlanCard plan={plan} owner={owner} busy={busy} onDecide={decide} onVoice={() => void refresh()}
-          onReplan={replan} failBy={null} contact={contact} />
+        <PlanCard plan={plan} owner={owner} busy={busy} onDecide={main ? decide : undefined}
+          onVoice={main ? () => void refresh() : undefined} onReplan={main ? replan : undefined} failBy={null} contact={contact} />
+        {!main && <p className="muted small">This phone can watch. The owner's main phone says yes or no.</p>}
       </>
     );
   } else if (plan?.state === "executed" && event?.jobs[0]?.status === "scheduled") {
@@ -168,8 +175,8 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
         <div className="owner-note"><PhoneCall size={20} />
           <p lang={couldNotPlan?.lang}>{ended && !couldNotPlan ? "The last plan was not used. You can ask for a new one." : couldNotPlan!.text}</p>
         </div>
-        <NextSteps eventId={event.id} phone={owner.phone} canRetry={!unclear && event.status === "diagnosed"}
-          canBook={event.status === "diagnosed"} retryLabel={ended ? "Ask for a new plan" : "Find a plan again"}
+        <NextSteps eventId={event.id} phone={owner.phone} canRetry={main && !unclear && event.status === "diagnosed"}
+          canBook={main && event.status === "diagnosed"} retryLabel={ended ? "Ask for a new plan" : "Find a plan again"}
           onPlanned={() => void refresh()} />
       </>
     );
@@ -183,7 +190,8 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
     <div className="owner-view">
       <motion.section className={`owner-status tone-${status.tone}`} key={status.title}
         initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
-        <HealthRing health={learning ? null : state.health} size={180} label={learning ? "learning…" : "health"} />
+        <HealthRing health={learning ? null : state.health} size={180} label={learning ? "learned" : "health"}
+          learning={learning ? state.baselineProgress : undefined} />
         <div className="owner-status-text">
           <span className="kicker"><Icon size={14} /> {status.label ?? LABEL[status.tone]}</span>
           <h2>{status.title}</h2>
@@ -220,6 +228,10 @@ export default function OwnerView({ machine, owner, state, onFalseAlarm, onRepai
           )}
           {notice && <p className="small notice">{notice}</p>}
         </section>
+      )}
+
+      {event?.jobs[0]?.job_card && (
+        <RatingForm jobId={event.jobs[0].id} mechanic={event.jobs[0].mechanic} rating={event.jobs[0].rating} onRated={() => void refresh()} />
       )}
 
       <section className="owner-messages">

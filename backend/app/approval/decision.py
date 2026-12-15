@@ -10,7 +10,7 @@ from app.approval.executor import ExecutionResult, execute_plan
 from app.approval.messages import notify_owner
 from app.approval.state import now_utc, release_slot, reopen_event, transition
 from app.audit import audit
-from app.models import Owner, Plan
+from app.models import AnomalyEvent, Owner, Plan
 
 
 class DecisionError(Exception):
@@ -27,9 +27,17 @@ class DecisionOutcome:
 
 
 def same_number(a: str, b: str) -> bool:
-    """Compare phone numbers by their last 10 digits (+91 98765 43210 == 09876543210)."""
-    da, db_ = re.sub(r"\D", "", a or ""), re.sub(r"\D", "", b or "")
-    return len(da) >= 10 and da[-10:] == db_[-10:]
+    """Compare phone numbers by all digits with the country code: a bare 10-digit or 0-prefixed number is
+    Indian (+91 98765 43210 == 09876543210 == 9876543210), but +1 98765 43210 is not the same number."""
+    def full(n: str) -> str:
+        d = re.sub(r"\D", "", n or "")
+        if len(d) == 10:
+            return "91" + d
+        if len(d) == 11 and d[0] == "0":
+            return "91" + d[1:]
+        return d
+    fa, fb = full(a), full(b)
+    return len(fa) >= 10 and fa == fb
 
 
 def expire(db: Session, plan: Plan, owner: Owner, *, actor: str = "system") -> None:
@@ -43,9 +51,14 @@ def check_decidable(db: Session, plan_id: uuid.UUID, *, decision: str, channel: 
                     from_phone: str) -> tuple[Plan, Owner]:
     """The plan (locked) and owner, if this number may decide it now. Otherwise raises DecisionError
     (audited, committed): 404 no plan, 403 not the owner's number, 409 not pending or expired."""
-    plan = db.get(Plan, plan_id, with_for_update=True)
+    plan = db.get(Plan, plan_id)
     if plan is None:
         raise DecisionError(404, "Plan not found")
+    # Lock order is event, then plan (same as feedback.py), so the two cannot deadlock. populate_existing:
+    # a plan object loaded earlier in this session (expire_on_commit is off) must not hide a decision
+    # another request made meanwhile.
+    db.get(AnomalyEvent, plan.event_id, with_for_update={"key_share": True}, populate_existing=True)
+    plan = db.get(Plan, plan_id, with_for_update=True, populate_existing=True)
     owner = db.get(Owner, plan.owner_id)
 
     def refuse(status: int, message: str, **details) -> DecisionError:

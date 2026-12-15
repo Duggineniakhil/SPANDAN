@@ -1,3 +1,4 @@
+import logging
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -6,6 +7,7 @@ from sqlalchemy import func, literal_column, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.alerts import alert_power_cuts
 from app.analytics.runlog import IST, summarize
 from app.audit import audit
 from app.config import get_settings
@@ -13,13 +15,15 @@ from app.db import get_db
 from app.models import Machine, RunLogRecord
 from app.schemas import RunLogBatch, RunLogResult
 
+log = logging.getLogger(__name__)
 router = APIRouter(prefix="/machines", tags=["run-log"])
 
 
 @router.post("/{machine_id}/run-log", response_model=RunLogResult)
 def upload_run_log(machine_id: uuid.UUID, batch: RunLogBatch, db: Session = Depends(get_db)) -> RunLogResult:
     """Idempotent upload of the sensor's own minute log. A resend may fill a ts that was null (nothing else changes)."""
-    if db.get(Machine, machine_id) is None:
+    machine = db.get(Machine, machine_id)
+    if machine is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Machine not found")
     latest_ok = datetime.now(UTC) + timedelta(minutes=get_settings().max_future_skew_minutes)
     if any(r.ts and r.ts > latest_ok for r in batch.records):
@@ -38,6 +42,12 @@ def upload_run_log(machine_id: uuid.UUID, batch: RunLogBatch, db: Session = Depe
     duplicates = len(batch.records) - accepted
     audit(db, actor="device", action="run_log_upload", entity="machine", entity_id=machine_id,
           details={"sensor_id": batch.sensor_id, "accepted": accepted, "duplicates": duplicates})
+    if accepted or any(r.ts for r in batch.records):  # a resend may fill a ts that makes a cut known
+        try:
+            with db.begin_nested():  # an alert problem must never lose the upload
+                alert_power_cuts(db, machine)
+        except Exception:
+            log.exception("power cut alert failed for machine %s", machine_id)
     db.commit()
     return RunLogResult(accepted=accepted, duplicates=duplicates)
 

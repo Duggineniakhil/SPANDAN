@@ -38,7 +38,8 @@ def execute_plan(db: Session, plan: Plan) -> ExecutionResult:
 
     acts = {a["type"]: a for a in actions}
     book = acts["book_mechanic"]
-    slot = db.get(MechanicSlot, uuid.UUID(book["slot_id"]), with_for_update=True)
+    slot = db.get(MechanicSlot, uuid.UUID(book["slot_id"]), with_for_update=True,
+                  populate_existing=True)
     now = now_utc()
     if slot is None or slot.status != "held" or slot.held_for_event_id != plan.event_id or slot.start_at <= now:
         reason = ("the mechanic slot has already started" if slot is not None and slot.start_at <= now

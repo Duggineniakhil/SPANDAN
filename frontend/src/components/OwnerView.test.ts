@@ -13,6 +13,10 @@ const event = (over: Partial<EventDetail> = {}) => ({
 }) as unknown as EventDetail;
 
 describe("owner status (plain words for the owner screen)", () => {
+  it("never says all good before a sensor has learned the machine", () => {
+    expect(ownerStatus(phone({ phase: "idle", baselineProgress: 0 }), null)).toMatchObject({ title: "Not watching this machine yet" });
+  });
+
   it("says learning while the baseline is built", () => {
     const s = ownerStatus(phone({ phase: "baseline", baselineProgress: 0.5 }), null);
     expect(s.tone).toBe("learning");

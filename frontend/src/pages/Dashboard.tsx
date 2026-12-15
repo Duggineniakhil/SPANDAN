@@ -5,7 +5,7 @@
  */
 import { Activity, AlertTriangle, Bot, Cpu, Mic, RefreshCw, User, Wrench } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { healthColor } from "../components/Charts";
 import { useChartColors } from "../lib/theme";
@@ -114,6 +114,7 @@ export default function Dashboard() {
           <h1>Every machine, every decision</h1>
         </div>
         <span className="muted small"><RefreshCw size={13} className={tick % 2 ? "spin-once" : ""} /> live · every {REFRESH_MS / 1000} s</span>
+        <Link to="/admin/mechanics" className="btn btn-ghost small"><Wrench size={15} /> Mechanics (support)</Link>
       </header>
       <ServerNote error={error} />
       {stats && <Kpis s={stats} />}
@@ -147,6 +148,7 @@ function Kpis({ s }: { s: Stats }) {
     ["Alert → plan", s.alert_to_plan_median_s != null ? `${Math.round(s.alert_to_plan_median_s)} s` : "—", "median"],
     ["Owner replies", `${s.voice_decisions + s.tap_decisions}`, `${s.voice_decisions} by voice`],
     ["False alarms", `${s.false_alarms}`, "marked by owners"],
+    ["Not delivered", `${s.undelivered_messages}`, s.undelivered_messages ? "call these owners: see audit" : "last 7 days"],
   ];
   return (
     <section className="kpis">
@@ -182,6 +184,22 @@ function Fleet({ fleet, selected, onSelect }: { fleet: FleetMachine[]; selected:
         ))}
       </ul>
     </section>
+  );
+}
+
+/** Support: the owner lost their main phone (or registered again and got "already exists"). A one-time code
+ *  makes the phone that joins with it the main phone; the old main phone is removed. Read it to the owner on
+ *  a call after checking who they are. */
+function MainPhoneCode({ ownerId, ownerName }: { ownerId: string; ownerName: string }) {
+  const [code, setCode] = useState<string | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { setCode(null); setErr(null); }, [ownerId]);
+  if (code) return <span className="main-code small">Main-phone code for {ownerName}: <b>{code}</b> (10 min)</span>;
+  return (
+    <button className="btn btn-ghost main-code-btn" title="Owner lost their main phone: give them a one-time code"
+      onClick={() => api.mainPhoneCode(ownerId).then((r) => setCode(r.code)).catch((e) => setErr((e as Error).message))}>
+      {err ?? "Replace main phone"}
+    </button>
   );
 }
 
@@ -239,6 +257,7 @@ function MachineView({ machineId, tick, info }: { machineId: string; tick: numbe
       <section className="card">
         <div className="card-head">
           <h2>{info?.name ?? "Machine"}</h2>
+          {info && <MainPhoneCode ownerId={info.owner_id} ownerName={info.owner_name} />}
           <span className="legend"><i className="lg-health" /> health <i className="lg-score" /> anomaly score <i className="lg-thr" /> threshold</span>
         </div>
         <div className="chart-box">

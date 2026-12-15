@@ -9,7 +9,8 @@ from sqlalchemy.orm import Session
 from app.analytics.worker import diagnose_event
 from app.audit import audit
 from app.config import get_settings
-from app.models import AnomalyEvent, AuditLog, Diagnosis, Machine, Plan, Telemetry
+from app.approval.messages import fault_text, notify_owner
+from app.models import AnomalyEvent, AuditLog, Diagnosis, Machine, Owner, Plan, Telemetry
 
 log = logging.getLogger(__name__)
 PLAN_RUNS_MAX = 5  # agent runs per alert per hour (automatic, "find a plan again", "ask for a different plan")
@@ -20,6 +21,8 @@ OPEN_STATUSES = ("open", "diagnosed", "planned")
 
 def open_event(db: Session, machine: Machine, started_at: datetime, peak_score: float | None, source: str) -> tuple[AnomalyEvent, bool]:
     """Return the machine's open event (updating its peak) or create and diagnose a new one."""
+    # One lock per machine: with no event yet there is no row to lock, and two calls would both insert.
+    db.execute(select(Machine.id).where(Machine.id == machine.id).with_for_update(key_share=True))
     existing = db.scalars(
         select(AnomalyEvent).where(AnomalyEvent.machine_id == machine.id, AnomalyEvent.status.in_(OPEN_STATUSES))
         .order_by(AnomalyEvent.started_at.desc()).with_for_update()
@@ -40,6 +43,11 @@ def open_event(db: Session, machine: Machine, started_at: datetime, peak_score: 
     event.status = "diagnosed"
     audit(db, actor="system", action="event_diagnosed", entity="anomaly_event", entity_id=event.id,
           details={"faults": diagnosis.faults, "rul_status": diagnosis.rul_status})
+    # Tell the owner now (app, Telegram, SMS, email); the repair plan follows in its own message.
+    owner = db.get(Owner, machine.owner_id)
+    top = (diagnosis.faults or [{}])[0].get("fault", "unknown")
+    notify_owner(db, owner, "alert", event_id=event.id, once=True, machine=machine.name,
+                 fault=fault_text(top, owner.language))
     return event, True
 
 

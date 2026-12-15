@@ -16,7 +16,14 @@ export default defineConfig(({ mode }) => {
       }),
   };
   return {
-    plugins: [react()],
+    plugins: [react(), {
+      // The CSP in index.html is the production one. The dev server needs inline scripts (React refresh) and a
+      // websocket (hot reload), so only `vite dev` relaxes script-src and connect-src.
+      name: "dev-csp",
+      transformIndexHtml: (html, ctx) => !ctx.server ? html : html
+        .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
+        .replace("connect-src 'self'", "connect-src 'self' ws: wss:"),
+    }],
     server: { port: 5173, proxy: { "/api": proxy, "/health": proxy } },
     // The built app may be opened through a Cloudflare quick tunnel (https, so a phone can install it).
     // The tunnel makes this proxy, and so the admin token, reachable by anyone with the link: demo data only,

@@ -133,7 +133,7 @@ def test_report_numbers(owner, machine):
         e_ok = add_event(db, mid, at(date(2026, 12, 1)), "resolved")
         add_event(db, mid, at(date(2026, 12, 2)), "false_alarm")
         add_event(db, mid, at(date(2026, 12, 3)), "diagnosed")
-        add_event(db, mid, at(date(2026, 12, 8)), "open")  # next week
+        add_event(db, mid, at(date(2026, 12, 8)), "resolved")  # next week (one open alert per machine)
         add_repair(db, mid, at(date(2026, 12, 1)), cost=200, event=e_ok)
         db.commit()
         rep = load(db, owner, machine)
@@ -544,14 +544,16 @@ def test_get_report_not_stored(api, owner, machine):
         assert db.scalars(select(Report)).first() is None
 
 
-def test_send_now_makes_message_emails_and_is_rate_limited(api, owner, machine):
+def test_send_now_makes_message_emails_and_is_rate_limited(api, owner, machine, telegram_on):
     client, fake = api
     url = f"/api/v1/owners/{owner['id']}/report/send"
     r = client.post(url, params={"period": "weekly"})
     assert r.status_code == 200 and r.json()["channels"] == ["app"] and fake.sent == []  # no email on file
+    assert r.json()["skipped"] == {"email": "no email address saved", "telegram": "not connected"}
     set_owner(owner, email="ramesh@example.com", telegram_chat_id=5)
     r = client.post(url)
     assert r.json()["channels"] == ["app", "telegram", "email"]
+    assert r.json()["skipped"] == {}
     assert [s[0] for s in fake.sent] == ["ramesh@example.com"]
     assert r.json()["report"]["current"] is True
     msgs = client.get(f"/api/v1/owners/{owner['id']}/messages").json()
@@ -561,6 +563,14 @@ def test_send_now_makes_message_emails_and_is_rate_limited(api, owner, machine):
     assert client.post(url).status_code == 429  # 5 a day
     with SessionLocal() as db:
         assert db.scalars(select(Report)).first() is None  # a running period is never stored
+
+
+def test_send_now_says_why_telegram_was_skipped_without_a_bot(api, owner, machine):
+    client, _ = api
+    set_owner(owner, telegram_chat_id=5)  # linked earlier, but this server has no bot token
+    r = client.post(f"/api/v1/owners/{owner['id']}/report/send")
+    assert r.json()["channels"] == ["app"]
+    assert "TELEGRAM_BOT_TOKEN" in r.json()["skipped"]["telegram"]
 
 
 def test_telegram_link_and_unlink(api, owner, telegram_on):
@@ -613,3 +623,17 @@ def test_resend_and_bot_requests(monkeypatch):
     assert kw["json"] == {"from": "SPANDAN <a@b.dev>", "to": ["o@x.com"], "subject": "Sub", "html": "<b>h</b>", "text": "t"}
     assert BotApi("T0K").send_message(5, "hi") == "42"
     assert calls[1][0] == "https://api.telegram.org/botT0K/sendMessage" and calls[1][1]["json"] == {"chat_id": 5, "text": "hi"}
+
+
+def test_bot_long_poll_sends_telegrams_timeout_and_waits_longer(monkeypatch):
+    calls = []
+
+    def fake_post(url, **kw):
+        calls.append((url, kw))
+        return httpx.Response(200, json={"ok": True, "result": []}, request=httpx.Request("POST", url))
+    monkeypatch.setattr(httpx, "post", fake_post)
+    assert BotApi("T0K").get_updates(7, 25) == []
+    url, kw = calls[0]
+    assert url.endswith("/getUpdates")
+    assert kw["json"] == {"offset": 7, "timeout": 25, "allowed_updates": ["message"]}  # Telegram's long-poll seconds
+    assert kw["timeout"] == 35  # our HTTP wait: longer than the long poll

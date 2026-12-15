@@ -3,12 +3,12 @@
  * inject a fault. Kept in a side drawer so the monitor shows only what the owner would see.
  */
 import { AnimatePresence, motion } from "framer-motion";
-import { Bluetooth, BluetoothOff, CloudUpload, Cpu, Mic, Pause, Play, Plug, RotateCcw, Unplug, Wifi, WifiOff, X } from "lucide-react";
+import { Bluetooth, BluetoothOff, CloudUpload, Cpu, Download, Mic, Pause, Play, Plug, RotateCcw, Unplug, Wifi, WifiOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { bluetoothSupported } from "../lib/ble";
 import { micSupported } from "../lib/mic";
 import { createPortal } from "react-dom";
-import type { Gateway, GatewayState } from "../lib/gateway";
+import { bleErrorText, type Gateway, type GatewayState } from "../lib/gateway";
 import { FAULT_LABELS, type FaultType } from "../lib/signal";
 
 export const DEMO_FAULTS: { id: FaultType; tag: string; hint: string }[] = [
@@ -21,6 +21,8 @@ export const DEMO_FAULTS: { id: FaultType; tag: string; hint: string }[] = [
 /** Short state for the button that opens the drawer, so the presenter sees what is injected. */
 export function demoSummary(s: GatewayState): string {
   const parts = [];
+  if (s.source === "none") return "no sensor";
+  if (s.source === "simulated") parts.push("demo data");
   if (!s.running) parts.push("paused");
   if (!s.online) parts.push("offline");
   if (s.source === "bluetooth") parts.push(s.bleLinked ? `${s.sensorName} connected` : "sensor reconnecting");
@@ -36,10 +38,26 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const learning = state.phase === "baseline";
-  const real = state.source !== "simulated";
-  const canInject = !real || state.testBoard; // the test board takes faults over Bluetooth; a real motor doesn't
+  const none = state.source === "none";
+  const real = state.source === "bluetooth" || state.source === "microphone";
+  const canInject = state.source === "simulated" || state.testBoard; // the test board takes faults over Bluetooth; a real motor doesn't
   const [pairing, setPairing] = useState(false);
   const [pairError, setPairError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [fw, setFw] = useState<{ busy: boolean; pct: number; msg: string | null; ok: boolean }>({ busy: false, pct: 0, msg: null, ok: false });
+
+  async function updateFirmware(file: File | undefined) {
+    if (!file) return;
+    setFw({ busy: true, pct: 0, msg: null, ok: false });
+    try {
+      const image = new Uint8Array(await file.arrayBuffer());
+      await gw.updateSensorFirmware(image, (sent, total) => setFw((f) => ({ ...f, pct: Math.round((sent / total) * 100) })));
+      setFw({ busy: false, pct: 100, msg: "Sensor updated. It is restarting and will reconnect by itself.", ok: true });
+    } catch (e) {
+      setFw({ busy: false, pct: 0, msg: (e as Error).message, ok: false });
+    }
+    if (fileRef.current) fileRef.current.value = ""; // the same file can be picked again
+  }
 
   async function pair() {
     setPairing(true); setPairError(null);
@@ -47,7 +65,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
       await gw.connectBluetooth();
     } catch (e) {
       const err = e as Error;
-      if (err.name !== "NotFoundError") setPairError(err.message); // NotFoundError = picker closed without choosing
+      setPairError(bleErrorText(err)); // null when the picker was closed without choosing
     } finally {
       setPairing(false);
     }
@@ -85,7 +103,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
             <header className="demo-head">
               <div>
-                <span className="kicker">{state.source === "microphone" ? "Phone microphone" : real ? (state.testBoard ? "Test board · Bluetooth" : "Real sensor · Bluetooth") : "Simulated sensor"}</span>
+                <span className="kicker">{state.source === "microphone" ? "Phone microphone" : real ? (state.testBoard ? "Test board · Bluetooth" : "Real sensor · Bluetooth") : none ? "No sensor yet" : "Demo data"}</span>
                 <h2 id="demo-title">Demo controls</h2>
               </div>
               <button ref={closeRef} className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close demo controls">
@@ -101,15 +119,30 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                     {state.source === "microphone" ? <><Mic size={14} className="volt" /> Listening with the <b>phone microphone</b>. Only features leave the phone; no sound is recorded or uploaded.</>
                       : state.bleLinked ? <><Bluetooth size={14} className="volt" /> <b>{state.sensorName}</b> connected over Bluetooth</>
                       : <><BluetoothOff size={14} /> <b>{state.sensorName}</b> out of reach; reconnecting…</>}
+                    {state.sensorFw && <span className="muted"> · firmware {state.sensorFw}</span>}
                     {state.droppedWindows > 0 && <span className="muted"> · {state.droppedWindows} incomplete windows discarded</span>}
                   </p>
+                  {state.chipFault && state.source === "bluetooth" && <p className="error small">Sensor chip not found: check the wiring.</p>}
                   <div className="demo-row">
-                    <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> Use simulator</button>
+                    <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> Use demo data</button>
                   </div>
+                  {state.source === "bluetooth" && state.main && (
+                    <div className="demo-row">
+                      <input ref={fileRef} type="file" accept=".bin" hidden onChange={(e) => void updateFirmware(e.target.files?.[0])} />
+                      <button className="btn btn-ghost" disabled={fw.busy || !state.bleLinked || !state.sensorCanUpdate}
+                        title={state.sensorCanUpdate ? "Choose the new firmware .bin file" : "This sensor's firmware is too old to update over Bluetooth: flash it once with a cable"}
+                        onClick={() => fileRef.current?.click()}>
+                        <Download size={16} /> {fw.busy ? `Updating… ${fw.pct}%` : "Update sensor firmware"}
+                      </button>
+                      {fw.busy && <progress value={fw.pct} max={100} aria-label="Firmware update progress" />}
+                    </div>
+                  )}
+                  {fw.busy && <p className="muted small">Keep this screen on and stay close to the sensor.</p>}
+                  {fw.msg && <p className={fw.ok ? "small" : "error small"}>{fw.msg}</p>}
                 </>
               ) : (
                 <>
-                  <p className="muted small">Simulated sensor. Pair the clip-on ESP32 sensor, or lay this phone on the motor and listen with its microphone.</p>
+                  <p className="muted small">{none ? "No sensor connected yet." : "Showing demo data."} Pair the clip-on ESP32 sensor, lay this phone on the motor and listen with its microphone, or try the demo.</p>
                   <div className="demo-row">
                     <button className="btn btn-ghost" disabled={pairing || !bluetoothSupported()} onClick={() => void pair()}
                       title={bluetoothSupported() ? "Opens the Bluetooth picker: choose SPANDAN-…" : "Needs Chrome on Android or a laptop, over https or localhost"}>
@@ -119,6 +152,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                       title="Asks for the microphone. Only vibration features leave the phone, never the sound.">
                       <Mic size={16} /> Use phone microphone
                     </button>
+                    {none && <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> Use demo data</button>}
                   </div>
                   {!bluetoothSupported() && <p className="muted small">This browser has no Bluetooth (use Chrome on Android or a laptop).</p>}
                 </>
@@ -129,7 +163,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
             <section className="demo-section">
               <h3>Sensor</h3>
               <div className="demo-row">
-                <button className="btn btn-ghost" onClick={() => (state.running ? gw.pause() : gw.start())}>
+                <button className="btn btn-ghost" onClick={() => (state.running ? gw.stopReadings() : gw.resumeReadings())}>
                   {state.running ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}
                 </button>
                 <button className={`btn ${state.online ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setOnline(!state.online)}>
@@ -139,7 +173,8 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
                   title="Unplug: the phone keeps running but gets no readings; after 5 minutes it warns the owner">
                   {state.sensorConnected ? <><Unplug size={16} /> Unplug sensor</> : <><Plug size={16} /> Plug in sensor</>}
                 </button>
-                <button className="btn btn-ghost" onClick={() => void gw.startBaseline()} title="Re-learn normal vibration, e.g. after a repair">
+                <button className="btn btn-ghost" disabled={none || !state.main} onClick={() => void gw.startBaseline()}
+                  title={state.main ? "Re-learn normal vibration, e.g. after a repair" : "Learning is done on the main phone"}>
                   <RotateCcw size={16} /> Re-learn
                 </button>
               </div>

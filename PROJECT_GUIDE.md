@@ -197,8 +197,11 @@ Models are trained on **Kaggle** (no local GPU, no dataset downloads): see `ml/R
 
 - `API_TOKEN` is the **admin** token: onboarding, dashboard, sandbox, sweep. Startup refuses an empty token or
   `change-me` unless `DEV_MODE=true`, which is only for local runs.
-- Each phone or browser gets a **device token** (`POST /owners/{id}/devices`). It is stored hashed, can be revoked,
-  and only reaches its own owner. `security.py` maps any owner/machine/event/plan/job id in the path, query or body
+- Each phone or browser gets a **device token**. Setup's first phone gets it from the admin (`POST /owners/{id}/devices`).
+  More phones join with a one-time **pairing code** shown on a signed-in phone (Machine → Phones & details → Add
+  another phone; 10 minutes, one use) plus the owner's phone number (`POST /pair`). A phone cannot mint tokens itself,
+  so a lost phone cannot keep access after it is removed. Tokens are stored hashed, can be revoked from the same card,
+  and only reach their own owner. `security.py` maps any owner/machine/event/plan/job id in the path, query or body
   to an owner. Routes that name no id are admin-only (default deny).
 - The owner's phone number is returned masked (last 4 digits). The web app keeps the full number in its local session.
 - `SANDBOX_ENABLED=false` on shared servers (`/sim/reset` wipes dealers, mechanics, quotes and jobs).
@@ -220,8 +223,8 @@ accepted_at) · `feedback_labels` (job cards, false alarms) · `messages` (owner
 ## API (`/api/v1`, bearer token)
 | Area | Routes |
 |------|--------|
-| Owners | `POST /owners`, `GET /owners/{id}`, `POST/GET /owners/{id}/devices`, `DELETE /owners/{id}/devices/{device_id}` |
-| Machines | `POST/GET /machines`, `GET /machines/{id}`, `POST /machines/{id}/baseline/start|complete`, `POST /machines/{id}/windows` |
+| Owners | `POST /owners`, `GET/PATCH /owners/{id}` (name, language, limit; not phone), `POST /owners/{id}/devices` (admin), `GET /owners/{id}/devices`, `DELETE /owners/{id}/devices/{device_id}`, `POST /owners/{id}/pairing-code`, `POST /pair` (no token) |
+| Machines | `POST/GET /machines`, `GET/PATCH /machines/{id}` (name, rpm, bearing), `POST /machines/{id}/baseline/start|complete`, `POST /machines/{id}/windows` |
 | Telemetry | `POST /telemetry/batch` (idempotent; future skew ≤10 min, age ≤60 days, ≤1000 rows) |
 | Events | `POST /events/anomaly`, `GET /events`, `GET /events/{id}`, `POST /events/{id}/plan`, `GET /events/{id}/mechanics` |
 | Plans | `GET /plans/{id}`, `POST /plans/{id}/decision`, `GET /owners/{id}/plans`, `GET /owners/{id}/messages`, `POST /approval/sweep` |
