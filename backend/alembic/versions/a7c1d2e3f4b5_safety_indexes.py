@@ -16,6 +16,15 @@ depends_on: str | Sequence[str] | None = None
 def upgrade() -> None:
     op.drop_index("ix_jobs_plan_id", "jobs")  # the unique index below serves the same lookups
     op.create_index("uq_jobs_plan", "jobs", ["plan_id"], unique=True)
+    # Older databases can hold several open alerts per machine (the race this index now prevents):
+    # keep the newest one open and mark the rest resolved, or the index cannot be created.
+    op.execute("""
+        UPDATE anomaly_events e SET status = 'resolved'
+        WHERE e.status IN ('open', 'diagnosed', 'planned')
+          AND EXISTS (SELECT 1 FROM anomaly_events n
+                      WHERE n.machine_id = e.machine_id AND n.status IN ('open', 'diagnosed', 'planned')
+                        AND (n.started_at, n.id::text) > (e.started_at, e.id::text))
+    """)
     op.create_index("uq_events_one_open_per_machine", "anomaly_events", ["machine_id"], unique=True,
                     postgresql_where="status IN ('open', 'diagnosed', 'planned')")
     op.create_index("uq_plans_one_live_per_event", "plans", ["event_id"], unique=True,
