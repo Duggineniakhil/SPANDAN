@@ -160,7 +160,7 @@ def audit_log(
 # ---------- judge dashboard (M2-35) ----------
 
 @router.get("/fleet", response_model=list[FleetMachine])
-def fleet(limit: Annotated[int, Query(ge=1, le=200)] = 50, db: Session = Depends(get_db)) -> list[FleetMachine]:
+def fleet(limit: Annotated[int, Query(ge=1, le=200)] = 50, include_removed: bool = False, db: Session = Depends(get_db)) -> list[FleetMachine]:
     """Every machine at a glance, most recently active first: latest reading, open alert, its top fault
     and days left, and a plan waiting for the owner."""
     last = (select(Telemetry.machine_id, Telemetry.ts, Telemetry.health_index, Telemetry.anomaly_score)
@@ -168,6 +168,7 @@ def fleet(limit: Annotated[int, Query(ge=1, le=200)] = 50, db: Session = Depends
     rows = db.execute(
         select(Machine, Owner.name, Owner.language, last.c.ts, last.c.health_index, last.c.anomaly_score)
         .join(Owner, Owner.id == Machine.owner_id).outerjoin(last, last.c.machine_id == Machine.id)
+        .where(Machine.removed_at.is_(None) | (include_removed is True))
         .order_by(func.coalesce(last.c.ts, Machine.created_at).desc()).limit(limit)).all()
     ids = [r.Machine.id for r in rows]
     events = {e.machine_id: e for e in db.scalars(

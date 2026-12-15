@@ -46,7 +46,7 @@ export default function MachinePage() {
               <section className="owner-records" aria-label="Machine records">
                 <h2 className="records-title">Records</h2>
                 <div className="records-grid">
-                  <RunHoursCard machineId={machine.id} />
+                  <RunHoursCard key={`${machine.id}-${machine.state}`} machineId={machine.id} /* reloads after a reset */ />
                   <MaintenanceCard machineId={machine.id} phone={owner.phone} onRepaired={() => void gw.afterRepair()} />
                   <PlanHistory ownerId={owner.id} />
                   <ReportCard ownerId={owner.id} />
@@ -77,10 +77,6 @@ export default function MachinePage() {
                 <div><dt>Threshold</dt><dd>{state.baseline?.threshold.toFixed(2) ?? "—"}</dd></div>
                 <div><dt>Speed</dt><dd>{state.windowCount === 0 ? "—" : state.motorOff ? "0 rpm (off)" : `${Math.round(state.rpm)} rpm`}</dd></div>
                 <div><dt>Readings</dt><dd>{state.windowCount}</dd></div>
-                {state.temperatureC !== null && (
-                  <div className={state.hot ? "hot" : ""}><dt>Motor temp</dt>
-                    <dd>{state.temperatureC.toFixed(1)} °C{state.baseline?.tempC !== undefined && <small> normal {state.baseline.tempC.toFixed(0)}</small>}</dd></div>
-                )}
               </dl>
             </Tilt>
 

@@ -72,6 +72,23 @@ describe("no sensor until the user picks one", () => {
     again.dispose();
   });
 
+  it("reset forgets the learned normal and unsent readings but keeps the sensor connected", async () => {
+    const mem = storage(); mockApi();
+    let gone = false;
+    const box = { name: "SPANDAN-1A2B", id: "dev-1", testBoard: false, disconnect() { gone = true; }, setPeriod: async () => {}, sendState: async () => {}, temperatureC: null };
+    vi.spyOn(BleSensor, "pair").mockResolvedValue(box as unknown as BleSensor);
+    const gw = make("m-reset");
+    await gw.connectBluetooth();
+    await gw.startBaseline();
+    await learn(gw);
+    expect(mem.has("spandan.baseline.bluetooth.m-reset")).toBe(true);
+    await gw.resetLocal();
+    expect(gw.state).toMatchObject({ phase: "idle", baseline: null, health: null, queued: 0, source: "bluetooth" });
+    expect(mem.get("spandan.baseline.bluetooth.m-reset") ?? null).toBeNull();
+    expect(gone).toBe(false); // the box is not let go
+    gw.dispose();
+  });
+
   it("the learned normal is sent to the server and a phone without it gets it back instead of learning", async () => {
     const mem = storage(); const a = mockApi();
     const box = { name: "SPANDAN-1A2B", id: "dev-1", testBoard: false, disconnect() {}, setPeriod: async () => {}, sendState: async () => {}, temperatureC: null };

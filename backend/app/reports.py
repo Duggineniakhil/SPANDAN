@@ -108,7 +108,7 @@ def _machine_report(db: Session, machine: Machine, start: date, end: date, s: Se
 def build_report(db: Session, owner: Owner, period: str, end_date: date, settings: Settings | None = None) -> dict:
     s = settings or get_settings()
     start = _start_for(period, end_date)
-    machines = db.scalars(select(Machine).where(Machine.owner_id == owner.id).order_by(Machine.created_at)).all()
+    machines = db.scalars(select(Machine).where(Machine.owner_id == owner.id, Machine.removed_at.is_(None)).order_by(Machine.created_at)).all()
     ms = [_machine_report(db, m, start, end_date, s) for m in machines]
     firsts = [m["health"]["first"] for m in ms if m["health"]["first"] is not None]
     lasts = [m["health"]["last"] for m in ms if m["health"]["last"] is not None]

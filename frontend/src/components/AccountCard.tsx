@@ -1,6 +1,6 @@
 /** Owner's own details, this machine's details, and the phones that can reach this owner (add with a one-time
  *  code, remove a lost one). Folded by default: it is opened rarely. */
-import { ChevronDown, Copy, Loader2, Smartphone, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Loader2, RotateCcw, Smartphone, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, isMainPhone, LANGUAGES, session, type DeviceInfo, type Language, type Machine, type Owner } from "../lib/api";
@@ -12,7 +12,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: 
 const last4 = (phone: string) => `•••• ${phone.replace(/\D/g, "").slice(-4)}`;
 
 export default function AccountCard({ owner, machine }: { owner: Owner; machine: Machine }) {
-  const { connect, refreshDetails } = useMachine();
+  const { connect, refreshDetails, gw } = useMachine();
   const nav = useNavigate();
   const [open, setOpen] = useState(() => localStorage.getItem(KEY) === "1");
   const [who, setWho] = useState({ name: owner.name, language: owner.language, spending_limit_inr: owner.spending_limit_inr });
@@ -51,6 +51,28 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
     if ((mc.motor_rpm ?? 2880) !== (machine.motor_rpm ?? 2880)) connect(); else await refreshDetails();
     return "Machine details are saved.";
   }); };
+
+  const resetData = () => {
+    if (!window.confirm(`Reset ${machine.name}? Its readings, run hours and learned normal are deleted and it learns again. This cannot be undone.`)) return;
+    void run(async () => {
+      await api.resetMachine(machine.id);
+      await gw?.resetLocal();
+      await refreshDetails();
+      return "Data reset. Tap Start learning when the motor runs at its normal load.";
+    });
+  };
+
+  const removeMachine = () => {
+    if (!window.confirm(`Remove ${machine.name} from your machines? It stops being watched. Its records are kept.`)) return;
+    void run(async () => {
+      await api.removeMachine(machine.id);
+      gw?.disconnectSensor();
+      const left = (await api.listMachines(owner.id)).filter((m) => m.id !== machine.id);
+      if (left.length) { session.selectMachine(left[0].id); connect(); nav("/machine"); }
+      else nav("/setup");
+      return null;
+    });
+  };
 
   const newCode = () => run(async () => { setCode(await api.pairingCode(owner.id)); return null; });
 
@@ -151,6 +173,18 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
             <p className="muted small">Speed and bearing help name the fault. The learned normal vibration is kept.</p>
             <button className="btn" disabled={busy}>Save machine</button>
           </form>
+
+          {main && (
+            <div className="account-block">
+              <h3>Start again or remove</h3>
+              <p className="muted small"><b>Reset data</b> deletes this machine's readings, run hours and learned normal, so it learns again from the start. Past repairs stay.</p>
+              <p className="muted small"><b>Remove machine</b> takes it off your list and stops watching it. Its records are kept; SPANDAN support can bring it back.</p>
+              <div className="row">
+                <button type="button" className="btn btn-ghost" disabled={busy} onClick={resetData}><RotateCcw size={15} /> Reset data</button>
+                <button type="button" className="btn btn-ghost danger" disabled={busy} onClick={removeMachine}><Trash2 size={15} /> Remove machine</button>
+              </div>
+            </div>
+          )}
           </>}
 
           {note && <p className="ok small" role="status">{note}</p>}

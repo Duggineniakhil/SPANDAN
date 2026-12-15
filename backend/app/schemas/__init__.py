@@ -143,6 +143,7 @@ class MachineOut(BaseModel):
     model_version: str | None
     baseline_started_at: datetime | None
     baseline_done_at: datetime | None
+    removed_at: datetime | None = None
     created_at: datetime
 
 

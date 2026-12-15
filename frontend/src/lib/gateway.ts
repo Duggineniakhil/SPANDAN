@@ -580,6 +580,26 @@ export class Gateway {
     this.mic = null;
   }
 
+  /** The machine's data was reset on the server: forget everything learned or waiting here too (readings not yet
+   *  uploaded are dropped: they belong to the old data). The sensor stays connected; learning waits for a tap. */
+  async resetLocal() {
+    try {
+      const unsent = await this.store.unsent(this.machineId);
+      await this.store.markSent(unsent.map((r) => r.row_id));
+    } catch { /* storage unavailable: nothing kept to drop */ }
+    this.queue = [];
+    for (const src of ["bluetooth", "microphone", "simulated"] as const) clearBaseline(this.machineId, src);
+    this.setPending(null);
+    this.baselineOnServer = false;
+    this.serverState = "setup";
+    this.baselineSamples = [];
+    this.alertRule = new AlertRule(3);
+    this.set({ phase: "idle", baseline: null, baselineProgress: 0, health: null, scoreValue: null, alertActive: false, hot: false,
+      history: [], windowCount: 0, queued: 0, fault: "none", severity: 0, motorOff: false, offSince: null, contributors: [] });
+    if (this.state.source === "bluetooth") this.sensorPeriod(MONITOR_PERIOD_S);
+    this.log("info", "Machine data reset. Tap Start learning when the motor runs at its normal load.");
+  }
+
   /** The user tapped Disconnect: the only way (besides going out of range) the sensor link is let go. The learned
    *  normal is kept, so connecting the same box again carries on watching without learning. */
   disconnectSensor() {
@@ -742,7 +762,8 @@ export class Gateway {
     }
     let severity = s.severity;
     if (s.fault !== "none" && s.progressive) severity = Math.min(1, severity + 0.015);
-    await this.ingest(generateWindow(s.fault, severity, this.rpm), { severity, temperatureC: simulatedTemp(s.fault, severity) });
+    // no temperature in the demo: the box has no probe for now, so the app shows no temperature at all
+    await this.ingest(generateWindow(s.fault, severity, this.rpm), { severity });
   }
 
   /** One sensor window (simulated or from the real node) → features → score → alert → queue. */

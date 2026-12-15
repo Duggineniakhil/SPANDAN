@@ -11,6 +11,7 @@ from app.alerts import alert_power_cuts
 from app.analytics.runlog import IST, summarize
 from app.audit import audit
 from app.config import get_settings
+from app.api.machines import ensure_active
 from app.db import get_db
 from app.models import Machine, RunLogRecord
 from app.schemas import RunLogBatch, RunLogResult
@@ -25,6 +26,7 @@ def upload_run_log(machine_id: uuid.UUID, batch: RunLogBatch, db: Session = Depe
     machine = db.get(Machine, machine_id)
     if machine is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Machine not found")
+    ensure_active(machine)
     latest_ok = datetime.now(UTC) + timedelta(minutes=get_settings().max_future_skew_minutes)
     if any(r.ts and r.ts > latest_ok for r in batch.records):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "timestamp_in_future")

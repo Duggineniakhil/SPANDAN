@@ -28,6 +28,7 @@ export interface Owner {
 
 export interface Machine {
   id: string;
+  removed_at?: string | null; // removed by the owner (hidden; support can restore)
   owner_id: string;
   name: string;
   motor_rpm: number | null;
@@ -425,6 +426,10 @@ export const api = {
   setSensorKey: (machineId: string, key: string) =>
     request<{ ok: boolean }>(`/api/v1/machines/${machineId}/sensor-key`, { method: "PUT", body: JSON.stringify({ key }) }),
   startBaseline: (id: string) => post<Machine>(`/api/v1/machines/${id}/baseline/start`),
+  /** Main phone: hide this machine (its records are kept; support can restore it). 409 while a repair is live. */
+  removeMachine: (id: string) => post<Machine>(`/api/v1/machines/${id}/remove`),
+  /** Main phone: wipe readings, run hours and the learned normal (repair history kept). 409 while a repair is live. */
+  resetMachine: (id: string) => post<Machine>(`/api/v1/machines/${id}/reset`),
   completeBaseline: (id: string, anomaly_threshold: number, model_version: string, baseline?: SavedBaseline) =>
     post<Machine>(`/api/v1/machines/${id}/baseline/complete`, { anomaly_threshold, model_version, ...(baseline ? { baseline } : {}) }),
   /** The learned normal kept on the server: any of the owner's phones uses it instead of learning again. */

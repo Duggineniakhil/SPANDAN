@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.agent.tools import FAULT_SKILL, _km
 from app.config import get_settings
+from app.api.machines import ensure_active
 from app.db import get_db
 from app.approval.decision import DecisionError
 from app.approval.visit import book_visit
@@ -28,6 +29,7 @@ def report_anomaly(body: AnomalyEventIn, response: Response, background: Backgro
     machine = db.get(Machine, body.machine_id)
     if machine is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Machine not found")
+    ensure_active(machine)
     event, created = open_event(db, machine, body.started_at, body.peak_score, source="phone")
     db.commit()
     if created:

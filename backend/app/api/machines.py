@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -12,7 +12,8 @@ from app.audit import audit
 from app.config import get_settings
 from app.db import get_db
 from app.events import plan_in_background, rediagnose_if_unclear
-from app.models import Machine, Owner
+from app.models import AnomalyEvent, Job, Machine, Owner, Plan, RawWindow, RunLogRecord, Telemetry
+from app.security import Principal, authorize
 from app.schemas import BaselineComplete, MachineCreate, MachineOut, MachineUpdate, RawWindowsIn, RawWindowsOut, SensorKey
 
 router = APIRouter(prefix="/machines", tags=["machines"])
@@ -29,6 +30,20 @@ def _get_machine(db: Session, machine_id: uuid.UUID, *, lock: bool = False) -> M
     if machine is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Machine not found")
     return machine
+
+
+def ensure_active(machine: Machine) -> None:
+    if machine.removed_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This machine was removed")
+
+
+def _refuse_if_repair_live(db: Session, machine: Machine) -> None:
+    live = db.scalar(select(Plan.id).join(AnomalyEvent, AnomalyEvent.id == Plan.event_id)
+                     .where(AnomalyEvent.machine_id == machine.id, Plan.state.in_(("draft", "pending", "approved"))).limit(1))
+    booked = db.scalar(select(Job.id).join(Plan, Plan.id == Job.plan_id).join(AnomalyEvent, AnomalyEvent.id == Plan.event_id)
+                       .where(AnomalyEvent.machine_id == machine.id, Job.status == "scheduled").limit(1))
+    if live or booked:
+        raise HTTPException(status.HTTP_409_CONFLICT, "A repair is in progress. Cancel the plan or finish the visit first.")
 
 
 @router.post("", response_model=MachineOut, status_code=status.HTTP_201_CREATED)
@@ -49,8 +64,57 @@ def create_machine(body: MachineCreate, db: Session = Depends(get_db)) -> Machin
 
 
 @router.get("", response_model=list[MachineOut])
-def list_machines(owner_id: uuid.UUID, db: Session = Depends(get_db)) -> list[Machine]:
-    return list(db.scalars(select(Machine).where(Machine.owner_id == owner_id).order_by(Machine.created_at)))
+def list_machines(owner_id: uuid.UUID, include_removed: bool = False, db: Session = Depends(get_db),
+                  who: Principal = Depends(authorize)) -> list[Machine]:
+    stmt = select(Machine).where(Machine.owner_id == owner_id).order_by(Machine.created_at)
+    if not (include_removed and who.admin):  # only admin may see removed machines
+        stmt = stmt.where(Machine.removed_at.is_(None))
+    return list(db.scalars(stmt))
+
+
+@router.post("/{machine_id}/remove", response_model=MachineOut)
+def remove_machine(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Machine:
+    """Main phone or admin. Hides the machine; all its data is kept. Admin can restore it."""
+    machine = _get_machine(db, machine_id, lock=True)
+    if machine.removed_at is None:
+        _refuse_if_repair_live(db, machine)
+        machine.removed_at = datetime.now(UTC)
+        audit(db, actor="owner", action="machine_removed", entity="machine", entity_id=machine.id, details={})
+        db.commit()
+    return machine
+
+
+@router.post("/{machine_id}/restore", response_model=MachineOut)
+def restore_machine(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Machine:
+    """Admin only (security.ADMIN_ONLY)."""
+    machine = _get_machine(db, machine_id, lock=True)
+    if machine.removed_at is not None:
+        machine.removed_at = None
+        audit(db, actor="operator", action="machine_restored", entity="machine", entity_id=machine.id, details={})
+        db.commit()
+    return machine
+
+
+@router.post("/{machine_id}/reset", response_model=MachineOut)
+def reset_machine(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Machine:
+    """Main phone or admin. Wipes readings and the learned normal; repair history (plans, jobs, ratings,
+    maintenance records, messages) is kept. Open alerts with no live plan or booked visit are closed."""
+    machine = _get_machine(db, machine_id, lock=True)
+    ensure_active(machine)
+    _refuse_if_repair_live(db, machine)
+    closed = list(db.scalars(select(AnomalyEvent).where(AnomalyEvent.machine_id == machine.id,
+                                                        AnomalyEvent.status.in_(("open", "diagnosed", "planned")))))
+    for e in closed:
+        e.status = "resolved"
+    counts = {t.__tablename__: db.execute(delete(t).where(t.machine_id == machine.id)).rowcount
+              for t in (Telemetry, RawWindow, RunLogRecord)}
+    machine.baseline_model = machine.anomaly_threshold = machine.threshold_base = machine.model_version = None
+    machine.baseline_started_at = machine.baseline_done_at = None
+    machine.state = "setup"
+    audit(db, actor="owner", action="machine_reset", entity="machine", entity_id=machine.id,
+          details={"deleted": counts, "alerts_closed": len(closed)})
+    db.commit()
+    return machine
 
 
 @router.get("/{machine_id}", response_model=MachineOut)
@@ -87,6 +151,7 @@ def get_sensor_key(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Sens
 def set_sensor_key(machine_id: uuid.UUID, body: SensorKey, db: Session = Depends(get_db)) -> dict[str, bool]:
     """Main phone or admin (member phones are refused by the default auth). The key is never audited."""
     machine = _get_machine(db, machine_id, lock=True)
+    ensure_active(machine)
     machine.sensor_key = body.key
     audit(db, actor="owner", action="sensor_key_set", entity="machine", entity_id=machine.id, details={})
     db.commit()
@@ -104,6 +169,7 @@ def get_baseline(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> dict:
 @router.post("/{machine_id}/baseline/start", response_model=MachineOut)
 def start_baseline(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Machine:
     machine = _get_machine(db, machine_id, lock=True)
+    ensure_active(machine)
     if machine.state not in BASELINE_START_FROM:
         raise HTTPException(status.HTTP_409_CONFLICT, f"Cannot start baseline while machine is '{machine.state}'")
     previous = machine.state
@@ -120,6 +186,7 @@ def start_baseline(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Mach
 @router.post("/{machine_id}/baseline/complete", response_model=MachineOut)
 def complete_baseline(machine_id: uuid.UUID, body: BaselineComplete, db: Session = Depends(get_db)) -> Machine:
     machine = _get_machine(db, machine_id, lock=True)
+    ensure_active(machine)
     if machine.state != "baseline":
         raise HTTPException(status.HTTP_409_CONFLICT, "Machine is not in baseline")
     machine.state = "monitoring"
@@ -144,6 +211,7 @@ def upload_windows(machine_id: uuid.UUID, body: RawWindowsIn, background: Backgr
     While an alert stays active, send fresh alert windows every few readings: if the cause was still
     unclear, the cloud diagnoses again, and plans the repair once the fault is clear."""
     machine = _get_machine(db, machine_id)
+    ensure_active(machine)
     n = store_windows(db, machine, body.kind, body.ts, body.fs, body.rpm, body.windows)
     audit(db, actor="device", action="raw_windows_uploaded", entity="machine", entity_id=machine.id,
           details={"kind": body.kind, "count": n, "fs": body.fs, "samples": len(body.windows[0])})

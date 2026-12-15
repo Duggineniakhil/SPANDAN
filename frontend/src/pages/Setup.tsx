@@ -29,8 +29,11 @@ export default function Setup() {
     let alive = true;
     api.getMachine(existing.machineId)
       .then(async (m) => {
-        const all = await api.listMachines(existing.ownerId).catch(() => [m]);
-        if (alive) setSaved({ state: "ok", machines: all.length ? all : [m] });
+        const all = await api.listMachines(existing.ownerId).catch(() => (m.removed_at ? [] : [m]));
+        const machines = all.length || m.removed_at ? all : [m];
+        if (!alive) return;
+        setSaved({ state: "ok", machines });
+        if (!machines.length) setMode("machine"); // every machine was removed: straight to adding one
       })
       .catch((e) => {
         if (!alive) return;

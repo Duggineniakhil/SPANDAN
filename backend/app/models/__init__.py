@@ -121,6 +121,7 @@ class Machine(Base):
     baseline_done_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # the phone's learned normal (opaque JSON, <= 64 KB), kept here so any of the owner's phones has it
     baseline_model: Mapped[dict | None] = mapped_column(JSONB)
+    removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # soft remove; data is kept
     created_at: Mapped[datetime] = _created_at()
 
 

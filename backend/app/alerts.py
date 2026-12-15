@@ -71,7 +71,7 @@ def run_alerts(db: Session, now: datetime | None = None, settings: Settings | No
     """One tick: silent-sensor check for every machine in monitoring. Commits per machine. Returns messages made."""
     s, now = settings or get_settings(), now or datetime.now(UTC)
     made = 0
-    for mid in db.scalars(select(Machine.id).where(Machine.state == "monitoring")).all():
+    for mid in db.scalars(select(Machine.id).where(Machine.state == "monitoring", Machine.removed_at.is_(None))).all():
         try:
             # locked, so two workers never alert for the same machine
             machine = db.scalar(select(Machine).where(Machine.id == mid, Machine.state == "monitoring")

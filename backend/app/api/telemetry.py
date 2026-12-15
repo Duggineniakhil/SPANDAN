@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import audit
 from app.config import get_settings
+from app.api.machines import ensure_active
 from app.db import get_db
 from app.analytics.worker import refresh_rul
 from app.events import check_server_rule, plan_in_background
@@ -26,6 +27,7 @@ def upload_batch(batch: TelemetryBatch, background: BackgroundTasks, db: Session
     machine = db.get(Machine, batch.machine_id)
     if machine is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Machine not found")
+    ensure_active(machine)
 
     settings = get_settings()
     now = datetime.now(UTC)
