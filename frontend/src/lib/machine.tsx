@@ -15,6 +15,8 @@ export interface MachineCtx {
   error: { message: string; status: number } | null;
   /** Re-read the session (after setup or joining). The sensor is not started: the Machine page's setup card does that. */
   connect: () => void;
+  /** Re-read the owner's and machine's details only (after an edit): the sensor link and the session keep running. */
+  refreshDetails: () => Promise<void>;
   /** Switch the page (and the simulated sensor) to another of the owner's machines. */
   switchMachine: (machineId: string) => void;
 }
@@ -34,6 +36,13 @@ export function MachineProvider({ children }: { children: ReactNode }) {
     setIds(session.get());
     setGeneration((g) => g + 1);
   }, []);
+
+  const refreshDetails = useCallback(async () => {
+    if (!ids) return;
+    const [o, m] = await Promise.all([api.getOwner(ids.ownerId), api.getMachine(ids.machineId)]);
+    setOwner({ ...o, phone: ids.phone ?? o.phone });
+    setMachine(m);
+  }, [ids]);
 
   const switchMachine = useCallback((machineId: string) => {
     session.selectMachine(machineId);
@@ -64,7 +73,7 @@ export function MachineProvider({ children }: { children: ReactNode }) {
     };
   }, [ids, generation]);
 
-  return <Ctx.Provider value={{ ids, machine, owner, gw, state, error, connect, switchMachine }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ ids, machine, owner, gw, state, error, connect, refreshDetails, switchMachine }}>{children}</Ctx.Provider>;
 }
 
 export function useMachine(): MachineCtx {

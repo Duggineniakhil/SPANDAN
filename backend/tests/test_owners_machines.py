@@ -100,6 +100,9 @@ def test_baseline_flow(client, machine):
     assert body["state"] == "monitoring"
     assert body["anomaly_threshold"] == 0.8
     assert body["baseline_done_at"] is not None
+    # the owner is told learning is done and watching starts
+    msgs = client.get(f"/api/v1/owners/{machine['owner_id']}/messages").json()
+    assert [m["kind"] for m in msgs].count("learning_done") == 1
 
     # re-baseline after repair is allowed from monitoring
     assert client.post(f"/api/v1/machines/{mid}/baseline/start").status_code == 200

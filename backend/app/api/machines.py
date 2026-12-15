@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.analytics.worker import store_windows
+from app.approval.messages import notify_owner
 from app.audit import audit
 from app.config import get_settings
 from app.db import get_db
@@ -118,6 +119,9 @@ def complete_baseline(machine_id: uuid.UUID, body: BaselineComplete, db: Session
     machine.baseline_done_at = datetime.now(UTC)
     audit(db, actor="device", action="baseline_completed", entity="machine", entity_id=machine.id,
           details=body.model_dump())
+    owner = db.get(Owner, machine.owner_id)
+    if owner is not None:  # tell the owner learning is done and watching starts
+        notify_owner(db, owner, "learning_done", machine=machine.name)
     db.commit()
     return machine
 

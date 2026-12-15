@@ -837,7 +837,9 @@ export class Gateway {
     const s = this.state;
     if (s.source !== "bluetooth" || !this.ble) return;
     const state: BoxState = s.phase === "baseline" ? "learning" : s.alertActive ? "alert" : s.hot ? "hot" : "ok";
-    this.ble.sendState(state, state === "learning" ? null : s.health).catch(() => undefined); // older firmware: ignored
+    // while learning the number is how much is learned (0-100), so the box's screen fills up with the app's ring
+    const value = state === "learning" ? Math.round((s.baselineProgress ?? 0) * 100) : s.health;
+    this.ble.sendState(state, value).catch(() => undefined); // older firmware: ignored
   }
 
   private queueRow(row: TelemetryRow) {

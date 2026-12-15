@@ -69,7 +69,7 @@ describe("gateway with temperature", () => {
     await gw.connectBluetooth();
     gw.pause();
     await gw.ingest(generateWindow("none", 0, 2880), { temperatureC: 41 });
-    expect(sendState).toHaveBeenLastCalledWith("learning", null);
+    expect(sendState).toHaveBeenLastCalledWith("learning", 3); // 1 of 30 readings learned: the box shows 3%
     gw.dispose();
   });
 });

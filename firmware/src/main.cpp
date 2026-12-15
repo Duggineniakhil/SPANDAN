@@ -785,15 +785,19 @@ static void drawOled(spandan::BoxState st, uint32_t now) {
   oled.setTextSize(1);
   oled.setCursor(0, 0);
   oled.print(bleName);
-  oled.setCursor(104, 0);
-  oled.print(connected ? "BT" : "--");
+  oled.setCursor(connected ? 74 : 116, 0);
+  oled.print(connected ? "Connected" : "--");
   oled.setCursor(0, 12);
-  oled.print(chipOk ? spandan::stateText(st) : spandan::kFaultText);
+  // linked to the phone but no state from it yet: say so, not "Waiting for phone"
+  if (!chipOk) oled.print(spandan::kFaultText);
+  else if (st == spandan::BoxState::Waiting && connected) oled.print("Connected to phone");
+  else if (st == spandan::BoxState::Learning) oled.print("Learning normal");
+  else oled.print(spandan::stateText(st));
   oled.setTextSize(3);
   oled.setCursor(0, 26);
   const int h = phoneHealth;
   if (!chipOk) oled.print("!");
-  else if (st != spandan::BoxState::Waiting && st != spandan::BoxState::Learning && h >= 0) oled.printf("%d%%", h);
+  else if (st != spandan::BoxState::Waiting && h >= 0) oled.printf("%d%%", h);  // health, or % learned while learning
   else oled.print("--");
   oled.setTextSize(1);
   oled.setCursor(0, 56);

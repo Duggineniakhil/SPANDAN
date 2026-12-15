@@ -10,7 +10,7 @@ from sqlalchemy import select, update
 from app import mechanics as mech
 from app.db import SessionLocal
 from app.main import app
-from app.matching import bayes_stars, rank
+from app.matching import bayes_stars, declined_for, rank
 from app.models import AnomalyEvent, Job, Mechanic, MechanicSlot, Owner, Plan
 from app.sim.seed import IST
 from tests.test_agent import event_id  # noqa: F401  (fixture)
@@ -182,6 +182,10 @@ def test_mechanic_files_the_job_card_for_its_own_job(client, owner, job_id):  # 
 
 # ---------- decline ----------
 
+def event_owner(db, event):
+    return db.get(Plan, db.scalar(select(Plan.id).where(Plan.event_id == event.id))).owner_id
+
+
 def test_decline_cancels_the_booking_and_reopens_the_alert(client, owner, event_id, job_id):  # noqa: F811
     r = signup(client)
     mid, phone = r.json()["mechanic"]["id"], as_mech(r.json()["token"])
@@ -195,6 +199,12 @@ def test_decline_cancels_the_booking_and_reopens_the_alert(client, owner, event_
         assert db.get(AnomalyEvent, event_id).status == "diagnosed"
     assert "mechanic_declined" in [m["kind"] for m in owner_messages(client, owner)]
     assert phone.post(f"/api/v1/mechanics/{mid}/jobs/{job_id}/decline", json={}).status_code == 409
+    # the new plan for this alert never offers the mechanic who said no
+    with SessionLocal() as db:
+        event = db.get(AnomalyEvent, event_id)
+        assert declined_for(db, event_id) == {uuid.UUID(mid)}
+        offered = rank(db, event, db.get(Owner, event_owner(db, event)), None, None, None, datetime.now(UTC))
+        assert uuid.UUID(mid) not in {c["mechanic_id"] for c in offered}
 
 
 def test_cannot_decline_after_inspecting(client, job_id):  # noqa: F811

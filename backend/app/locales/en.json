@@ -53,6 +53,7 @@
     "telegram_code_invalid": "This link has expired or was already used. Open the SPANDAN app and tap Connect Telegram again.",
     "alert": "{machine} is vibrating unusually. The sensor's guess: {fault}. We are preparing a repair plan and will send it here soon.",
     "sensor_silent": "{machine} sensor has sent nothing for {minutes} minutes. Check the phone near the machine is on, the app is open and Bluetooth is on.",
+    "learning_done": "{machine} is learned: the sensor now knows its normal sound. We are setting things up and will watch it from now on. You will get a message here if anything looks wrong.",
     "sensor_back": "{machine} sensor is sending data again.",
     "power_cut": "Power was cut at {machine} from {from} to {to} ({minutes} min)."
   },

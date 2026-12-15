@@ -244,14 +244,15 @@ def _free_slots(ctx: AgentContext, skill: str, deadline: datetime | None,
     """(all free slots before the deadline, those inside the owner's idle hours), ranked earliest then cheaper.
     Idle-hour slots are preferred; the rest are offered only when none exist, so a failing machine still gets a plan.
     Only mechanics who are active, available and cover the mill's location (app/matching.py)."""
-    from app.matching import reachable  # app.matching imports this module
+    from app.matching import declined_for, reachable  # app.matching imports this module
 
     stmt = (select(MechanicSlot, Mechanic).join(Mechanic, MechanicSlot.mechanic_id == Mechanic.id)
             .where(MechanicSlot.status == "free", MechanicSlot.start_at >= (earliest or ctx.now + MIN_LEAD),
                    skill == any_(Mechanic.skills)))
     if deadline:
         stmt = stmt.where(MechanicSlot.start_at <= deadline)
-    rows = sorted((r for r in ctx.db.execute(stmt).all() if reachable(ctx.owner, r[1])),
+    declined = declined_for(ctx.db, ctx.event.id)  # who said no to this alert is not offered again
+    rows = sorted((r for r in ctx.db.execute(stmt).all() if reachable(ctx.owner, r[1]) and r[1].id not in declined),
                   key=lambda r: (r[0].start_at, r[1].rate_inr))
     return rows, [(s, m) for s, m in rows if _in_idle_window(ctx.owner, s.start_at, s.end_at)]
 
@@ -309,10 +310,12 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
     if slot is None:
         errors.append("unknown slot_id")
     else:
-        from app.matching import reachable
+        from app.matching import declined_for, reachable
 
         if not reachable(ctx.owner, mech):
             errors.append(f"{mech.name} is not taking jobs here now (away, suspended or too far)")
+        if mech.id in declined_for(ctx.db, ctx.event.id):
+            errors.append(f"{mech.name} already declined this repair; choose another mechanic")
         if slot.status != "free":
             errors.append("that slot is no longer free")
         if slot.start_at < ctx.now + MIN_LEAD:

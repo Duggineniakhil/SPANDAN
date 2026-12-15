@@ -44,14 +44,22 @@ def reachable(owner: Owner, m: Mechanic) -> bool:
     return d is None or d <= m.radius_km
 
 
+def declined_for(db: Session, event_id) -> set:
+    """Mechanics who declined a job for this alert: a new plan never books them again for it."""
+    from app.models import Job, Plan
+    return set(db.scalars(select(Job.mechanic_id).join(Plan, Job.plan_id == Plan.id)
+                          .where(Plan.event_id == event_id, Job.status == "declined")))
+
+
 def rank(db: Session, event: AnomalyEvent, owner: Owner, skill: str | None, deadline: datetime | None,
          budget_inr: int | None, now: datetime, *, earliest: datetime | None = None) -> list[dict]:
     """Candidates for this event, best first. `earliest`: no slot before this (e.g. the part arrives later).
     `event` keeps the call tied to one alert (slots held for it are not free, so they are not offered)."""
     from app.mechanics import mechanic_stats  # app.mechanics imports the agent tools too
 
+    declined = declined_for(db, event.id)
     mechs = [m for m in db.scalars(select(Mechanic).where(Mechanic.status == "active", Mechanic.available.is_(True)))
-             if (not skill or skill in (m.skills or [])) and reachable(owner, m)
+             if m.id not in declined and (not skill or skill in (m.skills or [])) and reachable(owner, m)
              and (budget_inr is None or m.rate_inr <= budget_inr)]
     if not mechs:
         return []

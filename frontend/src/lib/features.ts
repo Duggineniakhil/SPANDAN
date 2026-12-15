@@ -96,6 +96,12 @@ export interface FeatureResult {
   rpmEstimate: number;
 }
 
+/** With no clear shaft peak and less vibration than this (g RMS, radial), the motor counts as stopped:
+ *  a box on a table reads ~0.03, a running mill ~0.3. */
+export const RUNNING_RMS_G = 0.05;
+/** A shaft peak must stand this many times above the 15–55 Hz noise floor to be shown as the speed. */
+const SPEED_PEAK_RATIO = 3;
+
 export function extractFeatures(w: Window): FeatureResult {
   const x = demean(w.x);
   const y = demean(w.y);
@@ -128,7 +134,14 @@ export function extractFeatures(w: Window): FeatureResult {
       rpmEstimate = freqs[k] * 60;
     }
   }
-  const f1 = rpmEstimate / 60;
+  const f1 = rpmEstimate / 60; // features keep using the strongest peak, as the learned normal did
+  // The speed shown is stricter: a still motor (box on a table) reads 0, and a running one without a clear
+  // shaft peak shows its nameplate speed instead of a noise peak.
+  const band: number[] = [];
+  for (let k = 0; k < freqs.length; k++) if (freqs[k] >= 15 && freqs[k] <= 55) band.push(amp[k]);
+  band.sort((a, b) => a - b);
+  const clearPeak = band.length > 0 && best >= SPEED_PEAK_RATIO * band[band.length >> 1];
+  rpmEstimate = clearPeak ? rpmEstimate : f.rms_y < RUNNING_RMS_G ? 0 : w.rpm;
   f.amp_1x_y = ampAt(freqs, amp, f1);
   f.amp_2x_y = ampAt(freqs, amp, 2 * f1);
   f.amp_3x_y = ampAt(freqs, amp, 3 * f1);

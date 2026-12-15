@@ -12,7 +12,7 @@ const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: 
 const last4 = (phone: string) => `•••• ${phone.replace(/\D/g, "").slice(-4)}`;
 
 export default function AccountCard({ owner, machine }: { owner: Owner; machine: Machine }) {
-  const { connect } = useMachine();
+  const { connect, refreshDetails } = useMachine();
   const nav = useNavigate();
   const [open, setOpen] = useState(() => localStorage.getItem(KEY) === "1");
   const [who, setWho] = useState({ name: owner.name, language: owner.language, spending_limit_inr: owner.spending_limit_inr });
@@ -41,13 +41,14 @@ export default function AccountCard({ owner, machine }: { owner: Owner; machine:
 
   const saveOwner = (e: FormEvent) => { e.preventDefault(); void run(async () => {
     await api.updateOwner(owner.id, who);
-    connect(); // re-read owner and machine; the learned normal is kept
+    await refreshDetails(); // only the details: the sensor link and the page keep running
     return "Your details are saved.";
   }); };
 
   const saveMachine = (e: FormEvent) => { e.preventDefault(); void run(async () => {
     await api.updateMachine(machine.id, { name: mc.name, motor_rpm: mc.motor_rpm, bearing_model: mc.bearing_model || null });
-    connect();
+    // a new motor speed changes what the sensor's readings mean: restart the session; a name or bearing does not
+    if ((mc.motor_rpm ?? 2880) !== (machine.motor_rpm ?? 2880)) connect(); else await refreshDetails();
     return "Machine details are saved.";
   }); };
 

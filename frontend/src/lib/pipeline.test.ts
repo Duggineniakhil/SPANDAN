@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AlertRule, fitAutoencoder, fitBaseline, healthIndex, score } from "./detector";
 import { extractFeatures, moment, rms } from "./features";
 import { fft } from "./fft";
-import { FS, generateWindow, makeRng, withFault, type FaultType } from "./signal";
+import { FS, WINDOW_SAMPLES, generateWindow, makeRng, withFault, type FaultType } from "./signal";
 
 describe("fft", () => {
   it("puts a pure tone in the right bin", () => {
@@ -135,5 +135,17 @@ describe("alert line while a demo fault is on a real box", () => {
     expect(demoLine({ ...real, fault: "none" }).threshold).toBe(1120);
     expect(demoLine({ ...real, testBoard: true, fault: "imbalance" }).threshold).toBe(1120);
     expect(demoLine({ ...real, fault: "imbalance", baseline: { ...baseline, threshold: 4.2 } }).threshold).toBe(4.2);
+  });
+});
+
+describe("speed shown", () => {
+  it("is 0 for a still box, the shaft speed for a clean motor, the nameplate for a noisy running one", () => {
+    const r = makeRng(9);
+    const n = WINDOW_SAMPLES;
+    const still = { x: new Float64Array(n), y: Float64Array.from({ length: n }, () => 0.05 * (r() - 0.5)), z: new Float64Array(n), fs: FS, rpm: 1550 };
+    expect(extractFeatures(still).rpmEstimate).toBe(0);
+    expect(Math.abs(extractFeatures(generateWindow("none", 0, 2880, makeRng(1))).rpmEstimate - 2880)).toBeLessThan(120);
+    const rough = { ...still, y: Float64Array.from({ length: n }, () => 1.0 * (r() - 0.5)) }; // 0.29 g of noise
+    expect(extractFeatures(rough).rpmEstimate).toBe(1550);
   });
 });

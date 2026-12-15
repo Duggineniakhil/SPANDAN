@@ -53,7 +53,7 @@ cd frontend && npx vitest run && npx tsc -b
   for 15 min. Reset code: 6 digits, hashed, 15 min, single use, email only; `/forgot` always answers `{sent:true}`.
   No-token exceptions also include `POST /mechanic-auth/{register,login,forgot,reset}`. Suspend/restore/remove/reset-code and
   `GET /mechanics` are admin only. Owners rate a job once, from the main phone, after the job card. Mechanic matching
-  (`app/matching.py`) is rules + weighted score, never the LLM. Owners have no accounts (unchanged).
+  (`app/matching.py`) is rules + weighted score, never the LLM. A mechanic who declined a job is never offered that alert again (the new plan is made automatically). Owners have no accounts (unchanged).
 - Owner messages reach the phone via an outbox (`app/sms/delivery.py` for Twilio, `app/telegram.py` for Telegram,
   per-channel rows in `message_deliveries`); text replies (SMS, WhatsApp, Telegram) use the same intent rules and
   `decide()` as voice and taps. A Telegram chat counts as the owner only after `/start <code>` from the app.

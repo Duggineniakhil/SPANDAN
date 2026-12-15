@@ -50,7 +50,7 @@ def test_new_plan_goes_draft_to_pending_and_owner_gets_script(client, owner, pla
         entry = db.scalars(select(AuditLog).where(AuditLog.action == "plan_pending")).one()
         assert entry.details["from"] == "draft" and entry.entity_id == plan_id
     msgs = owner_messages(client, owner)
-    assert [m["kind"] for m in msgs] == ["plan_ready", "alert"]  # the alert came first
+    assert [m["kind"] for m in msgs] == ["plan_ready", "alert", "learning_done"]  # alert came first, after learning
     assert msgs[0]["lang"] == "kn" and "ಹೌದು" in msgs[0]["text"]
     r = client.get(f"/api/v1/owners/{owner['id']}/plans", params={"state": "pending"})
     assert [p["id"] for p in r.json()] == [str(plan_id)]
@@ -167,7 +167,7 @@ def test_reminder_once_then_expiry_never_approves(client, owner, event_id, plan_
         assert count(db, Job) == 0
         assert count(db, AuditLog, AuditLog.action == "plan_approved") == 0
     kinds = [m["kind"] for m in owner_messages(client, owner)]
-    assert kinds == ["expired", "reminder", "plan_ready", "alert"]
+    assert kinds == ["expired", "reminder", "plan_ready", "alert", "learning_done"]
     reminder = owner_messages(client, owner)[1]
     assert "ಹೌದು" in reminder["text"] and str(plan.total_cost_inr) in reminder["text"]
 
@@ -235,7 +235,7 @@ def test_could_not_plan_message_sent_once(client, owner, event_id):  # noqa: F81
         assert run_planner(db, event_id, providers=[]).status == "failed"
         assert run_planner(db, event_id, providers=[]).status == "failed"
     msgs = owner_messages(client, owner)
-    assert [m["kind"] for m in msgs] == ["could_not_plan", "alert"] and msgs[0]["lang"] == "kn"
+    assert [m["kind"] for m in msgs] == ["could_not_plan", "alert", "learning_done"] and msgs[0]["lang"] == "kn"
 
 
 def test_unclear_diagnosis_sends_inspection_message(client, owner, event_id):  # noqa: F811

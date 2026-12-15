@@ -448,8 +448,8 @@ p { line-height: 1.6; margin: 0; }
 .plan-state.executed { color: var(--on-volt); background: var(--volt); padding: 3px 8px; }
 .plan-state.rejected, .plan-state.expired, .plan-state.cancelled { color: var(--dim); }
 .plan-actions { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
-.plan-actions li { display: grid; grid-template-columns: 18px 1fr auto; gap: 12px; align-items: start; }
-.plan-actions li div { display: grid; gap: 2px; }
+.plan-actions > li { display: grid; grid-template-columns: 18px 1fr auto; gap: 12px; align-items: start; }
+.plan-actions > li > div { display: grid; gap: 2px; }
 .plan-actions em { font-style: normal; font-family: var(--mono); font-size: 0.85rem; }
 .plan-total { display: flex; gap: 12px; align-items: baseline; border-top: 1px solid var(--line-2); padding-top: 12px; }
 .plan-total b { font-size: 1.6rem; color: var(--volt-ink); letter-spacing: -0.03em; margin-right: auto; }
@@ -999,7 +999,8 @@ p { line-height: 1.6; margin: 0; }
 .rating-tags { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .rating-tags li { padding: 3px 10px; font-size: 0.8rem; border: 1px solid var(--line-2); color: var(--muted); }
 .mech-rating { display: grid; gap: 8px; }
-.match-why { margin: 4px 0 0; padding-left: 16px; }
+.match-why { margin: 4px 0 0; padding-left: 16px; display: block; }
+.match-why li { display: list-item; }
 
 .avail { display: inline-flex; gap: 10px; align-items: center; min-height: 48px; padding: 0 16px; cursor: pointer; background: transparent; color: var(--muted); border: 1px solid var(--line-2); font: 600 0.9rem var(--display); }
 .avail i { width: 34px; height: 18px; border-radius: 9px; background: var(--line-2); position: relative; transition: background 0.2s; }
