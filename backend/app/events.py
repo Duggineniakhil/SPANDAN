@@ -25,7 +25,7 @@ def open_event(db: Session, machine: Machine, started_at: datetime, peak_score: 
     db.execute(select(Machine.id).where(Machine.id == machine.id).with_for_update(key_share=True))
     existing = db.scalars(
         select(AnomalyEvent).where(AnomalyEvent.machine_id == machine.id, AnomalyEvent.status.in_(OPEN_STATUSES))
-        .order_by(AnomalyEvent.started_at.desc()).with_for_update()
+        .order_by(AnomalyEvent.started_at.desc()).with_for_update(key_share=True)  # NO KEY UPDATE: the planner's quote inserts hold KEY SHARE
     ).first()
     if existing:
         if peak_score is not None and (existing.peak_score is None or peak_score > existing.peak_score):

@@ -503,24 +503,53 @@ def decline_job(db: Session, mechanic_id: uuid.UUID, job_id: uuid.UUID, reason: 
     return _job_detail(db, job), plan.event_id
 
 
-def _cancel_booking(db: Session, job: Job, *, actor: str, kind: str, action: str, details: dict) -> Plan:
-    """The job is declined (by the mechanic, or by silence): slot freed, part released, plan cancelled, alert
-    reopened, owner told with message `kind`. The caller commits."""
+def _cancel_booking(db: Session, job: Job, *, actor: str, kind: str | None, action: str, details: dict,
+                    status: str = "declined") -> Plan:
+    """The job ends as `status` (declined by the mechanic or by silence; no_show; cancelled by the owner): slot
+    freed, part released, plan cancelled, alert reopened, owner told with message `kind` (None: not told).
+    The caller commits."""
     plan = db.get(Plan, job.plan_id)
     db.get(AnomalyEvent, plan.event_id, with_for_update=NO_KEY)
     owner = db.get(Owner, plan.owner_id)
     mechanic = db.get(Mechanic, job.mechanic_id)
     slot = db.get(MechanicSlot, job.slot_id, with_for_update=True, populate_existing=True)
-    job.status = "declined"
+    job.status = status
     if job.part_status == "on_hold":
         job.part_status = "cancelled"
     slot.status, slot.held_for_event_id, slot.held_until = "free", None, None
-    transition(db, plan, "cancelled", actor=actor, details={"reason": kind, "job_id": str(job.id)})
+    transition(db, plan, "cancelled", actor=actor, details={"reason": kind or action, "job_id": str(job.id)})
     reopen_event(db, plan)
-    notify_owner(db, owner, kind, plan=plan, mechanic=mechanic.name, when=fmt_when(slot.start_at, owner.language))
+    if kind:
+        notify_owner(db, owner, kind, plan=plan, mechanic=mechanic.name, when=fmt_when(slot.start_at, owner.language))
     audit(db, actor=actor, action=action, entity="job", entity_id=job.id,
           details={"mechanic_id": str(job.mechanic_id), "plan_id": str(plan.id), **details})
     return plan
+
+
+def owner_end_visit(db: Session, job_id: uuid.UUID, *, no_show: bool) -> tuple[Job, uuid.UUID]:
+    """The owner's main phone (or admin) ends a booked visit. no_show: the visit time has passed and nobody came
+    (that mechanic is never offered this alert again). Else: cancelled before the visit and before any inspection.
+    The caller starts a new plan with the returned event id. Commits."""
+    job = db.get(Job, job_id, with_for_update=NO_KEY)
+    if job is None:
+        raise FeedbackError(404, "Job not found")
+    if job.status != "scheduled":
+        raise FeedbackError(409, f"The job is already '{job.status}'")
+    start = db.get(MechanicSlot, job.slot_id).start_at
+    passed = datetime.now(UTC) >= start
+    if no_show and not passed:
+        raise FeedbackError(409, "The visit time has not passed yet")
+    if not no_show:
+        if job.checked_fault is not None or job.part_status in ("ordered", "cancelled"):
+            raise FeedbackError(409, "The machine was already checked: it cannot be cancelled now")
+        if passed:
+            raise FeedbackError(409, "The visit time has passed: use 'mechanic did not come' or the job card")
+    job.answered_by = "owner"
+    plan = _cancel_booking(db, job, actor="owner", kind="mechanic_declined" if no_show else None,
+                           action="job_no_show" if no_show else "job_cancelled", details={},
+                           status="no_show" if no_show else "cancelled")
+    db.commit()
+    return job, plan.event_id
 
 
 def decline_unanswered(db: Session, job_id: uuid.UUID, now: datetime) -> uuid.UUID | None:

@@ -1,0 +1,55 @@
+# Production-style run:  docker compose -f backend/docker-compose.prod.yml --env-file backend/.env.prod up -d --build
+# Needs in the env file: POSTGRES_PASSWORD, API_TOKEN (24+ chars), PUBLIC_APP_URL, CORS_ORIGINS (see README "Production").
+# The built web app (frontend/dist) is static: serve it with any reverse proxy (Caddy, nginx) on the SAME domain as
+# the API (proxy /api and /health to 127.0.0.1:8000), so the browser needs no CORS at all.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: spandan
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: spandan
+    ports:
+      - "127.0.0.1:5433:5432"   # this machine only, never public
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U spandan"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql+psycopg://spandan:${POSTGRES_PASSWORD}@db:5432/spandan
+      API_TOKEN: ${API_TOKEN:?set API_TOKEN (24+ random characters)}
+      DEV_MODE: "false"
+      SANDBOX_ENABLED: "false"
+      PUBLIC_APP_URL: ${PUBLIC_APP_URL:-}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+      LYZR_API_KEY: ${LYZR_API_KEY:-}
+      LYZR_AGENT_ID: ${LYZR_AGENT_ID:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GNANI_API_KEY: ${GNANI_API_KEY:-}
+      TWILIO_ACCOUNT_SID: ${TWILIO_ACCOUNT_SID:-}
+      TWILIO_AUTH_TOKEN: ${TWILIO_AUTH_TOKEN:-}
+      TWILIO_FROM: ${TWILIO_FROM:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+    ports:
+      - "127.0.0.1:8000:8000"   # the reverse proxy on this machine reaches it; nothing else does
+    volumes:
+      - voice:/srv/backend/var
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+  voice:

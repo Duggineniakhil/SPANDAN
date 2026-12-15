@@ -21,7 +21,9 @@ def book_visit(db: Session, event_id: uuid.UUID, mechanic_id: uuid.UUID, *, from
                channel: str = "tap") -> tuple[Plan, ExecutionResult]:
     """Commits. Raises DecisionError (audited): 404 unknown event or mechanic, 403 not the owner's number,
     409 the alert is not waiting for a plan or the mechanic has no free slot."""
-    event = db.get(AnomalyEvent, event_id, with_for_update=True)
+    # NO KEY UPDATE, like every other event lock: the planner's quote inserts hold KEY SHARE on the event
+    # for a whole LLM run, and a plain FOR UPDATE would wait for them.
+    event = db.get(AnomalyEvent, event_id, with_for_update={"key_share": True})
     if event is None:
         raise DecisionError(404, "Alert not found")
     machine = db.get(Machine, event.machine_id)
@@ -36,6 +38,8 @@ def book_visit(db: Session, event_id: uuid.UUID, mechanic_id: uuid.UUID, *, from
     if not same_number(from_phone, owner.phone):
         raise refuse(403, "Not accepted: it did not come from the owner's registered number",
                      from_phone_last4=re.sub(r"\D", "", from_phone or "")[-4:])
+    if machine.removed_at is not None:
+        raise refuse(409, "This machine was removed")
     if event.status != "diagnosed":
         raise refuse(409, f"The alert is '{event.status}', not waiting for a plan")
     mech = db.get(Mechanic, mechanic_id)

@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     breakdown_days_lost: int = 2
     mill_daily_income_inr: int = 1500
 
+    # Web app on another origin than the API (comma list of origins). Empty = no CORS (same domain behind a proxy).
+    cors_origins: str = ""
+    # Where the web app lives (https://app.example.com). The plan email links to <this>/machine?plan=<id>; empty = no link.
+    public_app_url: str = ""
+
     # Anomaly rule on the server (backup for the phone's own alert)
     server_alert_consecutive: int = 3
 

@@ -46,6 +46,15 @@ def _refuse_if_repair_live(db: Session, machine: Machine) -> None:
         raise HTTPException(status.HTTP_409_CONFLICT, "A repair is in progress. Cancel the plan or finish the visit first.")
 
 
+def _close_open_alerts(db: Session, machine: Machine) -> list[AnomalyEvent]:
+    """Callers have already refused while a plan is live or a visit is booked."""
+    closed = list(db.scalars(select(AnomalyEvent).where(AnomalyEvent.machine_id == machine.id,
+                                                        AnomalyEvent.status.in_(("open", "diagnosed", "planned")))))
+    for e in closed:
+        e.status = "resolved"
+    return closed
+
+
 @router.post("", response_model=MachineOut, status_code=status.HTTP_201_CREATED)
 def create_machine(body: MachineCreate, db: Session = Depends(get_db)) -> Machine:
     if db.get(Owner, body.owner_id) is None:
@@ -79,7 +88,9 @@ def remove_machine(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Mach
     if machine.removed_at is None:
         _refuse_if_repair_live(db, machine)
         machine.removed_at = datetime.now(UTC)
-        audit(db, actor="owner", action="machine_removed", entity="machine", entity_id=machine.id, details={})
+        closed = _close_open_alerts(db, machine)
+        audit(db, actor="owner", action="machine_removed", entity="machine", entity_id=machine.id,
+              details={"alerts_closed": len(closed)})
         db.commit()
     return machine
 
@@ -102,10 +113,7 @@ def reset_machine(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Machi
     machine = _get_machine(db, machine_id, lock=True)
     ensure_active(machine)
     _refuse_if_repair_live(db, machine)
-    closed = list(db.scalars(select(AnomalyEvent).where(AnomalyEvent.machine_id == machine.id,
-                                                        AnomalyEvent.status.in_(("open", "diagnosed", "planned")))))
-    for e in closed:
-        e.status = "resolved"
+    closed = _close_open_alerts(db, machine)
     counts = {t.__tablename__: db.execute(delete(t).where(t.machine_id == machine.id)).rowcount
               for t in (Telemetry, RawWindow, RunLogRecord)}
     machine.baseline_model = machine.anomaly_threshold = machine.threshold_base = machine.model_version = None
@@ -126,6 +134,7 @@ def get_machine(machine_id: uuid.UUID, db: Session = Depends(get_db)) -> Machine
 def update_machine(machine_id: uuid.UUID, body: MachineUpdate, db: Session = Depends(get_db)) -> Machine:
     """Name, motor speed, bearing. Speed and bearing feed the diagnosis, so changes are audited."""
     machine = _get_machine(db, machine_id)
+    ensure_active(machine)
     changes = body.model_dump(exclude_unset=True)
     changes = {k: v for k, v in changes.items() if v is not None or k == "bearing_model"}
     if changes:

@@ -59,14 +59,34 @@ def send(db: Session, *, to_kind: str, to_id: uuid.UUID, kind: str, lang: str, t
             db.flush()  # the message row must exist before its delivery row
             # queued here, sent by the email loop (app.reports.retry_emails): rolled back with the message
             db.add(MessageDelivery(id=uuid.uuid4(), message_id=msg.id, channel="email", attempts=0,
-                                   payload=email_payload(owner.email, text)))
+                                   payload=email_payload(owner.email, text,
+                                                         plan_link(plan_id) if kind in LINK_KINDS else None)))
     return msg
 
 
-def email_payload(to: str, text: str) -> dict:
+# Emails that ask the owner to answer a plan carry a link to it (docs/09_Roadmap.md section 7). Email only:
+# SMS, Telegram and voice texts are not changed.
+LINK_KINDS = frozenset({"plan_ready", "reminder"})
+
+
+def plan_link(plan_id: uuid.UUID | None) -> str | None:
+    """<PUBLIC_APP_URL>/machine?plan=<id>. No token or secret in it (emails get forwarded): the app asks the
+    phone's own device token to approve. None when PUBLIC_APP_URL is empty."""
+    if plan_id is None:
+        return None
+    base = get_settings().public_app_url.strip().rstrip("/")
+    return f"{base}/machine?plan={plan_id}" if base else None
+
+
+def email_payload(to: str, text: str, link: str | None = None) -> dict:
     first = text.split(". ")[0].split("। ")[0].strip()
     subject = "SPANDAN: " + (first if len(first) <= 70 else first[:67] + "...")
     body = "".join(f"<p style='font:16px/1.5 sans-serif;margin:0 0 12px'>{html.escape(p)}</p>" for p in text.split("\n") if p)
+    if link:
+        href = html.escape(link, quote=True)
+        return {"to": to, "subject": subject,
+                "html": body + f"<p style='font:16px sans-serif'><a href=\"{href}\">Open the plan and answer</a></p>",
+                "text": f"{text}\n\nOpen the plan and answer: {link}"}
     return {"to": to, "subject": subject, "html": body + "<p style='font:13px sans-serif;color:#777'>Open the SPANDAN app to answer.</p>",
             "text": text + "\n\nOpen the SPANDAN app to answer."}
 

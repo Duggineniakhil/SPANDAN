@@ -88,7 +88,7 @@ def rate_job(db: Session, job_id: uuid.UUID, *, stars: int, tags: list[str], not
 
 def event_jobs(db: Session, event_id: uuid.UUID) -> list[dict]:
     jobs = db.scalars(select(Job).join(Plan, Plan.id == Job.plan_id).where(Plan.event_id == event_id)
-                      .order_by(Job.id)).all()
+                      .order_by(Plan.created_at.desc(), Job.id)).all()  # newest first
     return [job_view(db, j) for j in jobs]
 
 
@@ -187,6 +187,8 @@ def owner_fixed(db: Session, event_id: uuid.UUID, *, from_phone: str, problem: s
         return _refuse(db, status, message, action="owner_fixed_refused", entity="anomaly_event",
                        entity_id=event.id, **details)
 
+    if machine.removed_at is not None:
+        raise refuse(409, "This machine was removed")
     if not same_number(from_phone, owner.phone):
         raise refuse(403, "Not accepted: only the owner's registered number can say the machine is fixed",
                      from_phone_last4=_last4(from_phone))
@@ -232,6 +234,8 @@ def log_maintenance(db: Session, machine_id: uuid.UUID, *, from_phone: str, prob
         return _refuse(db, status, message, action="maintenance_refused", entity="machine",
                        entity_id=machine.id, **details)
 
+    if machine.removed_at is not None:
+        raise refuse(409, "This machine was removed")
     if not same_number(from_phone, owner.phone):
         raise refuse(403, "Not accepted: only the owner's registered number can log maintenance",
                      from_phone_last4=_last4(from_phone))
@@ -276,6 +280,8 @@ def mark_false_alarm(db: Session, event_id: uuid.UUID, *, from_phone: str, note:
         return _refuse(db, status, message, action="false_alarm_refused", entity="anomaly_event",
                        entity_id=event.id, **details)
 
+    if machine.removed_at is not None:
+        raise refuse(409, "This machine was removed")
     if not same_number(from_phone, owner.phone):
         raise refuse(403, "Not accepted: only the owner's registered number can mark a false alarm",
                      from_phone_last4=_last4(from_phone))

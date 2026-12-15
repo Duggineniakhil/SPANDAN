@@ -89,6 +89,11 @@ def run_planner(db: Session, event_id: uuid.UUID, providers: list[Provider] | No
         return PlannerResult("skipped", reason=f"event is '{event.status}', not waiting for a plan")
     machine = db.get(Machine, event.machine_id)
     owner = db.get(Owner, machine.owner_id)
+    if machine.removed_at is not None:  # hidden machine: no plan, no booking, no message
+        audit(db, actor="system", action="agent_skipped", entity="anomaly_event", entity_id=event.id,
+              details={"reason": "machine was removed"})
+        db.commit()
+        return PlannerResult("skipped", reason="this machine was removed")
     diagnosis = db.scalars(select(Diagnosis).where(Diagnosis.event_id == event.id).order_by(Diagnosis.created_at.desc())).first()
     if diagnosis is None or not diagnosis.faults or diagnosis.faults[0]["fault"] == "unknown":
         audit(db, actor="system", action="agent_skipped", entity="anomaly_event", entity_id=event.id,

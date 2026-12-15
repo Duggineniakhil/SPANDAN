@@ -45,10 +45,10 @@ def reachable(owner: Owner, m: Mechanic) -> bool:
 
 
 def declined_for(db: Session, event_id) -> set:
-    """Mechanics who declined a job for this alert: a new plan never books them again for it."""
+    """Mechanics who declined, or did not come to, a job for this alert: a new plan never books them again for it."""
     from app.models import Job, Plan
     return set(db.scalars(select(Job.mechanic_id).join(Plan, Job.plan_id == Plan.id)
-                          .where(Plan.event_id == event_id, Job.status == "declined")))
+                          .where(Plan.event_id == event_id, Job.status.in_(("declined", "no_show")))))
 
 
 def rank(db: Session, event: AnomalyEvent, owner: Owner, skill: str | None, deadline: datetime | None,

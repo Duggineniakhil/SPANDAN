@@ -219,6 +219,37 @@ cd backend
 
 Models are trained in Kaggle notebooks (no local GPU or dataset downloads needed): see [ml/README.md](ml/README.md).
 
+### Production
+
+Settings (environment or `backend/.env`; the server refuses to start with an empty or `change-me` `API_TOKEN` unless
+`DEV_MODE=true`):
+
+| Setting | Value |
+|---|---|
+| `API_TOKEN` | a random secret of at least 24 characters (admin token) |
+| `DEV_MODE` | `false` |
+| `SANDBOX_ENABLED` | `false` (the sandbox reset wipes dealers, mechanics, quotes and jobs) |
+| `PUBLIC_APP_URL` | where the web app is served, e.g. `https://app.example.com`; the plan email links to `<PUBLIC_APP_URL>/machine?plan=<id>` (no token in it). Empty = no link |
+| `CORS_ORIGINS` | only if the web app is on another origin than the API (comma list). Empty = no CORS; the best setup is one domain |
+| `POSTGRES_PASSWORD` | a real password (used by `docker-compose.prod.yml`) |
+
+Run the API and database (from the repo root; Postgres is bound to `127.0.0.1` only):
+
+```bash
+docker compose -f backend/docker-compose.prod.yml --env-file backend/.env.prod up -d --build
+```
+
+The image runs `alembic upgrade head` and then `uvicorn` on port 8000 as a non-root user. Build the web app and
+serve the static files with any reverse proxy (Caddy, nginx) on the same domain, forwarding `/api` and `/health`
+to `127.0.0.1:8000`:
+
+```bash
+cd frontend && npm ci && npm run build   # output in frontend/dist
+```
+
+**Warning:** `vite preview` (and `vite dev`) add the admin `API_TOKEN` to every request that passes through them, so
+anyone who can reach that server is the admin. Use them for local demos only, never on a public address.
+
 ## Testing
 
 | Suite | Count | Command |

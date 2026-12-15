@@ -67,8 +67,11 @@ def plan_event(event_id: uuid.UUID, db: Session = Depends(get_db)) -> PlannerRes
     """Run the coordinator agent now (synchronous; can take up to the agent timeout)."""
     from app.agent.planner import run_planner
 
-    if db.get(AnomalyEvent, event_id) is None:
+    event = db.get(AnomalyEvent, event_id)
+    if event is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Event not found")
+    if db.get(Machine, event.machine_id).removed_at is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This machine was removed")
     if too_many_agent_runs(db, event_id):
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
                             "Already tried several times in the last hour. Choose a mechanic from the list, "

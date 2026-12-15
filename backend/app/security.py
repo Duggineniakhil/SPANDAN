@@ -144,13 +144,17 @@ async def authorize(request: Request, creds: HTTPAuthorizationCredentials | None
         raise HTTPException(status.HTTP_403_FORBIDDEN,
                             "Only the owner's main phone can do this (approve, change details, manage phones)")
     named = [(k, v) for k, v in [*request.path_params.items(), *request.query_params.items()] if k in _RESOLVERS]
-    if request.headers.get("content-type", "").lower().startswith("application/json"):
-        try:
-            body = await request.json()
-        except ValueError:
-            body = None  # the route rejects it with 422
-        if isinstance(body, dict):
-            named += [(k, body[k]) for k in BODY_KEYS if k in body]
+    try:  # whatever the content type: FastAPI also parses application/*+json
+        body = await request.json() if await request.body() else None
+    except ValueError:
+        body = None  # the route rejects it with 422
+    if isinstance(body, dict):
+        for k in BODY_KEYS:
+            if k not in body:
+                continue
+            if any(k == q and str(v).lower() != str(body[k]).lower() for q, v in named):
+                raise HTTPException(status.HTTP_403_FORBIDDEN, f"{k} in the body does not match the one in the URL")
+            named.append((k, body[k]))
     if not named and not request.url.path.startswith(DEVICE_OPEN):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Admin token required")
     await run_in_threadpool(_check_owned, who, named)

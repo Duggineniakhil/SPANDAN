@@ -10,7 +10,7 @@ from app.approval.executor import ExecutionResult, execute_plan
 from app.approval.messages import notify_owner
 from app.approval.state import now_utc, release_slot, reopen_event, transition
 from app.audit import audit
-from app.models import AnomalyEvent, Owner, Plan
+from app.models import AnomalyEvent, Machine, Owner, Plan
 
 
 class DecisionError(Exception):
@@ -57,9 +57,10 @@ def check_decidable(db: Session, plan_id: uuid.UUID, *, decision: str, channel: 
     # Lock order is event, then plan (same as feedback.py), so the two cannot deadlock. populate_existing:
     # a plan object loaded earlier in this session (expire_on_commit is off) must not hide a decision
     # another request made meanwhile.
-    db.get(AnomalyEvent, plan.event_id, with_for_update={"key_share": True}, populate_existing=True)
+    event = db.get(AnomalyEvent, plan.event_id, with_for_update={"key_share": True}, populate_existing=True)
     plan = db.get(Plan, plan_id, with_for_update=True, populate_existing=True)
     owner = db.get(Owner, plan.owner_id)
+    machine = db.get(Machine, event.machine_id)
 
     def refuse(status: int, message: str, **details) -> DecisionError:
         audit(db, actor="system", action="decision_refused", entity="plan", entity_id=plan.id,
@@ -71,6 +72,8 @@ def check_decidable(db: Session, plan_id: uuid.UUID, *, decision: str, channel: 
         # never echo the registered number back
         raise refuse(403, "Decision not accepted: it did not come from the owner's registered number",
                      from_phone_last4=re.sub(r"\D", "", from_phone or "")[-4:])
+    if machine is not None and machine.removed_at is not None:
+        raise refuse(409, "This machine was removed")
     if plan.state == "pending" and plan.expires_at is not None and now_utc() >= plan.expires_at:
         expire(db, plan, owner)
         db.commit()

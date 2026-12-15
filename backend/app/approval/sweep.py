@@ -13,7 +13,7 @@ from app.approval.messages import notify_owner, plan_values
 from app.approval.state import now_utc
 from app.audit import audit
 from app.config import get_settings
-from app.models import Job, Owner, Plan
+from app.models import AnomalyEvent, Job, Owner, Plan
 
 log = logging.getLogger(__name__)
 REMIND_AFTER = timedelta(hours=24)
@@ -30,11 +30,16 @@ class SweepResult:
 def sweep(db: Session, now: datetime | None = None) -> SweepResult:
     now = now or now_utc()
     result = SweepResult()
-    ids = db.scalars(select(Plan.id).where(Plan.state == "pending").order_by(Plan.created_at)).all()
+    ids = db.execute(select(Plan.id, Plan.event_id).where(Plan.state == "pending").order_by(Plan.created_at)).all()
     db.rollback()  # end the read transaction; each plan below is its own small transaction
-    for plan_id in ids:
+    for plan_id, event_id in ids:
         try:
-            # skip_locked: a plan being decided right now is left for the next sweep
+            # Lock order is event, then plan, then slot: the same as decide() and feedback.py, so no deadlock.
+            # skip_locked: an alert being decided right now is left for the next sweep.
+            if db.scalars(select(AnomalyEvent.id).where(AnomalyEvent.id == event_id)
+                          .with_for_update(skip_locked=True, key_share=True)).first() is None:
+                db.rollback()
+                continue
             plan = db.scalars(select(Plan).where(Plan.id == plan_id, Plan.state == "pending")
                               .with_for_update(skip_locked=True).execution_options(populate_existing=True)).first()
             if plan is None:
@@ -75,6 +80,25 @@ def sweep(db: Session, now: datetime | None = None) -> SweepResult:
     return result
 
 
+_replans: set[asyncio.Task] = set()  # strong references: a task nobody holds can be garbage-collected mid-run
+
+
+def start_replans(event_ids) -> None:
+    """Each re-plan (an LLM run, up to 90 s) is its own background task, so the loop goes on with
+    reminders, expiry and calendar top-ups instead of waiting for them one after another."""
+    from app.events import plan_in_background
+
+    async def _run(event_id) -> None:
+        try:
+            await asyncio.to_thread(plan_in_background, event_id)
+        except Exception:
+            log.exception("approval sweep: re-plan for event %s failed", event_id)
+    for event_id in event_ids:
+        t = asyncio.create_task(_run(event_id))
+        _replans.add(t)
+        t.add_done_callback(_replans.discard)
+
+
 async def sweep_loop(interval_s: float) -> None:
     """Background loop started by the app (see app.main lifespan)."""
     from app.db import SessionLocal
@@ -90,10 +114,7 @@ async def sweep_loop(interval_s: float) -> None:
                     return result
             r = await asyncio.to_thread(_run)
             if get_settings().agent_auto_plan and r.replan:
-                from app.events import plan_in_background
-
-                for event_id in r.replan:  # a new plan for each alert whose mechanic did not reply
-                    await asyncio.to_thread(plan_in_background, event_id)
+                start_replans(r.replan)  # a new plan for each alert whose mechanic did not reply
             if r.reminded or r.expired:
                 log.info("approval sweep: %s reminded, %s expired", r.reminded, r.expired)
         except Exception:

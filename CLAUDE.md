@@ -59,6 +59,11 @@ cd frontend && npx vitest run && npx tsc -b
   `decide()` as voice and taps. A Telegram chat counts as the owner only after `/start <code>` from the app.
 - A booked mechanic must answer within 2 h (or 3 h before the visit, at least 30 min); no answer counts as a decline (job_no_reply) and a new plan is made.
 - Owners (main phone) can remove a machine (hidden, data kept; admin restores) or reset its readings and learned normal (repair history kept); both are refused while a plan is live or a visit is booked.
+- Owner ends a booked visit from the main phone: `POST /api/v1/jobs/{id}/cancel` (before the visit time; the mechanic is not blocked) or
+  `/no-show` (only after the visit start time; that mechanic is never offered the alert again). Both reopen the alert and make a new plan.
+- `security.py` reads body ids for any content type (FastAPI also parses `application/*+json`) and refuses a body id that differs from the URL id.
+  A removed machine gets no plan, booking or owner write. Plan email links (`PUBLIC_APP_URL/machine?plan=<id>`) carry no token.
+- A latched alert (and Hot) stays on the sensor box when the phone is away (`panel.h`); the box shows "phone away".
 - Reports (`app/reports.py`): money saved is an estimate from settings, always labelled "estimated".
 - Owner phone is returned masked (last 4); the web app keeps the full number in its local session.
 

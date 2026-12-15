@@ -10,7 +10,7 @@ from app.approval.messages import (DEALER_ORDER, MECHANIC_BOOKING, MECHANIC_CHEC
                                    owner_text, plan_values, send)
 from app.approval.state import now_utc, release_slot, reopen_event, transition
 from app.audit import audit
-from app.models import Job, Machine, MechanicSlot, Owner, Plan
+from app.models import Job, Machine, Mechanic, MechanicSlot, Owner, Plan
 
 ALLOWED_ACTIONS = {"buy_part", "book_mechanic", "schedule_downtime"}
 
@@ -48,8 +48,13 @@ def execute_plan(db: Session, plan: Plan) -> ExecutionResult:
     slot = db.get(MechanicSlot, uuid.UUID(book["slot_id"]), with_for_update=True,
                   populate_existing=True)
     now = now_utc()
-    if slot is None or slot.status != "held" or slot.held_for_event_id != plan.event_id or slot.start_at <= now:
+    mech = db.get(Mechanic, uuid.UUID(book["mechanic_id"]), populate_existing=True)
+    if (slot is None or slot.status != "held" or slot.held_for_event_id != plan.event_id or slot.start_at <= now
+            or mech is None or mech.status != "active" or not mech.available):
+        # a mechanic suspended, removed or set unavailable since the plan was made counts like a lost slot
         reason = ("the mechanic slot has already started" if slot is not None and slot.start_at <= now
+                  else "the mechanic is not taking jobs now" if mech is None or mech.status != "active"
+                  or not mech.available
                   else "the mechanic slot is no longer held for this plan")
         transition(db, plan, "cancelled", actor="system", details={"reason": reason})
         release_slot(db, plan)

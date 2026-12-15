@@ -4,13 +4,15 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import mechanics as mech
 from app.approval.decision import DecisionError, decide, withdraw_for_change
 from app.approval.sweep import sweep
 from app.config import get_settings
 from app.db import get_db
 from app.events import plan_in_background, too_many_agent_runs
+from app.feedback import FeedbackError, job_view
 from app.models import PLAN_STATES, Message, Owner, Plan
-from app.schemas import DecisionIn, DecisionOut, MessageOut, PlanOut, ReplanIn, SweepOut
+from app.schemas import DecisionIn, DecisionOut, JobOut, MessageOut, PlanOut, ReplanIn, SweepOut
 
 router = APIRouter(tags=["approval"])
 
@@ -56,6 +58,30 @@ def replan(plan_id: uuid.UUID, body: ReplanIn, background: BackgroundTasks, db: 
         raise HTTPException(e.status, e.message)
     background.add_task(plan_in_background, plan.event_id)
     return plan
+
+
+def _end_visit(db: Session, background: BackgroundTasks, job_id: uuid.UUID, *, no_show: bool) -> JobOut:
+    try:
+        job, event_id = mech.owner_end_visit(db, job_id, no_show=no_show)
+    except FeedbackError as e:
+        raise HTTPException(e.status, e.message)
+    if get_settings().agent_auto_plan:
+        background.add_task(plan_in_background, event_id)
+    return JobOut(**job_view(db, job))
+
+
+@router.post("/jobs/{job_id}/no-show", response_model=JobOut)
+def job_no_show(job_id: uuid.UUID, background: BackgroundTasks, db: Session = Depends(get_db)) -> JobOut:
+    """Main phone or admin: 'the mechanic did not come'. Only once the visit time has passed (else 409). The job
+    becomes no_show, the part hold is released, the alert gets a new plan, and this mechanic is not offered it again."""
+    return _end_visit(db, background, job_id, no_show=True)
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=JobOut)
+def job_cancel(job_id: uuid.UUID, background: BackgroundTasks, db: Session = Depends(get_db)) -> JobOut:
+    """Main phone or admin: cancel a booked visit before it happens and before the machine was checked (else 409).
+    The job becomes cancelled, the slot and part hold are released, the alert gets a new plan."""
+    return _end_visit(db, background, job_id, no_show=False)
 
 
 @router.get("/owners/{owner_id}/plans", response_model=list[PlanOut])

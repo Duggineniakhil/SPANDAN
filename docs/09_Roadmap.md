@@ -202,7 +202,7 @@ Still to do: a WhatsApp voice-note version of the report, and real per-mill numb
 | Warranty record of the replaced part (dealer, mechanic, date) | job card |
 | Bearing temperature | ₹50 DS18B20 probe |
 
-### 7. Approve link in the plan email (planned, not built)
+### 7. Approve link in the plan email (built 15 Dec 2026)
 Today the plan email (`app/approval/messages.py`, `EMAIL_KINDS`) carries only the plan text; the owner opens the app
 or replies by SMS/voice/Telegram to approve. Decided: approval stays with the **main phone's device token** (owners
 have no accounts). Plan:

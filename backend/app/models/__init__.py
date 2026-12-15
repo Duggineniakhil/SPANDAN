@@ -31,7 +31,9 @@ MACHINE_STATES = ("setup", "baseline", "monitoring", "alert", "maintenance")
 EVENT_STATUSES = ("open", "diagnosed", "planned", "resolved", "false_alarm")
 PLAN_STATES = ("draft", "pending", "approved", "rejected", "expired", "executed", "cancelled")
 SLOT_STATUSES = ("free", "held", "booked")
-JOB_STATUSES = ("scheduled", "done", "no_show", "declined")  # declined: the mechanic said no before inspecting
+# declined: the mechanic said no before inspecting; no_show: the visit time passed and they did not come;
+# cancelled: the owner cancelled the visit before it happened
+JOB_STATUSES = ("scheduled", "done", "no_show", "declined", "cancelled")
 PART_STATUSES = ("on_hold", "ordered", "cancelled")  # the plan's part: held until the mechanic confirms the fault
 AUDIT_ACTORS = ("system", "agent", "owner", "mechanic", "operator", "device")
 MESSAGE_RECIPIENTS = ("owner", "dealer", "mechanic")

@@ -6,7 +6,9 @@ registered owner of the linked chat only. Whatever the chat sends is data, never
 """
 import asyncio
 import logging
+import re
 import secrets
+import traceback
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
@@ -25,6 +27,29 @@ from app.sms.inbound import TextReplyResult, handle_text_reply
 
 log = logging.getLogger(__name__)
 LINK_TTL = timedelta(minutes=15)
+_BOT_URL_TOKEN = re.compile(r"(bot)\d+:[\w-]+")
+
+
+def scrub(text: str) -> str:
+    """The bot token sits in every request URL, and httpx errors quote the URL: never let it into a log or the DB."""
+    token = get_settings().telegram_bot_token
+    if token:
+        text = text.replace(token, "***")
+    return _BOT_URL_TOKEN.sub(r"\1***", text)
+
+
+class _ScrubTokens(logging.Filter):
+    """Rewrites this module's log records (message and traceback) without the bot token."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        msg = record.getMessage()
+        if record.exc_info:
+            msg += "\n" + "".join(traceback.format_exception(*record.exc_info))
+        record.msg, record.args, record.exc_info, record.exc_text = scrub(msg), None, None, None
+        return True
+
+
+log.addFilter(_ScrubTokens())
 
 
 class TelegramClient(Protocol):
@@ -118,7 +143,7 @@ def deliver_telegram(db: Session, client: TelegramClient, now: datetime | None =
         try:
             row.external_id = client.send_message(chat_id, msg.text)
         except Exception as e:  # Telegram down, bot blocked...: retried next round
-            row.error = str(e)[:300]
+            row.error = scrub(str(e))[:300]
             note_failure(db, msg.id, "telegram", row.attempts, row.error)
             db.commit()
             continue

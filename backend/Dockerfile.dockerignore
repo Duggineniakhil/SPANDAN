@@ -1,0 +1,12 @@
+# Used by backend/Dockerfile (build context = repo root): keep the context small and free of secrets.
+**/.venv
+**/__pycache__
+**/.env
+**/.pytest_cache
+.git
+ml/data
+ml/results/*.png
+frontend
+firmware
+docs
+backend/var

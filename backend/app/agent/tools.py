@@ -282,6 +282,9 @@ def submit_plan(ctx: AgentContext, quote_id: str, slot_id: str, fault_code: str,
     # Re-read the event under a row lock: the owner may have closed it (false alarm) while the model
     # was working, and the plan must not resurrect it. Serialises with mark_false_alarm.
     ctx.db.refresh(ctx.event, with_for_update={"key_share": True})
+    ctx.db.refresh(ctx.machine)
+    if ctx.machine.removed_at is not None:
+        raise EventClosed("this machine was removed")
     if ctx.event.status != "diagnosed":
         raise EventClosed(f"event is '{ctx.event.status}', no longer waiting for a plan")
     errors: list[str] = []
@@ -480,6 +483,12 @@ TOOLS: list[ToolSpec] = [
 TOOLS_BY_NAME = {t.name: t for t in TOOLS}
 
 
+def _fits(prop: dict, value: Any) -> bool:
+    """The model's argument has the schema's type (a bool is not an integer; null is not a string)."""
+    ok = {"string": str, "integer": int}[prop["type"]]
+    return isinstance(value, ok) and not isinstance(value, bool)
+
+
 def execute(ctx: AgentContext, name: str, args: dict | None) -> tuple[dict, bool]:
     """Run a tool; returns (result, is_error). Every call is audited."""
     spec = TOOLS_BY_NAME.get(name)
@@ -491,8 +500,14 @@ def execute(ctx: AgentContext, name: str, args: dict | None) -> tuple[dict, bool
         allowed = set(spec.schema["properties"])
         extra = set(args) - allowed
         missing = set(spec.schema["required"]) - set(args)
+        optional_null = lambda k, v: v is None and k not in spec.schema["required"]  # noqa: E731  models send null for "omit"
+        wrong = [k for k, v in args.items() if k in allowed and not optional_null(k, v)
+                 and not _fits(spec.schema["properties"][k], v)]
         if extra or missing:
             result, is_error = {"error": f"Bad arguments. Missing: {sorted(missing)}. Unexpected: {sorted(extra)}"}, True
+        elif wrong:
+            result, is_error = {"error": "Bad argument types: " + ", ".join(
+                f"{k} must be {spec.schema['properties'][k]['type']}" for k in wrong)}, True
         else:
             try:
                 result, is_error = spec.fn(ctx, **args), False

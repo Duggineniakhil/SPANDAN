@@ -1,9 +1,11 @@
 import asyncio
 import contextlib
+import logging
 from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, Depends, FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import OperationalError
@@ -57,6 +59,9 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         with contextlib.suppress(asyncio.CancelledError):
             await task
 
+
+for _noisy in ("httpx", "httpcore"):  # they log every request URL at INFO, and Telegram's URL holds the bot token
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 app = FastAPI(title="SPANDAN API", version="0.1.0", lifespan=lifespan)
 
@@ -112,6 +117,10 @@ async def _too_large(send) -> None:
 
 
 app.add_middleware(BodyLimit)
+_origins = [o.strip().rstrip("/") for o in get_settings().cors_origins.split(",") if o.strip()]
+if _origins:  # added last = outermost, so a preflight is answered before the token check
+    app.add_middleware(CORSMiddleware, allow_origins=_origins, allow_methods=["*"],
+                       allow_headers=["Authorization", "Content-Type"], allow_credentials=False)
 
 
 @app.exception_handler(RequestValidationError)
