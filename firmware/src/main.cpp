@@ -182,6 +182,7 @@ static volatile float tempC = NAN;  // last motor temperature, NAN = none
 static volatile spandan::BoxState phoneState = spandan::BoxState::Waiting;
 static volatile int phoneHealth = -1;
 static volatile uint32_t phoneStateAt = 0;
+static int lastRmsMg = -1;  // vibration of the last reading or run-log snapshot (radial axis, mg); -1 = none yet
 static esp_timer_handle_t beepOff = nullptr;
 static volatile uint8_t beepReq = 0;     // beeps asked for (IDENTIFY); alerts beep from loop()
 static uint32_t lastWindowMs = 0;
@@ -660,6 +661,7 @@ static void takeWindow() {
   const uint32_t id = ++windowId;
   xQueueReset(samples);
   framer.begin(id, spandan::Framer::samplesFor(peerMtu));
+  spandan::Stats vib;
   sampleOverruns = 0;
   sampling = true;
   uint32_t got = 0, lastData = millis();
@@ -667,6 +669,7 @@ static void takeWindow() {
     Sample s;
     if (xQueueReceive(samples, &s, pdMS_TO_TICKS(100)) == pdTRUE) {
       framer.add(s.x, s.y, s.z);
+      vib.add(s.y);
       got++;
       lastData = millis();
     } else if (millis() - lastData > 5000) {
@@ -682,6 +685,7 @@ static void takeWindow() {
                   (unsigned long)sampleOverruns);
     return;
   }
+  lastRmsMg = vib.rmsMg();
   uint32_t lost = framer.finish();
   Serial.printf("Window %lu sent: %lu samples, %lu chunks lost\n", (unsigned long)id, (unsigned long)got, (unsigned long)lost);
 }
@@ -707,6 +711,7 @@ static void takeSnapshot() {
   }
   sampling = false;
   const uint16_t rms = st.rmsMg();
+  lastRmsMg = rms;
   logAppend(at, rms, st.peakMg(), rms >= runRms, false);
 }
 
@@ -797,8 +802,9 @@ static void drawOled(spandan::BoxState st, uint32_t now) {
   else oled.print("--");
   oled.setTextSize(1);
   oled.setCursor(0, 56);
-  if (!isnan(tempC)) oled.printf("Motor %.1fC", (double)tempC);
-  else oled.print("No temp probe");
+  char line[16];
+  spandan::motorLine(line, sizeof line, tempC, lastRmsMg, runRms);
+  oled.print(line);
   if (lastWindowMs) {
     oled.setCursor(80, 56);
     oled.printf("%lus ago", (unsigned long)((now - lastWindowMs) / 1000));
@@ -811,7 +817,7 @@ static void updatePanel(uint32_t now) {
   static spandan::BoxState shown = spandan::BoxState::Waiting;
   static uint8_t beepsLeft = 0;
   static uint32_t nextBeep = 0, lastDraw = 0;
-  const spandan::BoxState st = spandan::effectiveState(phoneState, connected, now - phoneStateAt);
+  const spandan::BoxState st = spandan::effectiveState(phoneState, connected, spandan::ageSince(now, phoneStateAt));
   static uint32_t lastFaultBeep = 0;
   const spandan::Leds l = chipOk ? spandan::ledsFor(st) : spandan::faultLeds(now);
   digitalWrite(PIN_GREEN, l.green);
