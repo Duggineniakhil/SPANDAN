@@ -37,6 +37,22 @@ int main() {
   CHECK(phoneAway(BoxState::Alert, kStaleMs + 1));
   CHECK(!phoneAway(BoxState::Alert, 1000));
   CHECK(!phoneAway(BoxState::Ok, kStaleMs + 1));
+  // STATE stamped just after loop() read the clock: "just now", not stale
+  CHECK(ageSince(1000, 1005) == 0);
+  CHECK(effectiveState(BoxState::Learning, true, ageSince(1000, 1005)) == BoxState::Learning);
+  CHECK(ageSince(5000, 1000) == 4000);
+  CHECK(ageSince(10, 0xFFFFFFF0u) == 26);  // millis() wrapped
+
+  // OLED bottom line: temperature if a probe is fitted, else motor on/off and vibration
+  char line[16];
+  motorLine(line, sizeof line, 41.26f, 23, 15);
+  CHECK(strcmp(line, "Motor 41.3C") == 0);
+  motorLine(line, sizeof line, NAN, 23, 15);
+  CHECK(strcmp(line, "ON 23mg") == 0);
+  motorLine(line, sizeof line, NAN, 4, 15);
+  CHECK(strcmp(line, "OFF 4mg") == 0);
+  motorLine(line, sizeof line, NAN, -1, 15);
+  CHECK(strcmp(line, "Motor --") == 0);
 
   // LEDs: exactly one on
   Leds l = ledsFor(BoxState::Ok);

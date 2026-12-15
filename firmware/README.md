@@ -125,7 +125,9 @@ What it shows (the app sends `STATE` after every reading; `include/panel.h`, tes
 - **Buzzer:** 3 short beeps when an alert or "running hot" starts (once, not every reading); 2 on `IDENTIFY`.
   Use an **active** buzzer (it beeps by itself on steady power): the pin switches it on at full strength,
   which is the loudest it gets from 3.3 V. A passive buzzer stays silent.
-- **OLED:** sensor name, Bluetooth link, status, health %, motor temperature, seconds since the last reading.
+- **OLED:** sensor name, Bluetooth link, status, health %, seconds since the last reading, and on the bottom line
+  the motor temperature if a DS18B20 is fitted, else `ON 23mg` / `OFF 4mg`: whether the motor runs (vibration
+  over the run threshold) and its vibration in the last reading.
 - **Temperature:** read every 15 s, sent in STATUS with each window. The app learns the motor's normal temperature
   while it learns its vibration and warns "running hot" at 15 °C over normal or 80 °C (3 readings in a row). It is a
   separate warning: health % stays vibration-only; the cloud adds it as a hint to the diagnosis.

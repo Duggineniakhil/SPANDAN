@@ -8,7 +8,9 @@
 //   STATE hot 88          motor running hot (temperature), vibration may be fine
 // With no phone connected, or no STATE for kStaleMs, the box shows "waiting" (yellow); alert and hot stay latched.
 #pragma once
+#include <math.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -46,6 +48,19 @@ inline bool parseState(const char* cmd, BoxState& state, int& health) {
 // What the box shows, given the phone's last state and how old it is.
 // An alert is latched: it stays (even with the phone gone) until the phone sends another STATE or the box reboots.
 inline bool isLatched(BoxState s) { return s == BoxState::Alert || s == BoxState::Hot; }
+// Bottom line of the OLED: the motor temperature when a DS18B20 is fitted, else whether the motor is running
+// and how strongly it vibrates (RMS of the last reading, mg), so the owner sees the sensor feels the motor.
+// rmsMg < 0: nothing measured yet.
+inline void motorLine(char* out, size_t n, float tempC, int rmsMg, int runRmsMg) {
+  if (!isnan(tempC)) snprintf(out, n, "Motor %.1fC", (double)tempC);
+  else if (rmsMg < 0) snprintf(out, n, "Motor --");
+  else snprintf(out, n, "%s %dmg", rmsMg >= runRmsMg ? "ON" : "OFF", rmsMg);
+}
+
+// How long ago `at` was. The Bluetooth task can stamp `at` after loop() read the clock into `now`: that is
+// "just now" (0), not 49 days ago, which made the box flash "Waiting for phone" right after a STATE.
+inline uint32_t ageSince(uint32_t now, uint32_t at) { return static_cast<int32_t>(now - at) < 0 ? 0 : now - at; }
+
 inline BoxState effectiveState(BoxState fromPhone, bool connected, uint32_t ageMs) {
   if (isLatched(fromPhone)) return fromPhone;
   return (!connected || ageMs > kStaleMs) ? BoxState::Waiting : fromPhone;
