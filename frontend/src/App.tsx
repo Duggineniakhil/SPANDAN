@@ -12,8 +12,9 @@ import MechanicPage from "./pages/MechanicPage";
 import MechanicProfile from "./pages/MechanicProfile";
 import RolePicker from "./components/RolePicker";
 import { barButtons, logOutOwner, mechanicLogout, mechanicRedirect, navItems, PICKER_EVENT, ROLES, roleLabel, roleTarget, setRole, useRole } from "./lib/role";
-import { isMainPhone, mechanicSession, session } from "./lib/api";
+import { isMainPhone, mechanicSession, session, SUPPORT_KEY_EVENT, supportSession } from "./lib/api";
 import { useMachine } from "./lib/machine";
+import SupportSignIn from "./components/SupportSignIn";
 import OwnerFleet from "./pages/OwnerFleet";
 import Messages from "./pages/Messages";
 import Setup from "./pages/Setup";
@@ -40,6 +41,13 @@ export default function App() {
   async function ownerLogout() {
     if (await logOutOwner(connect)) { setRole(null); navigate("/"); }
   }
+  // the server refused an admin request: ask for the support key (hosted builds; the dev proxy adds it locally)
+  const [supportOpen, setSupportOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setSupportOpen(true);
+    window.addEventListener(SUPPORT_KEY_EVENT, open);
+    return () => window.removeEventListener(SUPPORT_KEY_EVENT, open);
+  }, []);
   const bar = barButtons(role, onLanding);
   const away = mechanicRedirect(role, location.pathname); // a mechanic never sees the owner's pages
   const linksRef = useRef<HTMLDivElement>(null);
@@ -90,7 +98,7 @@ export default function App() {
               onClick={() => void ownerLogout()}><LogOut size={14} /> Log out</button>
           )}
           {role === "admin" && (
-            <button className="nav-logout" title="Back to the start page" onClick={() => { setRole(null); navigate("/"); }}><LogOut size={14} /> Log out</button>
+            <button className="nav-logout" title="Back to the start page" onClick={() => { supportSession.clear(); setRole(null); navigate("/"); }}><LogOut size={14} /> Log out</button>
           )}
         </div>
         <div className="nav-actions">
@@ -121,6 +129,7 @@ export default function App() {
         </div>
       </nav>
       <RolePicker open={picker} onClose={() => setPicker(false)} />
+      <SupportSignIn open={supportOpen} onClose={() => setSupportOpen(false)} />
       {/* pages swing in from depth and tip away on the way out */}
       <div className="page-turn">
         <AnimatePresence mode="wait" initial={false} onExitComplete={() => window.scrollTo(0, 0)}>

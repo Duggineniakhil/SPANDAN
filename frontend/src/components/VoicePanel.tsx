@@ -34,6 +34,24 @@ export default function VoicePanel({ planId, phone, lang, onDone }: {
   planId: string; phone: string; lang: string; onDone: () => void;
 }) {
   const [noteOk, setNoteOk] = useState(true);
+  // fetched only when asked (the server may make it with TTS on the first play), with this device's token
+  const [noteSrc, setNoteSrc] = useState<string | null>(null);
+  const [noteLoading, setNoteLoading] = useState(false);
+  useEffect(() => () => { if (noteSrc) URL.revokeObjectURL(noteSrc); }, [noteSrc]);
+
+  async function loadNote() {
+    setNoteLoading(true);
+    try { setNoteSrc(await api.audioUrl(api.voiceNoteUrl(planId))); } catch { setNoteOk(false); } finally { setNoteLoading(false); }
+  }
+
+  async function playPhrase(path: string) {
+    try {
+      const src = await api.audioUrl(path);
+      const a = new Audio(src);
+      a.onended = () => URL.revokeObjectURL(src);
+      await a.play();
+    } catch { /* the text reply is on screen too */ }
+  }
   const [state, setState] = useState<"idle" | "recording" | "sending">("idle");
   const [left, setLeft] = useState(MAX_SECONDS);
   const [heard, setHeard] = useState<VoiceReply | null>(null);
@@ -87,7 +105,7 @@ export default function VoicePanel({ planId, phone, lang, onDone }: {
     try {
       const r = await api.voiceReply(planId, audio, phone);
       setHeard(r);
-      if (r.say.audio_url) void new Audio(r.say.audio_url).play().catch(() => undefined);
+      if (r.say.audio_url) void playPhrase(r.say.audio_url);
       if (["approved", "rejected", "replanning"].includes(r.action)) onDone();
     } catch (e) {
       setError(`${(e as Error).message}`);
@@ -101,7 +119,10 @@ export default function VoicePanel({ planId, phone, lang, onDone }: {
       {noteOk ? (
         <div className="voice-note">
           <Volume2 size={15} />
-          <audio controls preload="none" src={api.voiceNoteUrl(planId)} onError={() => setNoteOk(false)} />
+          {noteSrc ? <audio controls autoPlay src={noteSrc} onError={() => setNoteOk(false)} />
+            : <button className="btn btn-ghost" disabled={noteLoading} onClick={() => void loadNote()}>
+              {noteLoading ? <><Loader2 size={14} className="spin" /> Loading…</> : "Play voice note"}
+            </button>}
         </div>
       ) : (
         <p className="muted small">Voice note not available right now; the text above says the same.</p>

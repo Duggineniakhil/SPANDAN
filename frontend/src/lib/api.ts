@@ -377,11 +377,44 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   }
 }
 
-// This browser's device token (doc 07). Without one, the dev proxy adds the admin token (setup only).
+// This browser's device token (doc 07).
 const auth = (): Record<string, string> => {
   const token = session.get()?.token;
   return token ? { Authorization: `Bearer ${token}` } : {};
 };
+
+/** Admin (support) key typed into this tab. Hosted builds have no proxy that adds the admin token, so support
+ *  signs in once; the dev server's proxy still adds it locally, so nothing is asked there. sessionStorage: the key
+ *  is forgotten when the tab closes. */
+export const SUPPORT_KEY_EVENT = "spandan:support-key";
+export const supportSession = {
+  get(): string | null {
+    try { return sessionStorage.getItem("spandan.supportKey"); } catch { return null; }
+  },
+  set(key: string) { sessionStorage.setItem("spandan.supportKey", key); },
+  clear() { try { sessionStorage.removeItem("spandan.supportKey"); } catch { /* no storage */ } },
+};
+const adminAuth = (): Record<string, string> => {
+  const key = supportSession.get();
+  return key ? { Authorization: `Bearer ${key}` } : {};
+};
+
+/** Headers for one request: the mechanic's token, none (open routes), the admin key (support routes), or this
+ *  device's token, falling back to the admin key when the browser has none yet (Setup). `admin` tells the caller
+ *  whether a 401 means support must sign in. */
+export function authFor(kind: { mech?: boolean; open?: boolean; admin?: boolean }): { headers: Record<string, string>; admin: boolean } {
+  if (kind.mech) return { headers: mechAuth(), admin: false };
+  if (kind.open) return { headers: {}, admin: false };
+  if (kind.admin) return { headers: adminAuth(), admin: true };
+  const device = auth();
+  return Object.keys(device).length ? { headers: device, admin: false } : { headers: adminAuth(), admin: true };
+}
+
+/** A 401 on an admin request: forget a wrong key and ask support to sign in (App shows the dialog). */
+function needSupport() {
+  supportSession.clear();
+  globalThis.dispatchEvent?.(new Event(SUPPORT_KEY_EVENT));
+}
 
 // A signed-in mechanic has their own token, kept apart from the owner's device token.
 const mechAuth = (): Record<string, string> => {
@@ -390,13 +423,16 @@ const mechAuth = (): Record<string, string> => {
 };
 
 // admin: judge dashboard routes span every owner, so they skip the device token and use the admin one.
-// mech: the signed-in mechanic's token.
-async function request<T>(path: string, init?: RequestInit & { admin?: boolean; mech?: boolean }): Promise<T> {
+// mech: the signed-in mechanic's token. open: no token at all (mechanic sign-in).
+async function request<T>(path: string, init?: RequestInit & { admin?: boolean; mech?: boolean; open?: boolean }): Promise<T> {
+  const { admin, mech, open, ...rest } = init ?? {};
+  const a = authFor({ admin, mech, open });
   const res = await send(path, {
-    ...init,
-    headers: { "Content-Type": "application/json", ...(init?.mech ? mechAuth() : init?.admin ? {} : auth()), ...(init?.headers ?? {}) },
+    ...rest,
+    headers: { "Content-Type": "application/json", ...a.headers, ...(rest.headers ?? {}) },
   });
   if (!res.ok) {
+    if (res.status === 401 && a.admin) needSupport();
     const body = await res.json().catch(() => ({}));
     throw failure(res.status, body?.detail, path.includes("/mechanic-auth/") && !path.endsWith("/logout"));
   }
@@ -407,7 +443,7 @@ const post = <T>(path: string, body?: unknown) =>
   request<T>(path, { method: "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 // no token of any kind: the mechanic sign-in calls
 const postOpen = <T>(path: string, body: unknown) =>
-  request<T>(path, { method: "POST", body: JSON.stringify(body), admin: true });
+  request<T>(path, { method: "POST", body: JSON.stringify(body), open: true });
 export type Who = "admin" | "mech";
 const who = (as?: Who) => (as === "admin" ? { admin: true } : as === "mech" ? { mech: true } : {});
 export interface MechanicAuth { token: string; mechanic: MechanicMe }
@@ -551,6 +587,24 @@ export const api = {
   maintenance: (machineId: string, limit = 20) => request<MaintenanceRecord[]>(`/api/v1/machines/${machineId}/maintenance?limit=${limit}`),
   // Voice (Gnani on the server): the note is an OGG/Opus file; the reply is the owner's recording.
   voiceNoteUrl: (planId: string) => `/api/v1/plans/${planId}/voice-note`,
+  /** Audio needs a token, which <audio src> can't send: fetch it with one and return a local blob: URL
+   *  (the caller revokes it). */
+  audioUrl: async (path: string): Promise<string> => {
+    const a = authFor({});
+    const res = await send(path, { headers: a.headers });
+    if (!res.ok) {
+      if (res.status === 401 && a.admin) needSupport();
+      throw new ApiError(res.status, errorText(res.status));
+    }
+    return URL.createObjectURL(await res.blob());
+  },
+  /** Support sign-in: is this the admin key? (an admin-only route answers 200 only for it) */
+  checkSupportKey: async (key: string): Promise<boolean> => {
+    const res = await send("/api/v1/stats", { headers: { Authorization: `Bearer ${key}` } });
+    if (res.ok) return true;
+    if (res.status === 401 || res.status === 403) return false;
+    throw new ApiError(res.status, errorText(res.status));
+  },
   voiceReply: async (planId: string, audio: Blob, from_phone: string): Promise<VoiceReply> => {
     const form = new FormData();
     form.append("audio", audio, audio.type.includes("ogg") ? "reply.ogg" : "reply.webm");

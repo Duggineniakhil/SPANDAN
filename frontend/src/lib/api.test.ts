@@ -1,5 +1,49 @@
-import { describe, expect, it } from "vitest";
-import { errorText, NO_ACCESS, SERVER_DOWN } from "./api";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, authFor, errorText, NO_ACCESS, SERVER_DOWN, session, SUPPORT_KEY_EVENT, supportSession } from "./api";
+
+function memoryStorage(): Storage {
+  const m = new Map<string, string>();
+  return {
+    get length() { return m.size; }, clear: () => m.clear(), key: (i) => [...m.keys()][i] ?? null,
+    getItem: (k) => m.get(k) ?? null, setItem: (k, v) => void m.set(k, String(v)), removeItem: (k) => void m.delete(k),
+  };
+}
+
+describe("support sign-in (hosted builds have no proxy adding the admin token)", () => {
+  beforeEach(() => {
+    vi.stubGlobal("localStorage", memoryStorage());
+    vi.stubGlobal("sessionStorage", memoryStorage());
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("sends the device token when there is one, else the support key; open routes send none", () => {
+    supportSession.set("admin-key");
+    expect(authFor({})).toEqual({ headers: { Authorization: "Bearer admin-key" }, admin: true });
+    expect(authFor({ admin: true }).headers).toEqual({ Authorization: "Bearer admin-key" });
+    expect(authFor({ open: true })).toEqual({ headers: {}, admin: false });
+    session.set({ ownerId: "o", machineId: "m", phone: "+910000000000", token: "device-token" });
+    expect(authFor({})).toEqual({ headers: { Authorization: "Bearer device-token" }, admin: false });
+  });
+
+  it("a 401 on an admin request forgets the key and asks support to sign in", async () => {
+    supportSession.set("wrong-key");
+    const seen: string[] = [];
+    vi.stubGlobal("dispatchEvent", (e: Event) => { seen.push(e.type); return true; });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "Invalid token" }), { status: 401 })));
+    await expect(api.fleet()).rejects.toMatchObject({ status: 401 });
+    expect(seen).toEqual([SUPPORT_KEY_EVENT]);
+    expect(supportSession.get()).toBeNull();
+  });
+
+  it("a 401 on the owner's own device token does not ask for the support key", async () => {
+    session.set({ ownerId: "o", machineId: "m", phone: "+910000000000", token: "revoked" });
+    const seen: string[] = [];
+    vi.stubGlobal("dispatchEvent", (e: Event) => { seen.push(e.type); return true; });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+    await expect(api.getOwner("o")).rejects.toMatchObject({ status: 401 });
+    expect(seen).toEqual([]);
+  });
+});
 
 describe("errorText", () => {
   it("never shows a raw server fault or network error to the user", () => {

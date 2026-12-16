@@ -14,9 +14,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/ /srv/backend/
 # config.py points at ../ml/results/<file> relative to backend/
 COPY ml/results/diagnosis-ens-v3.joblib ml/results/rul_config_v1.json /srv/ml/results/
-RUN mkdir -p /srv/backend/var && chown -R spandan /srv/backend/var
+# var: voice notes and replies; app/voice/cache: fixed phrases made on first use
+RUN mkdir -p /srv/backend/var && chown -R spandan /srv/backend/var /srv/backend/app/voice/cache
 
 USER spandan
 EXPOSE 8000
 # Migrate, then serve. Settings come from the environment (see backend/.env.example).
-CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# PORT: hosts like Render set it; 8000 otherwise (docker-compose.prod.yml). --proxy-headers: behind a proxy.
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]

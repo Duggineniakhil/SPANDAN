@@ -1,0 +1,43 @@
+# Render Blueprint: the SPANDAN backend on a free web service. The database is Supabase (see DEPLOY.md);
+# Render's own free Postgres is deleted after 30 days, so it is not used.
+services:
+  - type: web
+    name: spandan-api
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # secrets: set in the Render dashboard (sync: false = asked for on first deploy, never stored in git)
+      - key: DATABASE_URL
+        sync: false
+      - key: API_TOKEN
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: LYZR_API_KEY
+        sync: false
+      - key: LYZR_AGENT_ID
+        sync: false
+      - key: GNANI_API_KEY
+        sync: false
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_USERNAME
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
+      - key: REPORT_FROM_EMAIL
+        sync: false
+      - key: PUBLIC_APP_URL   # the Vercel address; plan emails link to <it>/machine?plan=<id>
+        sync: false
+      # fixed settings
+      - key: DEV_MODE
+        value: "false"
+      - key: SANDBOX_ENABLED
+        value: "false"  # shared server (CLAUDE.md). DEPLOY.md: turn on once to seed demo dealers, then off again
