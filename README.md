@@ -15,6 +15,9 @@ Team CREED · Amrita Vishwa Vidyapeetham · Tech4Bharat 2026 · PS 4.3 Machine b
 
 **Live demo: [spandan-bay.vercel.app](https://spandan-bay.vercel.app)** · API: [spandan-api.onrender.com](https://spandan-api.onrender.com/health) · [How it is hosted](DEPLOY.md)
 
+> **First visit may take about a minute.** The backend runs on Render's free plan, which sleeps after 15 minutes
+> without traffic. While it wakes up, the Setup page shows "server not connected"; wait and it turns green by itself.
+
 ![SPANDAN web app](docs/images/landing.jpg)
 
 </div>
