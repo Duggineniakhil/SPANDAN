@@ -319,6 +319,8 @@ export class ApiError extends Error {
 
 export const SERVER_DOWN = "Can't reach the SPANDAN server right now. This page keeps trying.";
 export const NO_ACCESS = "This phone has no access to this. Join again with a code or ask the main phone.";
+/** A support page or Setup was refused: the support key is missing or wrong (the sign-in box opens). */
+export const NEED_SUPPORT_KEY = "Sign in with the support key to continue.";
 
 const rawDetail = (detail: unknown): string =>
   typeof detail === "string" ? detail
@@ -432,8 +434,8 @@ async function request<T>(path: string, init?: RequestInit & { admin?: boolean; 
     headers: { "Content-Type": "application/json", ...a.headers, ...(rest.headers ?? {}) },
   });
   if (!res.ok) {
-    if (res.status === 401 && a.admin) needSupport();
     const body = await res.json().catch(() => ({}));
+    if (res.status === 401 && a.admin) { needSupport(); throw new ApiError(401, NEED_SUPPORT_KEY, body?.detail); }
     throw failure(res.status, body?.detail, path.includes("/mechanic-auth/") && !path.endsWith("/logout"));
   }
   return res.json() as Promise<T>;
@@ -593,7 +595,7 @@ export const api = {
     const a = authFor({});
     const res = await send(path, { headers: a.headers });
     if (!res.ok) {
-      if (res.status === 401 && a.admin) needSupport();
+      if (res.status === 401 && a.admin) { needSupport(); throw new ApiError(401, NEED_SUPPORT_KEY); }
       throw new ApiError(res.status, errorText(res.status));
     }
     return URL.createObjectURL(await res.blob());

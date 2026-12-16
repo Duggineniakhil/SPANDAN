@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, authFor, errorText, NO_ACCESS, SERVER_DOWN, session, SUPPORT_KEY_EVENT, supportSession } from "./api";
+import { api, authFor, errorText, NEED_SUPPORT_KEY, NO_ACCESS, SERVER_DOWN, session, SUPPORT_KEY_EVENT, supportSession } from "./api";
 
 function memoryStorage(): Storage {
   const m = new Map<string, string>();
@@ -30,7 +30,7 @@ describe("support sign-in (hosted builds have no proxy adding the admin token)",
     const seen: string[] = [];
     vi.stubGlobal("dispatchEvent", (e: Event) => { seen.push(e.type); return true; });
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ detail: "Invalid token" }), { status: 401 })));
-    await expect(api.fleet()).rejects.toMatchObject({ status: 401 });
+    await expect(api.fleet()).rejects.toMatchObject({ status: 401, message: NEED_SUPPORT_KEY });
     expect(seen).toEqual([SUPPORT_KEY_EVENT]);
     expect(supportSession.get()).toBeNull();
   });
@@ -40,7 +40,7 @@ describe("support sign-in (hosted builds have no proxy adding the admin token)",
     const seen: string[] = [];
     vi.stubGlobal("dispatchEvent", (e: Event) => { seen.push(e.type); return true; });
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
-    await expect(api.getOwner("o")).rejects.toMatchObject({ status: 401 });
+    await expect(api.getOwner("o")).rejects.toMatchObject({ status: 401, message: NO_ACCESS });
     expect(seen).toEqual([]);
   });
 });
