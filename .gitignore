@@ -21,3 +21,5 @@ backend/var/
 
 # Local agent session state
 .anchor/
+
+brag-output/
