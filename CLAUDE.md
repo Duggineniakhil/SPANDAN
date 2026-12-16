@@ -43,6 +43,8 @@ cd frontend && npx vitest run && npx tsc -b
   Only admin mints device tokens; a phone adds another phone with a one-time pairing code
   (`POST /owners/{id}/pairing-code`, 10 min) that the new phone redeems with the owner's phone number (`POST /pair`).
   Exceptions with no token: `POST /api/v1/webhooks/twilio` (Twilio's signature) and `POST /api/v1/pair` (the code).
+  Owner self sign-up (`POST /api/v1/signup`, no token, 5 per hour per address) is the one other way to get a token: it only
+  creates a NEW owner and its main phone. The phone number is not verified; it is unique, so a taken number gets 409.
   Owner phone number is changed by admin only (it approves repairs).
   Device roles: `main` (Setup phone: approves, edits, manages phones; only admin can remove it or issue a
   `role=main` code to replace it) and `member` (joined with a code: reads, plus sensor uploads in

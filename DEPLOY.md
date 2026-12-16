@@ -79,9 +79,9 @@ One service running all month uses ~744 of Render's 750 free hours, so run only 
 
 ## 5. Use it
 
-- Open the Vercel address. Support pages and **Setup** of a new mill ask for the **support key** once per tab
-  (the `API_TOKEN`). Give it only to whoever sets up mills or runs the judge dashboard. Owners' phones then use
-  their own device tokens and never need it.
+- Live: https://spandan-bay.vercel.app (backend https://spandan-api.onrender.com).
+- Owners set up a mill themselves on **Setup** (open sign-up, no key). Only the support pages (Fleet, Mechanics)
+  ask for the **support key** (the `API_TOKEN`), once per tab. Give it only to whoever runs the judge dashboard.
 - It is https, so Web Bluetooth (sensor box), the microphone and "Install app" work in Chrome on Android.
 - Mechanics sign up on the Mechanic page as usual.
 

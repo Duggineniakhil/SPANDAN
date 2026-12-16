@@ -13,6 +13,8 @@
 
 Team CREED · Amrita Vishwa Vidyapeetham · Tech4Bharat 2026 · PS 4.3 Machine breakdowns · Agentic AI track
 
+**Live demo: [spandan-bay.vercel.app](https://spandan-bay.vercel.app)** · API: [spandan-api.onrender.com](https://spandan-api.onrender.com/health) · [How it is hosted](DEPLOY.md)
+
 ![SPANDAN web app](docs/images/landing.jpg)
 
 </div>
