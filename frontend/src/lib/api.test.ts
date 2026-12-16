@@ -35,6 +35,24 @@ describe("support sign-in (hosted builds have no proxy adding the admin token)",
     expect(supportSession.get()).toBeNull();
   });
 
+  it("an owner signs up with no token, then makes the machine with the new phone's token, never the support key", async () => {
+    supportSession.set("admin-key");
+    const sent: (string | null)[] = [];
+    const seen: string[] = [];
+    vi.stubGlobal("dispatchEvent", (e: Event) => { seen.push(e.type); return true; });
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(new Headers(init.headers).get("Authorization"));
+      return new Response(JSON.stringify({ owner_id: "o", device_id: "d", role: "main", token: "t", id: "m" }), { status: 201 });
+    }));
+    await api.signup({ name: "Lakshmi", phone: "+919845012345", language: "kn", spending_limit_inr: 3000, device_name: "Web app" });
+    await api.createMachine({ owner_id: "o", name: "Mill", motor_rpm: 2880, bearing_model: "6205-2RS", sensor_id: "s" }, "new-phone");
+    expect(sent).toEqual([null, "Bearer new-phone"]);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
+    await expect(api.createMachine({ owner_id: "o", name: "Mill", motor_rpm: 2880, bearing_model: "6205-2RS", sensor_id: "s" }, "bad"))
+      .rejects.toMatchObject({ status: 401, message: NO_ACCESS });
+    expect(seen).toEqual([]);
+  });
+
   it("a 401 on the owner's own device token does not ask for the support key", async () => {
     session.set({ ownerId: "o", machineId: "m", phone: "+910000000000", token: "revoked" });
     const seen: string[] = [];

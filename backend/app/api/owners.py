@@ -1,10 +1,11 @@
 import re
 import secrets
+import time
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -23,6 +24,8 @@ from app.schemas import (
     PairIn,
     PairingCodeOut,
     PairOut,
+    SignupIn,
+    SignupOut,
 )
 from app.security import Principal, authorize, hash_token, new_token
 
@@ -135,6 +138,49 @@ def new_pairing_code(owner_id: uuid.UUID, role: Literal["member", "main"] = "mem
           entity_id=owner_id, details={"role": role, "by_device": str(who.device_id) if who.device_id else None})
     db.commit()
     return PairingCodeOut(code=f"{code[:4]}-{code[4:]}", expires_at=row.expires_at)
+
+
+# Owner self sign-up: open to anyone (no token), so it is rate-limited per client address. The phone number is not
+# verified; a number can only be registered once (owners.phone is unique), and a taken one answers 409.
+SIGNUP_PER_HOUR = 5
+_signups: dict[str, list[float]] = {}
+
+
+def signup_allowed(client: str, now: float) -> bool:
+    """At most SIGNUP_PER_HOUR attempts per client address in any hour (in memory: one server instance)."""
+    if len(_signups) > 10_000:  # forget quiet addresses so the table can't grow without end
+        for k in [k for k, v in _signups.items() if not v or now - v[-1] >= 3600]:
+            del _signups[k]
+    recent = [t for t in _signups.get(client, []) if now - t < 3600]
+    allowed = len(recent) < SIGNUP_PER_HOUR
+    if allowed:
+        recent.append(now)
+    _signups[client] = recent
+    return allowed
+
+
+@pair_router.post("/signup", response_model=SignupOut, status_code=status.HTTP_201_CREATED)
+def signup(body: SignupIn, request: Request, db: Session = Depends(get_db)) -> SignupOut:
+    """A new owner registers themself and this phone becomes their main phone (the token is returned once).
+    The only way to get a token without the admin or a pairing code; it can only create a new owner."""
+    if not signup_allowed(request.client.host if request.client else "unknown", time.monotonic()):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Too many sign-ups from this network. Try again in an hour.")
+    owner = Owner(**body.model_dump(mode="json", exclude={"device_name"}))
+    db.add(owner)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status.HTTP_409_CONFLICT, "An owner with this phone already exists")
+    token, digest = new_token()
+    device = Device(owner_id=owner.id, name=body.device_name, token_hash=digest, role="main")
+    db.add(device)
+    db.flush()
+    audit(db, actor="owner", action="owner_signed_up", entity="owner", entity_id=owner.id,
+          details={"language": owner.language, "spending_limit_inr": owner.spending_limit_inr,
+                   "device_id": str(device.id)})
+    db.commit()
+    return SignupOut(owner_id=owner.id, device_id=device.id, token=token)
 
 
 @pair_router.post("/pair", response_model=PairOut, status_code=status.HTTP_201_CREATED)

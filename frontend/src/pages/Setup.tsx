@@ -10,11 +10,12 @@ import { useMachine } from "../lib/machine";
 // A new owner is made in three calls. If the 2nd or 3rd fails, what was made is kept here so a retry with the same
 // phone continues from the failed step instead of hitting "already registered".
 const PARTIAL = "spandan.setupPartial";
-interface Partway { phone: string; ownerId: string; machineId?: string }
+// token: the new main phone's token from sign-up, kept until the machine is made too
+interface Partway { phone: string; ownerId: string; token: string; machineId?: string }
 function readPartway(phone: string): Partway | null {
   try {
     const p = JSON.parse(sessionStorage.getItem(PARTIAL) ?? "null") as Partway | null;
-    return p && p.phone === phone ? p : null;
+    return p && p.phone === phone && p.token ? p : null; // older saves (admin flow) have no token: start again
   } catch { return null; }
 }
 const savePartway = (p: Partway) => sessionStorage.setItem(PARTIAL, JSON.stringify(p));
@@ -87,15 +88,18 @@ export default function Setup() {
         const m = await api.createMachine({ owner_id: existing.ownerId, ...machine, sensor_id });
         session.selectMachine(m.id);
       } else {
-        session.clear(); // a new owner is registered with the admin token, not an old device's
+        session.clear(); // a new owner signs up; an old device's token must not be used
         let p = readPartway(owner.phone);
-        if (!p) { p = { phone: owner.phone, ownerId: (await api.createOwner(owner)).id }; savePartway(p); }
-        if (!p.machineId) {
-          p = { ...p, machineId: (await api.createMachine({ owner_id: p.ownerId, ...machine, sensor_id })).id };
+        if (!p) {
+          const r = await api.signup({ ...owner, device_name: "Web app" }); // this browser becomes the main phone
+          p = { phone: owner.phone, ownerId: r.owner_id, token: r.token };
           savePartway(p);
         }
-        const device = await api.addDevice(p.ownerId, "Web app");
-        session.set({ ownerId: p.ownerId, machineId: p.machineId!, phone: owner.phone, token: device.token, role: "main" });
+        if (!p.machineId) {
+          p = { ...p, machineId: (await api.createMachine({ owner_id: p.ownerId, ...machine, sensor_id }, p.token)).id };
+          savePartway(p);
+        }
+        session.set({ ownerId: p.ownerId, machineId: p.machineId!, phone: owner.phone, token: p.token, role: "main" });
         sessionStorage.removeItem(PARTIAL);
       }
       connect(); // the shared page switches to the new machine; its Machine page then guides sensor setup

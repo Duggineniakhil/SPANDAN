@@ -113,6 +113,18 @@ class PairingCodeOut(BaseModel):
     expires_at: datetime
 
 
+class SignupIn(OwnerCreate):
+    """Owner self sign-up (POST /signup, no token): the owner's details plus a name for this first phone."""
+    device_name: str = Field(default="Web app", min_length=1, max_length=60)
+
+
+class SignupOut(BaseModel):
+    owner_id: uuid.UUID
+    device_id: uuid.UUID
+    role: Literal["main"] = "main"
+    token: str
+
+
 class PairIn(StrictModel):
     code: str = Field(min_length=6, max_length=16)
     phone: str = Field(pattern=r"^\+?[0-9]{10,13}$")  # the owner's registered number: a second check

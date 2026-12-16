@@ -428,7 +428,9 @@ const mechAuth = (): Record<string, string> => {
 // mech: the signed-in mechanic's token. open: no token at all (mechanic sign-in).
 async function request<T>(path: string, init?: RequestInit & { admin?: boolean; mech?: boolean; open?: boolean }): Promise<T> {
   const { admin, mech, open, ...rest } = init ?? {};
-  const a = authFor({ admin, mech, open });
+  // a caller that passes its own Authorization (Setup, right after sign-up) is not a support request
+  const own = !!(rest.headers as Record<string, string> | undefined)?.Authorization;
+  const a = own ? { headers: {}, admin: false } : authFor({ admin, mech, open });
   const res = await send(path, {
     ...rest,
     headers: { "Content-Type": "application/json", ...a.headers, ...(rest.headers ?? {}) },
@@ -456,10 +458,9 @@ export interface SavedBaseline { source: string; baseline: unknown }
 
 export const api = {
   health: () => request<{ status: string }>("/health"),
-  createOwner: (body: { name: string; phone: string; language: string; spending_limit_inr: number }) =>
-    post<Owner>("/api/v1/owners", body),
-  addDevice: (ownerId: string, name: string) =>
-    post<{ id: string; token: string }>(`/api/v1/owners/${ownerId}/devices`, { name }),
+  /** A new owner registers themself (no token); this browser becomes their main phone. */
+  signup: (body: { name: string; phone: string; language: string; spending_limit_inr: number; device_name: string }) =>
+    postOpen<{ owner_id: string; device_id: string; role: "main"; token: string }>("/api/v1/signup", body),
   getOwner: (id: string) => request<Owner>(`/api/v1/owners/${id}`),
   updateOwner: (id: string, body: Partial<Pick<Owner, "name" | "language" | "spending_limit_inr">>) =>
     patch<Owner>(`/api/v1/owners/${id}`, body),
@@ -477,8 +478,10 @@ export const api = {
   pair: (code: string, phone: string, name: string) =>
     postOpen<{ owner_id: string; device_id: string; role: "main" | "member"; token: string; machine_ids: string[] }>("/api/v1/pair", { code, phone, name }), // no token: the code is the proof
   ownerPlans: (ownerId: string) => request<Plan[]>(`/api/v1/owners/${ownerId}/plans`),
-  createMachine: (body: { owner_id: string; name: string; motor_rpm: number; bearing_model: string; sensor_id: string }) =>
-    post<Machine>("/api/v1/machines", body),
+  /** token: a device token not yet saved in the session (Setup, right after sign-up). */
+  createMachine: (body: { owner_id: string; name: string; motor_rpm: number; bearing_model: string; sensor_id: string }, token?: string) =>
+    request<Machine>("/api/v1/machines", { method: "POST", body: JSON.stringify(body),
+      headers: token ? { Authorization: `Bearer ${token}` } : undefined }),
   getMachine: (id: string) => request<Machine>(`/api/v1/machines/${id}`),
   listMachines: (ownerId: string) => request<Machine[]>(`/api/v1/machines?owner_id=${ownerId}`),
   /** The key that locks the sensor box's Bluetooth to this owner's phones (404 = none yet). Never shown or logged. */

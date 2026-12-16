@@ -1,5 +1,5 @@
 /** Support sign-in: opens when the server refuses an admin request (a hosted build has no proxy that adds the
- *  admin token). The key is checked against an admin-only route and kept in this tab only. Native <dialog>. */
+ *  admin token). Owners sign up without it (POST /signup). The key is checked against an admin-only route and kept in this tab only. Native <dialog>. */
 import { KeyRound, Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, supportSession } from "../lib/api";
@@ -49,7 +49,7 @@ export default function SupportSignIn({ open, onClose }: { open: boolean; onClos
           </>
         ) : (
           <form className="form" onSubmit={submit} noValidate>
-            <p className="muted small">Setting up a mill and the support pages need the SPANDAN support key.</p>
+            <p className="muted small">The support pages (Fleet, Mechanics) need the SPANDAN support key. Owners never need it.</p>
             <label className={error ? "has-error" : ""}>
               Support key
               <input type="password" value={key} autoComplete="current-password" autoFocus onChange={(e) => setKey(e.target.value)} />
