@@ -9,14 +9,15 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![ESP32](https://img.shields.io/badge/ESP32--S3-firmware-E7352C?logo=espressif&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-389%20backend%20%C2%B7%2023%20ML%20%C2%B7%2051%20web-success)
+![Tests](https://img.shields.io/badge/tests-605%20backend%20%C2%B7%2023%20ML%20%C2%B7%20165%20web-success)
+
+[![Live demo](https://img.shields.io/badge/live%20demo-spandan--bay.vercel.app-000000?logo=vercel&logoColor=white)](https://spandan-bay.vercel.app)
+[![API](https://img.shields.io/badge/API-Render-46E3B7?logo=render&logoColor=white)](https://spandan-api.onrender.com/health)
+[![Database](https://img.shields.io/badge/database-Supabase-3FCF8E?logo=supabase&logoColor=white)](DEPLOY.md)
 
 Team CREED · Amrita Vishwa Vidyapeetham · Tech4Bharat 2026 · PS 4.3 Machine breakdowns · Agentic AI track
 
-**Live demo: [spandan-bay.vercel.app](https://spandan-bay.vercel.app)** · API: [spandan-api.onrender.com](https://spandan-api.onrender.com/health) · [How it is hosted](DEPLOY.md)
-
-> **First visit may take about a minute.** The backend runs on Render's free plan, which sleeps after 15 minutes
-> without traffic. While it wakes up, the Setup page shows "server not connected"; wait and it turns green by itself.
+**[Open the live demo →](https://spandan-bay.vercel.app)**
 
 ![SPANDAN web app](docs/images/landing.jpg)
 
@@ -26,6 +27,7 @@ Team CREED · Amrita Vishwa Vidyapeetham · Tech4Bharat 2026 · PS 4.3 Machine b
 
 ## Contents
 
+- [Live demo](#live-demo)
 - [The problem](#the-problem)
 - [How SPANDAN solves it](#how-spandan-solves-it)
 - [Architecture](#architecture)
@@ -38,6 +40,28 @@ Team CREED · Amrita Vishwa Vidyapeetham · Tech4Bharat 2026 · PS 4.3 Machine b
 - [Repository layout](#repository-layout)
 - [Documentation](#documentation)
 - [Credits](#credits)
+
+## Live demo
+
+| | |
+|---|---|
+| Web app | **https://spandan-bay.vercel.app** |
+| API health | https://spandan-api.onrender.com/health |
+| Hosting | Vercel (web) · Render (API) · Supabase (Postgres), all on free plans: see [DEPLOY.md](DEPLOY.md) |
+
+> [!NOTE]
+> **The first visit can take about a minute.** The API runs on Render's free plan, which sleeps after 15 minutes
+> without traffic. While it wakes up, the Setup page shows **"server not connected"**. Please wait: it checks again
+> every few seconds and turns green by itself. Nothing is broken.
+
+**Try it in three minutes**
+1. Open the web app and choose **Owner** → **Setup**. Register a mill and a motor (any name and a 10-digit number).
+2. On the **Machine** page choose **Try the demo**: the simulated sensor learns the motor's normal vibration.
+3. Open **Demo controls** and inject a fault (for example *bearing outer race*). Watch the alert, the diagnosis,
+   the days left, and the agent's repair plan arrive in the owner's language; approve it on **Messages**.
+
+Use Chrome (desktop or Android) for the Bluetooth sensor box and the microphone. Support pages (Fleet, Mechanics)
+need the support key and are for the team running the demo.
 
 ## The problem
 
@@ -259,9 +283,9 @@ anyone who can reach that server is the admin. Use them for local demos only, ne
 
 | Suite | Count | Command |
 |-------|-------|---------|
-| Backend (real PostgreSQL, fake LLM) | 465 | `backend/.venv/Scripts/python -m pytest backend/tests -q` |
+| Backend (real PostgreSQL, fake LLM) | 605 | `backend/.venv/Scripts/python -m pytest backend/tests -q` |
 | ML (training and evaluation code) | 23 | `backend/.venv/Scripts/python -m pytest ml -q` |
-| Web app | 58 | `cd frontend && npx vitest run && npx tsc -b` |
+| Web app | 165 | `cd frontend && npx vitest run && npx tsc -b` |
 | Firmware Bluetooth framing | host test | see [firmware/README.md](firmware/README.md#tests) |
 
 The backend tests need PostgreSQL running (`docker compose -f backend/docker-compose.yml up -d`).
@@ -276,10 +300,11 @@ The backend tests need PostgreSQL running (`docker compose -f backend/docker-com
 | Voice approval (Kannada, Hindi) and 11 owner languages | ✅ Done |
 | Web gateway, judge dashboard, mechanic screen, job cards | ✅ Done |
 | WhatsApp / SMS to the owner, text and voice-note replies | ✅ Done (needs a Twilio account to go live) |
-| Owner reports (daily/weekly/monthly) by app, Telegram and email | ✅ Server done and tested (needs a bot token / Resend key to go live; app screens pending) |
+| Owner reports (daily/weekly/monthly) by app, Telegram and email | ✅ Done: in the app; Telegram and email once a bot token / Resend key is set |
 | Sensor firmware | ✅ Built and running on an ESP32-S3: Bluetooth link to the app verified, test faults reach the cloud |
 | Run log on the sensor: run-hours and power cuts, kept while the phone is away | ✅ Server and app done and tested; firmware written, host-tested, not yet built on the board |
 | Sensor with a real accelerometer | ⏳ ADXL345 on order; then a real baseline and fault on a bench motor |
+| Hosted demo (Vercel + Render + Supabase), owner self sign-up | ✅ Live at [spandan-bay.vercel.app](https://spandan-bay.vercel.app) |
 | Android app | ⏳ In progress ([sync guide](docs/11_Member1_Sync_Guide.md)) |
 
 ## Repository layout
