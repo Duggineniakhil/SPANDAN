@@ -69,8 +69,9 @@ LED: slow blink = waiting for the phone · solid = connected · fast blink = `ID
 chip is probed again every 5 s; when it answers the box starts normally. No windows or run-log minutes until then.
 
 **Owner lock:** the first phone that pairs claims the box (a key kept on the server, so all of the owner's phones can
-use it). Another owner's phone gets "This sensor box belongs to another owner. Hold its button for 10 seconds to reset
-it": hold **BOOT** (GPIO 0) for 10 s and the box forgets its key (three beeps).
+use it). A phone with a different key gets "This sensor box is locked to a different key. Hold the BOOT button for
+10 seconds to reset it, then reconnect the sensor box": hold **BOOT** (GPIO 0) for 10 s and the box forgets its key
+(three beeps). Reconnect afterward so the app can claim the reset box for this machine.
 
 **Update the firmware over Bluetooth:** `pio run -e esp32dev` (or `esp32s3`), then in the app: Machine → Demo controls →
 **Update sensor firmware** (main phone only) → choose `.pio/build/<env>/firmware.bin`. Needs a box already running

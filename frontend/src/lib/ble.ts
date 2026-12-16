@@ -55,7 +55,7 @@ export async function hmacHex(keyHex: string, nonceHex: string): Promise<string>
   return hexOf(new Uint8Array(await crypto.subtle.sign("HMAC", key, bytesOf(nonceHex))));
 }
 
-export const BOX_LOCKED_TEXT = "This sensor box belongs to another owner. Hold its button for 10 seconds to reset it.";
+export const BOX_LOCKED_TEXT = "This sensor box is locked to a different key. Hold the BOOT button for 10 seconds to reset it, then reconnect the sensor box.";
 /** The box refused our key (another owner's box, or its key was lost). Reconnecting will not help. */
 export class BoxLockedError extends Error {
   constructor() { super(BOX_LOCKED_TEXT); this.name = "BoxLockedError"; }
