@@ -4,6 +4,7 @@ import { useFrame } from "@react-three/fiber";
 import type { MotionValue } from "framer-motion";
 import { useRef, type MutableRefObject } from "react";
 import * as THREE from "three";
+import { useT } from "../lib/i18n";
 import { BEARING_PARTS, Bearing, type BearingPart } from "./Bearing";
 import { PinLayer, Stage, Studio, type Pin } from "./kit";
 
@@ -45,13 +46,14 @@ function Scene({ explode, hovered, onHover, anchors, els }: {
 }
 
 export default function BearingExplode(props: { explode: MotionValue<number>; hovered: BearingPart | null; onHover: (p: BearingPart | null) => void }) {
+  const { t } = useT();
   const anchors: Anchors = useRef({});
   const els: Els = useRef({});
   const pins = useRef<Pin[]>(BEARING_PARTS.map((p) => ({ key: p.id, obj: () => anchors.current[p.id] })));
   const overlay = BEARING_PARTS.map((p) => (
     <div key={p.id} className="b-label" ref={(el) => { els.current[p.id] = el; }}>
-      <b>{p.name}</b>
-      <span>{p.freq}</span>
+      <b>{t(`bearing.${p.id}Name`)}</b>
+      <span>{t(`bearing.${p.id}Freq`)}</span>
     </div>
   ));
   return (

@@ -9,6 +9,7 @@ import { useSearchParams } from "react-router-dom";
 import { CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { healthColor } from "../components/Charts";
 import ServerNote from "../components/ServerNote";
+import { intlLocale, t as tr, useT, type MsgKey } from "../lib/i18n";
 import { AXIS, C, TOOLTIP } from "../lib/theme";
 import { can3D } from "../three/support";
 import {
@@ -18,11 +19,11 @@ import {
 const REFRESH_MS = 5000;
 const FleetFloor = lazy(() => import("../three/FleetFloor"));
 
-const FAULT: Record<string, string> = {
-  bearing_outer: "Bearing outer race", bearing_inner: "Bearing inner race", bearing_ball: "Bearing ball",
-  imbalance: "Imbalance", looseness: "Looseness", misalignment: "Misalignment", unknown: "Unclear",
+const FAULT_KEYS: Record<string, MsgKey> = {
+  bearing_outer: "fleet.faultBearingOuter", bearing_inner: "fleet.faultBearingInner", bearing_ball: "fleet.faultBearingBall",
+  imbalance: "fleet.faultImbalance", looseness: "fleet.faultLooseness", misalignment: "fleet.faultMisalignment", unknown: "fleet.faultUnknown",
 };
-const fault = (f: string | null | undefined) => (f ? FAULT[f] ?? f : "—");
+const fault = (f: string | null | undefined) => (f ? (f in FAULT_KEYS ? tr(FAULT_KEYS[f]) : f) : "—");
 
 /** Human wording for audit actions; `null` = noise that the alert timeline leaves out. */
 function describe(a: AuditEntry): string | null {
@@ -73,14 +74,15 @@ const ACTOR_ICON: Record<string, ReactNode> = {
   owner: <User size={13} />, mechanic: <Wrench size={13} />, operator: <User size={13} />,
 };
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const time = (iso: string) => new Date(iso).toLocaleTimeString(intlLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
 const ago = (iso: string | null) => {
-  if (!iso) return "never";
+  if (!iso) return tr("fleet.agoNever");
   const m = (Date.now() - new Date(iso).getTime()) / 60000;
-  return m < 1 ? "just now" : m < 60 ? `${Math.round(m)} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+  return m < 1 ? tr("fleet.agoNow") : m < 60 ? tr("fleet.agoMin", { n: Math.round(m) }) : m < 1440 ? tr("fleet.agoHour", { n: Math.round(m / 60) }) : tr("fleet.agoDay", { n: Math.round(m / 1440) });
 };
 
 export default function Fleet() {
+  const { t } = useT();
   const [params, setParams] = useSearchParams();
   const [fleet, setFleet] = useState<FleetMachine[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -109,18 +111,18 @@ export default function Fleet() {
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Fleet</h1>
-          <p className="muted">Every machine and every decision, for judges and operators. Updates every {REFRESH_MS / 1000} seconds.</p>
+          <h1>{t("fleet.title")}</h1>
+          <p className="muted">{t("fleet.subtitle", { sec: REFRESH_MS / 1000 })}</p>
         </div>
-        <span className="chip ok"><RefreshCw size={13} /> Live</span>
+        <span className="chip ok"><RefreshCw size={13} /> {t("fleet.live")}</span>
       </header>
       <ServerNote error={error} />
       {stats && <Kpis s={stats} />}
       {can3D() && fleet.length > 0 && (
         <section className="panel">
           <div className="panel-head">
-            <h2>Mill floor</h2>
-            <span className="faint small">colour is health, a red pulse is an open alert; click a machine</span>
+            <h2>{t("fleet.millFloor")}</h2>
+            <span className="faint small">{t("fleet.millFloorHint")}</span>
           </div>
           <Suspense fallback={<div className="floor-canvas" />}>
             <FleetFloor fleet={fleet} selected={selected} onSelect={(id) => setParams({ machine: id })} />
@@ -130,22 +132,23 @@ export default function Fleet() {
       <div className="fleet-layout">
         <MachineList fleet={fleet} selected={selected} onSelect={(id) => setParams({ machine: id })} />
         {selected ? <MachineView key={selected} machineId={selected} tick={tick}
-          info={fleet.find((m) => m.machine_id === selected)} /> : <div className="panel empty">No machines yet. Set one up to see it here.</div>}
+          info={fleet.find((m) => m.machine_id === selected)} /> : <div className="panel empty">{t("fleet.noMachines")}</div>}
       </div>
     </div>
   );
 }
 
 function Kpis({ s }: { s: Stats }) {
+  const { t } = useT();
   const items: [string, string, string?][] = [
-    ["Machines", `${s.machines}`, `${s.monitoring} monitoring`],
-    ["Open alerts", `${s.open_alerts}`, `${s.alerts_total} in total`],
-    ["Waiting for owner", `${s.plans_pending}`, "plans"],
-    ["Repairs", `${s.repairs_booked}`, `${s.repairs_done} done`],
-    ["Diagnosis right", s.diagnosis_checked ? `${s.diagnosis_correct}/${s.diagnosis_checked}` : "—", "per job cards"],
-    ["Alert → plan", s.alert_to_plan_median_s != null ? `${Math.round(s.alert_to_plan_median_s)} s` : "—", "median"],
-    ["Owner replies", `${s.voice_decisions + s.tap_decisions}`, `${s.voice_decisions} by voice`],
-    ["False alarms", `${s.false_alarms}`, "marked by owners"],
+    [t("fleet.kpiMachines"), `${s.machines}`, t("fleet.kpiMonitoring", { n: s.monitoring })],
+    [t("fleet.kpiOpenAlerts"), `${s.open_alerts}`, t("fleet.kpiTotal", { n: s.alerts_total })],
+    [t("fleet.kpiWaiting"), `${s.plans_pending}`, t("fleet.kpiPlans")],
+    [t("fleet.kpiRepairs"), `${s.repairs_booked}`, t("fleet.kpiDone", { n: s.repairs_done })],
+    [t("fleet.kpiDiagRight"), s.diagnosis_checked ? `${s.diagnosis_correct}/${s.diagnosis_checked}` : "—", t("fleet.kpiJobCards")],
+    [t("fleet.kpiAlertPlan"), s.alert_to_plan_median_s != null ? `${Math.round(s.alert_to_plan_median_s)} s` : "—", t("fleet.kpiMedian")],
+    [t("fleet.kpiReplies"), `${s.voice_decisions + s.tap_decisions}`, t("fleet.kpiByVoice", { n: s.voice_decisions })],
+    [t("fleet.kpiFalseAlarms"), `${s.false_alarms}`, t("fleet.kpiMarkedOwners")],
   ];
   return (
     <dl className="kpis">
@@ -157,9 +160,10 @@ function Kpis({ s }: { s: Stats }) {
 }
 
 function MachineList({ fleet, selected, onSelect }: { fleet: FleetMachine[]; selected: string | null; onSelect: (id: string) => void }) {
+  const { t } = useT();
   return (
     <section className="panel">
-      <div className="panel-head"><h2>Machines</h2><span className="faint small num">{fleet.length}</span></div>
+      <div className="panel-head"><h2>{t("fleet.machines")}</h2><span className="faint small num">{fleet.length}</span></div>
       <ul className="fleet-list">
         {fleet.map((m) => (
           <li key={m.machine_id}>
@@ -172,7 +176,7 @@ function MachineList({ fleet, selected, onSelect }: { fleet: FleetMachine[]; sel
                 <span>{m.owner_name}, {m.state}, {ago(m.last_ts)}</span>
                 {m.open_event_id && (
                   <span className="alert-line"><AlertTriangle size={12} /> {fault(m.top_fault)}
-                    {m.pending_plan_id ? ", plan waiting" : m.open_event_status === "planned" ? ", booked" : ""}</span>
+                    {m.pending_plan_id ? t("fleet.planWaiting") : m.open_event_status === "planned" ? t("fleet.booked") : ""}</span>
                 )}
               </span>
             </button>
@@ -184,6 +188,7 @@ function MachineList({ fleet, selected, onSelect }: { fleet: FleetMachine[]; sel
 }
 
 function MachineView({ machineId, tick, info }: { machineId: string; tick: number; info?: FleetMachine }) {
+  const { lang, t } = useT();
   const [points, setPoints] = useState<TelemetryPoint[]>([]);
   const [events, setEvents] = useState<AnomalyEvent[]>([]);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
@@ -235,21 +240,21 @@ function MachineView({ machineId, tick, info }: { machineId: string; tick: numbe
     <div style={{ display: "grid", gap: 18, minWidth: 0 }}>
       <section className="panel">
         <div className="panel-head">
-          <h2>{info?.name ?? "Machine"}</h2>
-          <span className="legend"><span><i style={{ background: C.ok }} />health</span><span><i style={{ background: C.ink }} />anomaly score</span><span><i style={{ background: C.bad }} />alert limit</span></span>
+          <h2>{info?.name ?? t("fleet.machineFallback")}</h2>
+          <span className="legend"><span><i style={{ background: C.ok }} />{t("fleet.health")}</span><span><i style={{ background: C.ink }} />{t("signals.anomalyScore").toLowerCase()}</span><span><i style={{ background: C.bad }} />{t("signals.alertLimit")}</span></span>
         </div>
         <div className="chart-box">
-          {chart.length === 0 ? <div className="empty">No readings in the last 24 h.</div> : (
+          {chart.length === 0 ? <div className="empty">{t("fleet.noReadings24h")}</div> : (
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart data={chart} margin={{ top: 6, right: 6, left: -12, bottom: 0 }}>
                 <CartesianGrid stroke={C.line} vertical={false} />
                 <XAxis dataKey="t" type="number" domain={["dataMin", "dataMax"]} scale="time"
-                  tickFormatter={(v) => new Date(v).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })}
+                  tickFormatter={(v) => new Date(v).toLocaleTimeString(intlLocale(lang), { hour: "2-digit", minute: "2-digit", hour12: false })}
                   tick={AXIS} />
                 <YAxis yAxisId="h" domain={[0, 100]} tick={AXIS} />
                 <YAxis yAxisId="s" orientation="right" scale="log" domain={[0.1, "auto"]} allowDataOverflow tick={AXIS} />
                 <Tooltip contentStyle={TOOLTIP}
-                  labelFormatter={(v) => new Date(Number(v)).toLocaleString("en-IN", { hour12: false })}
+                  labelFormatter={(v) => new Date(Number(v)).toLocaleString(intlLocale(lang), { hour12: false })}
                   formatter={(v, n) => [typeof v === "number" ? v.toFixed(n === "health" ? 0 : 2) : "—", String(n)]} />
                 <Line yAxisId="h" dataKey="health" stroke={C.ok} dot={false} strokeWidth={1.5} isAnimationActive={false} connectNulls />
                 <Line yAxisId="s" dataKey="score" stroke={C.ink} dot={false} strokeWidth={1} isAnimationActive={false} connectNulls />
@@ -262,14 +267,14 @@ function MachineView({ machineId, tick, info }: { machineId: string; tick: numbe
 
       <div className="grid-2">
         <section className="panel">
-          <div className="panel-head"><h2>Alerts</h2><span className="faint small num">{events.length}</span></div>
-          {events.length === 0 ? <p className="muted small">No alerts on this machine.</p> : (
+          <div className="panel-head"><h2>{t("fleet.alerts")}</h2><span className="faint small num">{events.length}</span></div>
+          {events.length === 0 ? <p className="muted small">{t("fleet.noAlerts")}</p> : (
             <ul className="event-list">
               {events.slice(0, 8).map((e) => (
                 <li key={e.id}>
                   <button className={`event-row ${e.id === current ? "active" : ""}`} onClick={() => setEventId(e.id)}>
                     <span className={`chip ${e.status === "resolved" ? "ok" : e.status === "false_alarm" ? "" : "bad"}`}>{e.status.replace("_", " ")}</span>
-                    <span className="small num">{new Date(e.started_at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}</span>
+                    <span className="small num">{new Date(e.started_at).toLocaleString(intlLocale(lang), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}</span>
                     <span className="faint small">{e.source}</span>
                   </button>
                 </li>
@@ -278,22 +283,22 @@ function MachineView({ machineId, tick, info }: { machineId: string; tick: numbe
           )}
           {d && (
             <div style={{ marginTop: 16 }}>
-              <span className="label">Diagnosis</span>
+              <span className="label">{t("fleet.diagnosis")}</span>
               <ul className="bars">
                 {d.faults.map((f) => (
                   <li key={f.fault}><span>{fault(f.fault)}</span><div className="bar"><i style={{ width: `${f.confidence * 100}%` }} /></div><b>{Math.round(f.confidence * 100)}%</b></li>
                 ))}
               </ul>
               <p className="muted small">{d.faults[0]?.evidence}</p>
-              <p className="small">Days left: <b>{d.rul_days_low != null ? `${d.rul_days_low.toFixed(1)}${d.rul_days_high != null ? `–${d.rul_days_high.toFixed(1)}` : "+"} d` : "—"}</b> <span className="muted">({d.rul_status.replace("_", " ")})</span></p>
-              <p className="faint small">Models: {d.model_versions.diagnosis}, {d.model_versions.rul}</p>
+              <p className="small">{t("fleet.daysLeft")} <b>{d.rul_days_low != null ? `${d.rul_days_low.toFixed(1)}${d.rul_days_high != null ? `–${d.rul_days_high.toFixed(1)}` : "+"} d` : "—"}</b> <span className="muted">({d.rul_status.replace("_", " ")})</span></p>
+              <p className="faint small">{t("fleet.models", { d: d.model_versions.diagnosis, r: d.model_versions.rul })}</p>
             </div>
           )}
         </section>
 
         <section className="panel">
-          <div className="panel-head"><h2>Alert timeline</h2><span className="faint small num">{timeline.length} steps</span></div>
-          {timeline.length === 0 ? <p className="muted small">Pick an alert to see who did what.</p> : (
+          <div className="panel-head"><h2>{t("fleet.alertTimeline")}</h2><span className="faint small num">{t("fleet.steps", { n: timeline.length })}</span></div>
+          {timeline.length === 0 ? <p className="muted small">{t("fleet.pickAlert")}</p> : (
             <ol className="timeline">
               {timeline.map(({ a, text }) => (
                 <li key={a.id} className={`actor-${a.actor}`}>
@@ -309,15 +314,15 @@ function MachineView({ machineId, tick, info }: { machineId: string; tick: numbe
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Audit log</h2>
-          <select style={{ width: "auto" }} aria-label="Filter by actor" value={actor} onChange={(e) => setActor(e.target.value)}>
-            {["all", "device", "system", "agent", "owner", "mechanic", "operator"].map((x) => <option key={x}>{x}</option>)}
+          <h2>{t("fleet.auditLog")}</h2>
+          <select style={{ width: "auto" }} aria-label={t("fleet.filterActor")} value={actor} onChange={(e) => setActor(e.target.value)}>
+            {["all", "device", "system", "agent", "owner", "mechanic", "operator"].map((x) => <option key={x} value={x}>{x === "all" ? t("fleet.actorAll") : x}</option>)}
           </select>
         </div>
-        <p className="muted small" style={{ marginBottom: 12 }}>Append-only: a database trigger blocks edits and deletes.</p>
+        <p className="muted small" style={{ marginBottom: 12 }}>{t("fleet.appendOnly")}</p>
         <div className="audit-table">
           <table>
-            <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Details</th></tr></thead>
+            <thead><tr><th>{t("fleet.thTime")}</th><th>{t("fleet.thActor")}</th><th>{t("fleet.thAction")}</th><th>{t("fleet.thDetails")}</th></tr></thead>
             <tbody>
               {shownAudit.map((a) => (
                 <tr key={a.id}>

@@ -6,6 +6,7 @@
 import { ClipboardCheck, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { api, type ActualFault, type Job } from "../lib/api";
+import { useT } from "../lib/i18n";
 
 export const ACTUAL_FAULTS: { id: ActualFault; label: string }[] = [
   { id: "bearing_outer", label: "Bearing outer-race wear" },
@@ -22,6 +23,7 @@ export default function JobCardForm({ job, predicted, defaultPart, phone, onDone
   job: Job; predicted: string | undefined; defaultPart: string | undefined; phone: string; onDone: () => void;
   admin?: boolean; // the mechanic screen (any owner's job) sends it with the admin token
 }) {
+  const { t } = useT();
   const known = ACTUAL_FAULTS.some((f) => f.id === predicted);
   const [fault, setFault] = useState<ActualFault>(known ? (predicted as ActualFault) : "other");
   const [parts, setParts] = useState(defaultPart ?? "");
@@ -46,23 +48,23 @@ export default function JobCardForm({ job, predicted, defaultPart, phone, onDone
 
   return (
     <form className="job-card" onSubmit={submit}>
-      <span className="kicker"><ClipboardCheck size={13} /> Job card · {job.mechanic}</span>
+      <span className="kicker"><ClipboardCheck size={13} /> {t("jobCard.title", { mechanic: job.mechanic })}</span>
       <label>
-        <span>What was actually wrong?</span>
+        <span>{t("jobCard.actualWrong")}</span>
         <select value={fault} onChange={(e) => setFault(e.target.value as ActualFault)}>
-          {ACTUAL_FAULTS.map((f) => <option key={f.id} value={f.id}>{f.label}{f.id === predicted ? " (diagnosed)" : ""}</option>)}
+          {ACTUAL_FAULTS.map((f) => <option key={f.id} value={f.id}>{t(`jobCard.fault_${f.id}`)}{f.id === predicted ? t("jobCard.diagnosed") : ""}</option>)}
         </select>
       </label>
       <label>
-        <span>Parts replaced <em className="muted">(comma separated)</em></span>
+        <span>{t("jobCard.partsReplaced")} <em className="muted">{t("jobCard.commaSep")}</em></span>
         <input value={parts} onChange={(e) => setParts(e.target.value)} placeholder="6205-2RS" maxLength={200} />
       </label>
       <label>
-        <span>Notes</span>
-        <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="e.g. outer race pitted" maxLength={1000} />
+        <span>{t("jobCard.notes")}</span>
+        <input value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={t("jobCard.notesPh")} maxLength={1000} />
       </label>
       <button className="btn btn-primary" disabled={busy}>
-        {busy ? <Loader2 size={15} className="spin" /> : <ClipboardCheck size={15} />} Repair done: submit job card
+        {busy ? <Loader2 size={15} className="spin" /> : <ClipboardCheck size={15} />} {t("jobCard.submit")}
       </button>
       {error && <p className="error small">{error}</p>}
     </form>

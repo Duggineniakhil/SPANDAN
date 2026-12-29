@@ -4,8 +4,9 @@ import { lazy, Suspense, useMemo } from "react";
 import { Area, AreaChart, CartesianGrid, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { SpectrumChart, Waveform, type Marker } from "../components/Charts";
 import type { LogEntry } from "../lib/gateway";
+import { intlLocale, useT } from "../lib/i18n";
 import { useMachine } from "../lib/machine";
-import { BPFO_RATIO, FAULT_LABELS } from "../lib/signal";
+import { BPFO_RATIO } from "../lib/signal";
 import { AXIS, C, TOOLTIP } from "../lib/theme";
 import { can3D } from "../three/support";
 import { LoadFailed, NotPaired } from "./MachinePage";
@@ -19,6 +20,7 @@ const LOG_ICON: Record<LogEntry["kind"], typeof Info> = {
 
 export default function Signals() {
   const { machine, state, error, paired } = useMachine();
+  const { lang, t } = useT();
   const rpm = state?.rpm ?? 2880;
   const markers = useMemo<Marker[]>(() => [
     { f: rpm / 60, label: "1×", color: C.ink3 }, { f: (2 * rpm) / 60, label: "2×", color: C.ink3 },
@@ -38,20 +40,20 @@ export default function Signals() {
     <div className="page">
       <header className="page-head">
         <div>
-          <h1>Signals</h1>
-          <p className="muted">What the phone's detector sees on {machine.name}: one reading a second here (once a minute in a mill).</p>
+          <h1>{t("signals.title")}</h1>
+          <p className="muted">{t("signals.subtitle", { name: machine.name })}</p>
         </div>
-        <span className="chip plain">Model {state.baseline?.components ? "autoencoder v1" : "z-score v0"}</span>
+        <span className="chip plain">{state.baseline?.components ? t("signals.modelAutoencoder") : t("signals.modelZscore")}</span>
       </header>
 
       <section className="panel">
         <div className="panel-head">
-          <h2>Anomaly score</h2>
-          <span className="legend"><span><i style={{ background: C.ink }} />score</span><span><i style={{ background: C.bad }} />alert limit</span></span>
+          <h2>{t("signals.anomalyScore")}</h2>
+          <span className="legend"><span><i style={{ background: C.ink }} />{t("signals.score")}</span><span><i style={{ background: C.bad }} />{t("signals.alertLimit")}</span></span>
         </div>
         <div className="chart-box">
           {chart.length === 0 ? (
-            <div className="empty">{learning ? "Scores start once normal vibration is learned." : "Waiting for readings…"}</div>
+            <div className="empty">{learning ? t("signals.scoresStart") : t("signals.waitingReadings")}</div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={chart} margin={{ top: 8, right: 8, bottom: 0, left: -8 }}>
@@ -73,22 +75,22 @@ export default function Signals() {
         </div>
         {state.contributors.length > 0 && !learning && (
           <p className="small muted" style={{ marginTop: 10 }}>
-            Largest changes from normal: {state.contributors.map((c) => `${c.name.replace(/_/g, " ")} (${c.z.toFixed(1)})`).join(", ")}
+            {t("signals.largestChanges", { items: state.contributors.map((c) => `${c.name.replace(/_/g, " ")} (${c.z.toFixed(1)})`).join(", ") })}
           </p>
         )}
       </section>
 
       <div className="grid-3">
         <section className="panel">
-          <div className="panel-head"><h2>Vibration</h2><span className="faint small">radial, 0.2 s</span></div>
+          <div className="panel-head"><h2>{t("signals.vibration")}</h2><span className="faint small">{t("signals.radial")}</span></div>
           <div className="chart-box short"><Waveform data={state.lastWave} /></div>
         </section>
         <section className="panel">
-          <div className="panel-head"><h2>Spectrum</h2><span className="faint small">shaft 1× and 2×</span></div>
+          <div className="panel-head"><h2>{t("signals.spectrum")}</h2><span className="faint small">{t("signals.shaft1x2x")}</span></div>
           <div className="chart-box short"><SpectrumChart spectrum={state.spectrum} maxHz={1600} markers={markers} /></div>
         </section>
         <section className="panel">
-          <div className="panel-head"><h2>Envelope</h2><span className="faint small">bearing impacts</span></div>
+          <div className="panel-head"><h2>{t("signals.envelope")}</h2><span className="faint small">{t("signals.bearingImpacts")}</span></div>
           <div className="chart-box short"><SpectrumChart spectrum={state.envSpectrum} maxHz={500} markers={envMarkers} color={C.ink2} /></div>
         </section>
       </div>
@@ -97,8 +99,8 @@ export default function Signals() {
         <div className="grid-2">
           <section className="panel">
             <div className="panel-head">
-              <h2>Digital twin</h2>
-              <span className="faint small">{state.fault === "none" ? "drag to turn" : `${FAULT_LABELS[state.fault]}, ${Math.round(state.severity * 100)}%`}</span>
+              <h2>{t("signals.digitalTwin")}</h2>
+              <span className="faint small">{state.fault === "none" ? t("signals.dragTurn") : `${t(`signals.fault_${state.fault}`)}, ${Math.round(state.severity * 100)}%`}</span>
             </div>
             <Suspense fallback={<div className="twin-canvas" />}>
               <MotorTwin health={learning ? null : state.health} fault={state.fault} severity={state.severity}
@@ -106,7 +108,7 @@ export default function Signals() {
             </Suspense>
           </section>
           <section className="panel">
-            <div className="panel-head"><h2>Spectrum over time</h2><span className="faint small">drag to turn</span></div>
+            <div className="panel-head"><h2>{t("signals.spectrumOverTime")}</h2><span className="faint small">{t("signals.dragTurn")}</span></div>
             <Suspense fallback={<div className="waterfall-canvas" />}>
               <Waterfall spectrum={state.spectrum} maxHz={1600} />
             </Suspense>
@@ -115,14 +117,14 @@ export default function Signals() {
       )}
 
       <section className="panel">
-        <div className="panel-head"><h2>Phone events</h2><span className="faint small">newest first</span></div>
+        <div className="panel-head"><h2>{t("signals.phoneEvents")}</h2><span className="faint small">{t("signals.newestFirst")}</span></div>
         <ul className="log">
           {state.log.map((e) => {
             const Icon = LOG_ICON[e.kind];
             return (
               <li key={e.id}>
                 <Icon size={16} className={e.kind} />
-                <time>{e.at.toLocaleTimeString("en-IN", { hour12: false })}</time>
+                <time>{e.at.toLocaleTimeString(intlLocale(lang), { hour12: false })}</time>
                 <span>{e.text}</span>
               </li>
             );

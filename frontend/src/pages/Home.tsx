@@ -15,58 +15,58 @@ import { Brand, ThemeToggle } from "../components/Shell";
 import { useReducedMotion } from "framer-motion";
 import { useState } from "react";
 import { LANGUAGES, session } from "../lib/api";
+import { useT } from "../lib/i18n";
 import { MEDIA } from "../media";
 
-const FLOW = [
-  { title: "Sense", text: "A ₹1,000 clip-on sensor on the motor sends vibration readings to a phone in the mill.", Art: SensorArt },
-  { title: "Notice", text: "The phone learns this machine's normal and spots early changes, even with no internet.", Art: PhoneArt },
-  { title: "Plan", text: "The cloud names the fault and the days left. An AI agent gets part prices and a mechanic slot.", Art: CloudArt },
-  { title: "Decide", text: "The owner hears the plan in their own language and says yes or no. Nothing happens without it.", Art: OwnerArt },
-];
-
-const RULES = [
-  { k: "Done for you", tone: "plain", items: ["Watch every reading", "Send alerts", "Ask dealers for prices", "Find a free mechanic slot"] },
-  { k: "Only with your yes", tone: "wheat", items: ["Order the part, within your limit", "Book the mechanic", "Stop the machine for the repair"] },
-  { k: "Never", tone: "bad", items: ["Pay anyone", "Start or stop the machine by itself", "Invent a price"] },
-];
-
-const PROMISES = [
-  { icon: <Hand size={22} />, title: "Nothing without your yes", text: "Only the owner's own number can approve. No reply in 48 hours and the plan simply expires." },
-  { icon: <IndianRupee size={22} />, title: "Real prices, your limit", text: "Prices come from dealers' quotes, never from the AI, and no plan goes over your spending limit." },
-  { icon: <WifiOff size={22} />, title: "Keeps watching offline", text: "The phone checks every reading itself, keeps 30 days, and uploads when the network is back." },
-];
-
-const KIT = [
-  { icon: <Cpu size={20} />, name: "ESP32 board", note: "Bluetooth built in", price: "₹400" },
-  { icon: <Magnet size={20} />, name: "ADXL345 sensor on a magnet", note: "3,200 readings a second, no drilling", price: "₹350" },
-  { icon: <Bluetooth size={20} />, name: "Box, cable, power", note: "Mains power, no battery to change", price: "₹250" },
-  { icon: <Smartphone size={20} />, name: "The owner's Android phone", note: "Android 9+, already in the mill", price: "₹0" },
-];
-
-const PROOF = [
-  { n: 94.5, d: 1, suffix: "%", label: "of alerts named the right bearing fault", src: "CWRU lab data, tested one motor load at a time" },
-  { n: 20, d: 0, suffix: " / 20", label: "repair plans right, 0 unsafe", src: "20 scripted breakdowns, real AI models" },
-  { n: 80, d: 0, suffix: " / 80", label: "spoken yes/no replies understood", src: "Kannada and Hindi, with mill noise; real voices next" },
-];
-
-const MARQUEE = LANGUAGES.map((l) => l.native);
-
 export default function Home() {
+  const { lang, setLang, t } = useT();
   const paired = session.get() != null;
   const reduceMotion = useReducedMotion();
   const [videoOk, setVideoOk] = useState(true);
   const start = paired ? "/machine" : "/setup";
-  const startLabel = paired ? "Open my machine" : "Set up a machine";
+  const startLabel = paired ? t("nav.openMachine") : t("nav.setupMachine");
+
+  const FLOW = [
+    { title: t("home.flow1Title"), text: t("home.flow1Text"), Art: SensorArt },
+    { title: t("home.flow2Title"), text: t("home.flow2Text"), Art: PhoneArt },
+    { title: t("home.flow3Title"), text: t("home.flow3Text"), Art: CloudArt },
+    { title: t("home.flow4Title"), text: t("home.flow4Text"), Art: OwnerArt },
+  ];
+
+  const RULES = [
+    { k: t("home.rule1Title"), tone: "plain", items: [t("home.rule1Item1"), t("home.rule1Item2"), t("home.rule1Item3"), t("home.rule1Item4")] },
+    { k: t("home.rule2Title"), tone: "wheat", items: [t("home.rule2Item1"), t("home.rule2Item2"), t("home.rule2Item3")] },
+    { k: t("home.rule3Title"), tone: "bad", items: [t("home.rule3Item1"), t("home.rule3Item2"), t("home.rule3Item3")] },
+  ];
+
+  const PROMISES = [
+    { icon: <Hand size={22} />, title: t("home.promise1Title"), text: t("home.promise1Text") },
+    { icon: <IndianRupee size={22} />, title: t("home.promise2Title"), text: t("home.promise2Text") },
+    { icon: <WifiOff size={22} />, title: t("home.promise3Title"), text: t("home.promise3Text") },
+  ];
+
+  const KIT = [
+    { icon: <Cpu size={20} />, name: t("home.kit1Name"), note: t("home.kit1Note"), price: "₹400" },
+    { icon: <Magnet size={20} />, name: t("home.kit2Name"), note: t("home.kit2Note"), price: "₹350" },
+    { icon: <Bluetooth size={20} />, name: t("home.kit3Name"), note: t("home.kit3Note"), price: "₹250" },
+    { icon: <Smartphone size={20} />, name: t("home.kit4Name"), note: t("home.kit4Note"), price: "₹0" },
+  ];
+
+  const PROOF = [
+    { n: 94.5, d: 1, suffix: "%", label: t("home.proof1Label"), src: t("home.proof1Src") },
+    { n: 20, d: 0, suffix: " / 20", label: t("home.proof2Label"), src: t("home.proof2Src") },
+    { n: 80, d: 0, suffix: " / 80", label: t("home.proof3Label"), src: t("home.proof3Src") },
+  ];
 
   return (
     <>
       <header className="home-top">
         <Brand />
-        <nav aria-label="Main" className="home-nav">
-          <a href="#how" className="hide-sm">How it works</a>
-          <a href="#bearing" className="hide-sm">Inside the bearing</a>
-          <a href="#trust" className="hide-sm">Trust</a>
-          <Link to="/fleet" className="hide-sm">Fleet</Link>
+        <nav aria-label={t("nav.mainAria")} className="home-nav">
+          <a href="#how" className="hide-sm">{t("nav.how")}</a>
+          <a href="#bearing" className="hide-sm">{t("nav.bearing")}</a>
+          <a href="#trust" className="hide-sm">{t("nav.trust")}</a>
+          <Link to="/fleet" className="hide-sm">{t("nav.fleet")}</Link>
           <ThemeToggle />
           <Link to={start} className="btn btn-dark">{startLabel}</Link>
         </nav>
@@ -85,21 +85,17 @@ export default function Home() {
       <main className="home">
         <section className="hero hero-product">
           <div className="hero-copy">
-            <span className="hero-kicker">For small flour mills</span>
-            <h1><RevealText text="Clip it on the motor. Hear about a breakdown days before it happens." /></h1>
-            <p className="lede">
-              SPANDAN is a ₹1,000 vibration sensor and an app on the owner's phone. It hears the motor's bearing wearing
-              out, plans the repair with a real price and a mechanic, and books it only when the owner says yes, in their
-              own language.
-            </p>
+            <span className="hero-kicker">{t("home.kicker")}</span>
+            <h1><RevealText key={lang} text={t("home.h1")} /></h1>
+            <p className="lede">{t("home.lede")}</p>
             <ul className="hero-facts">
-              <li><Magnet size={18} /> Fits on the motor in minutes, no drilling</li>
-              <li><WifiOff size={18} /> Keeps watching with no internet</li>
-              <li><Hand size={18} /> Nothing is bought without the owner's yes</li>
+              <li><Magnet size={18} /> {t("home.fact1")}</li>
+              <li><WifiOff size={18} /> {t("home.fact2")}</li>
+              <li><Hand size={18} /> {t("home.fact3")}</li>
             </ul>
             <div className="btn-row">
               <Link to={start} className="btn btn-primary btn-big">{startLabel}</Link>
-              <a href="#how" className="btn btn-big">See how it works</a>
+              <a href="#how" className="btn btn-big">{t("home.seeHow")}</a>
             </div>
           </div>
           <HeroProduct />
@@ -108,23 +104,29 @@ export default function Home() {
       </div>
 
       {/* ---------- languages strip ---------- */}
-      <div className="lang-strip" aria-label="Messages and voice notes in 11 languages">
-        <div className="lang-strip-track" aria-hidden>
-          {[...MARQUEE, ...MARQUEE, ...MARQUEE].map((w, i) => <span key={i}>{w}</span>)}
+      <div className="lang-strip" role="region" aria-label={t("home.langStripAria")}>
+        <div className="lang-strip-track">
+          {[...LANGUAGES, ...LANGUAGES, ...LANGUAGES].map((l, i) => {
+            const copy = i >= LANGUAGES.length;
+            return (
+              <button type="button" key={`${l.code}-${i}`} lang={l.code} aria-pressed={lang === l.code}
+                tabIndex={copy ? -1 : undefined} aria-hidden={copy || undefined}
+                onClick={() => setLang(l.code)}>
+                {l.native}
+              </button>
+            );
+          })}
         </div>
       </div>
 
       <main className="home">
         {/* ---------- problem ---------- */}
         <section className="section problem" aria-labelledby="problem">
-          <h2 id="problem" className="statement">
-            Small mills run their machines until something breaks. Then the grinding stops for days while someone finds a
-            mechanic and buys the part in town, at emergency prices.
-          </h2>
+          <h2 id="problem" className="statement">{t("home.problem")}</h2>
           <Reveal className="stats">
-            <div className="stat"><b className="num"><CountUp to={4} />–<CountUp to={8} /><small> days</small></b><span>warning before the bearing fails</span></div>
-            <div className="stat"><b className="num">₹<CountUp to={1450} /></b><span>a planned repair, not an emergency one</span></div>
-            <div className="stat"><b className="num"><CountUp to={0} /><small> actions</small></b><span>taken without the owner's yes</span></div>
+            <div className="stat"><b className="num"><CountUp to={4} />–<CountUp to={8} /><small>{t("home.stat1Unit")}</small></b><span>{t("home.stat1Text")}</span></div>
+            <div className="stat"><b className="num">₹<CountUp to={1450} /></b><span>{t("home.stat2Text")}</span></div>
+            <div className="stat"><b className="num"><CountUp to={0} /><small>{t("home.stat3Unit")}</small></b><span>{t("home.stat3Text")}</span></div>
           </Reveal>
         </section>
 
@@ -136,13 +138,13 @@ export default function Home() {
       <main className="home">
         {/* ---------- how ---------- */}
         <section className="section" id="how" aria-labelledby="how-h">
-          <h2 id="how-h">From a change in vibration to a booked mechanic</h2>
+          <h2 id="how-h">{t("home.howTitle")}</h2>
           <ol className="flow flow-art">
             {FLOW.map(({ title, text, Art }, i) => (
-              <li key={title}>
+              <li key={i}>
                 <Reveal delay={i * 0.08}>
                   <Art className="flow-art-img" />
-                  <span className="step">Step {i + 1}</span>
+                  <span className="step">{t("home.stepN", { n: i + 1 })}</span>
                   <h3>{title}</h3>
                   <p className="muted">{text}</p>
                 </Reveal>
@@ -153,8 +155,8 @@ export default function Home() {
 
         {/* ---------- live ---------- */}
         <section className="section" id="live" aria-labelledby="live-h">
-          <h2 id="live-h">Watch a bearing wear out</h2>
-          <p className="muted section-lede">The real detection running in your browser on a simulated bearing: healthy, then the outer race wears, then it is repaired.</p>
+          <h2 id="live-h">{t("home.liveTitle")}</h2>
+          <p className="muted section-lede">{t("home.liveLede")}</p>
           <LiveSignal />
         </section>
 
@@ -163,7 +165,7 @@ export default function Home() {
 
         {/* ---------- control ---------- */}
         <section className="section" id="trust" aria-labelledby="trust-h">
-          <h2 id="trust-h">The owner stays in charge</h2>
+          <h2 id="trust-h">{t("home.trustTitle")}</h2>
           <Reveal className="rules">
             {RULES.map((r) => (
               <div key={r.k} className={`rule rule-${r.tone}`}>
@@ -182,8 +184,8 @@ export default function Home() {
         {/* ---------- hardware ---------- */}
         <section className="section kit" aria-labelledby="kit">
           <div>
-            <h2 id="kit">About ₹1,000 of hardware. No new screen.</h2>
-            <p className="muted section-lede">A clip-on sensor on the motor's bearing housing, and the phone the owner already has.</p>
+            <h2 id="kit">{t("home.kitTitle")}</h2>
+            <p className="muted section-lede">{t("home.kitLede")}</p>
             <ul className="kit-list">
               {KIT.map((k) => (
                 <li key={k.name}>{k.icon}<span><b>{k.name}</b><span className="muted">{k.note}</span></span><span className="num">{k.price}</span></li>
@@ -195,7 +197,7 @@ export default function Home() {
 
         {/* ---------- proof ---------- */}
         <section className="section" aria-labelledby="proof">
-          <h2 id="proof">Tested, with honest numbers</h2>
+          <h2 id="proof">{t("home.proofTitle")}</h2>
           <Reveal className="proof">
             {PROOF.map((p) => (
               <div key={p.label} className="proof-item">
@@ -205,35 +207,41 @@ export default function Home() {
               </div>
             ))}
           </Reveal>
-          <p className="small muted">Not yet tested on a working mill: that is the next step.</p>
+          <p className="small muted">{t("home.proofHonest")}</p>
         </section>
 
         {/* ---------- languages ---------- */}
         <section className="section" aria-labelledby="langs">
-          <h2 id="langs">Messages and voice notes in 11 languages</h2>
+          <h2 id="langs">{t("home.langsTitle")}</h2>
+          <p className="muted small" style={{ marginTop: 6, marginBottom: 14 }}>{t("home.langsHint")}</p>
           <div className="lang-cloud">
-            {LANGUAGES.map((l) => <span key={l.code} lang={l.code}>{l.native}</span>)}
+            {LANGUAGES.map((l) => (
+              <button type="button" key={l.code} lang={l.code} aria-pressed={lang === l.code}
+                onClick={() => setLang(l.code)}>
+                {l.native}
+              </button>
+            ))}
           </div>
         </section>
 
         {/* ---------- closing ---------- */}
         <section className="closing">
-          <h2>Pair your first machine in a minute.</h2>
-          <p>Add the owner and the motor. The sensor learns how it normally runs, then keeps watch.</p>
+          <h2>{t("home.closingTitle")}</h2>
+          <p>{t("home.closingText")}</p>
           <Link to={start} className="btn btn-primary btn-big">{startLabel}</Link>
         </section>
       </main>
 
       <footer className="home-foot">
         <Brand />
-        <nav aria-label="Pages">
-          <Link to="/machine">My machine</Link>
-          <Link to="/signals">Signals</Link>
-          <Link to="/fleet">Fleet</Link>
-          <Link to="/mechanic">Mechanic</Link>
-          <Link to="/setup">Setup</Link>
+        <nav aria-label={t("nav.pagesAria")}>
+          <Link to="/machine">{t("nav.machine")}</Link>
+          <Link to="/signals">{t("nav.signals")}</Link>
+          <Link to="/fleet">{t("nav.fleet")}</Link>
+          <Link to="/mechanic">{t("nav.mechanic")}</Link>
+          <Link to="/setup">{t("nav.setup")}</Link>
         </nav>
-        <p className="small muted">Team CREED, Amrita Vishwa Vidyapeetham · Tech4Bharat 2026 · {MEDIA.credits.join(", ")}</p>
+        <p className="small muted">{t("home.footerCredit")} · {MEDIA.credits.join(", ")}</p>
       </footer>
     </>
   );

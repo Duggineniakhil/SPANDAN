@@ -1,6 +1,7 @@
 /** Cloud side for the owner's app: health, the current alert, the owner's messages; plus wording helpers. */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type EventDetail, type Health, type Message } from "./api";
+import { intlLocale, t, type MsgKey } from "./i18n";
 
 const POLL_MS = 3000;
 
@@ -56,24 +57,51 @@ export const FAULT_NAMES: Record<string, string> = {
   unknown: "Cause not clear yet",
 };
 
+const FAULT_KEYS: Record<string, MsgKey> = {
+  bearing_outer: "fault.bearing_outer",
+  bearing_inner: "fault.bearing_inner",
+  bearing_ball: "fault.bearing_ball",
+  imbalance: "fault.imbalance",
+  looseness: "fault.looseness",
+  misalignment: "fault.misalignment",
+  unknown: "fault.unknown",
+};
+
+export const faultName = (code: string) => (code in FAULT_KEYS ? t(FAULT_KEYS[code]) : code);
+
 export const MESSAGE_LABEL: Record<string, string> = {
   plan_ready: "Repair plan", reminder: "Reminder", booking_confirmed: "Booked", rejected: "Plan cancelled",
   expired: "Plan expired", slot_lost: "Slot lost", could_not_plan: "Couldn't plan", inspection: "Inspection needed",
   job_done: "Repair done", false_alarm: "False alarm",
 };
 
+const MSG_KEYS: Record<string, MsgKey> = {
+  plan_ready: "msg.plan_ready",
+  reminder: "msg.reminder",
+  booking_confirmed: "msg.booking_confirmed",
+  rejected: "msg.rejected",
+  expired: "msg.expired",
+  slot_lost: "msg.slot_lost",
+  could_not_plan: "msg.could_not_plan",
+  inspection: "msg.inspection",
+  job_done: "msg.job_done",
+  false_alarm: "msg.false_alarm",
+};
+
+export const messageLabel = (kind: string) => (kind in MSG_KEYS ? t(MSG_KEYS[kind]) : kind);
+
 export const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  new Date(iso).toLocaleString(intlLocale(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 
 /** Days → "2–5 days", or hours when short (the web demo runs ~60× faster than a mill). */
 export function span(low: number, high?: number): string {
   const top = high ?? low;
   if (top < 2) {
     const h = (d: number) => Math.max(0, Math.round(d * 24 * 10) / 10);
-    return high == null ? `${h(low)} hours` : `${h(low)}–${h(high)} hours`;
+    return high == null ? t("span.hourOne", { n: h(low) }) : t("span.hourRange", { lo: h(low), hi: h(high) });
   }
   const r = (d: number) => Math.round(d * 10) / 10;
-  return high == null ? `${r(low)} days` : `${r(low)}–${r(high)} days`;
+  return high == null ? t("span.dayOne", { n: r(low) }) : t("span.dayRange", { lo: r(low), hi: r(high) });
 }
 
 export const inr = (n: number) => `₹${n.toLocaleString("en-IN")}`;

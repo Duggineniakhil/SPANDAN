@@ -2,6 +2,7 @@
  *  three.js is lazy-loaded, so phones without WebGL only get the list. */
 import { useScroll, useTransform } from "framer-motion";
 import { lazy, Suspense, useRef, useState } from "react";
+import { useT } from "../lib/i18n";
 import { BEARING_PARTS, type BearingPart } from "../three/parts";
 import { can3D } from "../three/support";
 
@@ -19,6 +20,7 @@ function ramp(input: number[], output: number[]) {
 }
 
 export function BearingStory() {
+  const { t } = useT();
   const use3D = can3D();
   const ref = useRef<HTMLElement>(null);
   const { scrollYProgress } = useScroll({ target: ref, offset: ["start end", "center center"] });
@@ -28,18 +30,15 @@ export function BearingStory() {
     <section className="section" ref={ref} aria-labelledby="bearing">
       <div className={use3D ? "bearing-split" : ""}>
         <div>
-          <h2 id="bearing">Each part of a bearing fails at its own rate</h2>
-          <p className="muted bearing-lede">
-            A pit on any part makes small knocks at a rate set by the bearing's size and the motor's speed.
-            SPANDAN listens for exactly those. On a 6205 bearing at 2,880 rpm:
-          </p>
+          <h2 id="bearing">{t("bearing.title")}</h2>
+          <p className="muted bearing-lede">{t("bearing.lede")}</p>
           <ul className="part-list">
             {BEARING_PARTS.map((p) => (
               <li key={p.id} className={hovered === p.id ? "on" : ""}
                 onMouseEnter={() => setHovered(p.id)} onMouseLeave={() => setHovered(null)}>
-                <span className="part-name">{p.name}</span>
-                <span className="num part-freq">{p.freq}</span>
-                <span className="part-note muted">{p.note}</span>
+                <span className="part-name">{t(`bearing.${p.id}Name`)}</span>
+                <span className="num part-freq">{t(`bearing.${p.id}Freq`)}</span>
+                <span className="part-note muted">{t(`bearing.${p.id}Note`)}</span>
               </li>
             ))}
           </ul>

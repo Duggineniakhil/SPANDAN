@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { fitBaseline, healthIndex, score, type Baseline } from "../lib/detector";
 import { extractFeatures, type Spectrum } from "../lib/features";
 import { BPFO_RATIO, generateWindow, makeRng } from "../lib/signal";
+import { useT } from "../lib/i18n";
 import { C, STATUS_COLOR, statusOf } from "../lib/theme";
 import { SpectrumChart, Waveform } from "./Charts";
 
@@ -11,6 +12,7 @@ const RPM = 2880;
 const CYCLE = 36; // readings per demo cycle: healthy → worn → repaired
 
 export function LiveSignal() {
+  const { t } = useT();
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { margin: "-100px" });
   const baseline = useRef<Baseline | null>(null);
@@ -38,27 +40,27 @@ export function LiveSignal() {
 
   const bpfo = (BPFO_RATIO * RPM) / 60;
   const status = statusOf(view?.health ?? null);
-  const say = !view ? "Starting" : status === "ok" ? "Running normally" : status === "watch" ? "Early wear: SPANDAN notices here" : "Worn: plan the repair";
+  const say = !view ? t("live.starting") : status === "ok" ? t("live.ok") : status === "watch" ? t("live.watch") : t("live.bad");
 
   return (
     <div ref={ref} className="live panel">
       <div className="live-head">
         <div>
-          <span className="small muted">Machine health</span>
+          <span className="small muted">{t("live.health")}</span>
           <b className="live-health num" style={{ color: STATUS_COLOR[status] }}>{view ? view.health : "—"}<small>%</small></b>
         </div>
         <div className="live-meta small">
           <span><i className="live-dot" style={{ background: STATUS_COLOR[status] }} /> {say}</span>
-          <span className="num muted">Kurtosis {view ? view.kurt.toFixed(2) : "—"} · wear {view ? Math.round(view.severity * 100) : 0}%</span>
+          <span className="num muted">{t("live.kurtosisWear", { kurt: view ? view.kurt.toFixed(2) : "—", wear: view ? Math.round(view.severity * 100) : 0 })}</span>
         </div>
       </div>
       <div className="live-panels">
         <div>
-          <span className="small muted">Vibration, 150 ms</span>
+          <span className="small muted">{t("live.vibCaption")}</span>
           <div className="live-chart"><Waveform data={view?.wave ?? null} /></div>
         </div>
         <div>
-          <span className="small muted">Envelope spectrum, 0–500 Hz: impacts show up at the bearing's fault rate</span>
+          <span className="small muted">{t("live.envCaption")}</span>
           <div className="live-chart">
             <SpectrumChart spectrum={view?.env ?? null} maxHz={500}
               markers={[{ f: bpfo, label: "BPFO", color: C.wheat }, { f: 2 * bpfo, label: "2×", color: C.wheat }]} />

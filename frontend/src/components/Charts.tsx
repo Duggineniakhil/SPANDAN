@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Spectrum } from "../lib/features";
+import { useT } from "../lib/i18n";
 import { C, STATUS_COLOR, statusOf, useTheme } from "../lib/theme";
 
 export const healthColor = (h: number | null): string => STATUS_COLOR[statusOf(h)];
@@ -25,6 +26,7 @@ function useCanvas(draw: (ctx: CanvasRenderingContext2D, w: number, h: number) =
 }
 
 export function Waveform({ data, color = C.ink }: { data: Float64Array | null; color?: string }) {
+  const { t } = useT();
   const ref = useCanvas((ctx, w, h) => {
     ctx.strokeStyle = C.line;
     ctx.beginPath();
@@ -45,7 +47,7 @@ export function Waveform({ data, color = C.ink }: { data: Float64Array | null; c
     }
     ctx.stroke();
   }, [data]);
-  return <canvas ref={ref} className="chart-canvas" aria-label="Vibration waveform" />;
+  return <canvas ref={ref} className="chart-canvas" aria-label={t("signals.waveAria")} />;
 }
 
 export interface Marker {
@@ -55,6 +57,7 @@ export interface Marker {
 }
 
 export function SpectrumChart({ spectrum, maxHz = 1600, markers = [], color = C.ink }: { spectrum: Spectrum | null; maxHz?: number; markers?: Marker[]; color?: string }) {
+  const { t } = useT();
   const ref = useCanvas((ctx, w, h) => {
     const pad = 16;
     ctx.fillStyle = C.ink3;
@@ -106,11 +109,12 @@ export function SpectrumChart({ spectrum, maxHz = 1600, markers = [], color = C.
       ctx.fillText(m.label, Math.min(x + 3, w - 40), 10 + (i % 2) * 12);
     });
   }, [spectrum, maxHz, markers]);
-  return <canvas ref={ref} className="chart-canvas" aria-label="Vibration spectrum" />;
+  return <canvas ref={ref} className="chart-canvas" aria-label={t("signals.specAria")} />;
 }
 
 /** Health ring from main's monitor, in Millstone colours: the arc is stacked in CSS 3D and sways gently. */
 export function HealthRing({ health, size = 200, label }: { health: number | null; size?: number; label?: string }) {
+  const { t } = useT();
   const r = 42;
   const circ = 2 * Math.PI * r;
   const h = health ?? 0;
@@ -133,7 +137,7 @@ export function HealthRing({ health, size = 200, label }: { health: number | nul
       </div>
       <div className="health-ring-label">
         <span className="health-value num" style={{ color }}>{health === null ? "—" : `${Math.round(h)}%`}</span>
-        <span className="health-caption">{label ?? "machine health"}</span>
+        <span className="health-caption">{label ?? t("machine.ringHealth")}</span>
       </div>
     </div>
   );

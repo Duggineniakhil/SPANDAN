@@ -9,31 +9,33 @@ import { bluetoothSupported } from "../lib/ble";
 import { micSupported } from "../lib/mic";
 import { createPortal } from "react-dom";
 import type { Gateway, GatewayState } from "../lib/gateway";
-import { FAULT_LABELS, type FaultType } from "../lib/signal";
+import { t as tr, useT } from "../lib/i18n";
+import { type FaultType } from "../lib/signal";
 
-export const DEMO_FAULTS: { id: FaultType; tag: string; hint: string }[] = [
-  { id: "none", tag: "OK", hint: "Healthy, or just repaired" },
-  { id: "bearing_outer", tag: "BRG", hint: "Needs a new bearing" },
-  { id: "imbalance", tag: "IMB", hint: "Mechanic only" },
-  { id: "looseness", tag: "LSE", hint: "Mechanic only" },
+export const DEMO_FAULTS: { id: FaultType; tag: string; hintKey: "demo.hintOk" | "demo.hintBrg" | "demo.hintMech" }[] = [
+  { id: "none", tag: "OK", hintKey: "demo.hintOk" },
+  { id: "bearing_outer", tag: "BRG", hintKey: "demo.hintBrg" },
+  { id: "imbalance", tag: "IMB", hintKey: "demo.hintMech" },
+  { id: "looseness", tag: "LSE", hintKey: "demo.hintMech" },
 ];
 
 /** Short state for the button that opens the drawer, so the presenter sees what is injected. */
 export function demoSummary(s: GatewayState): string {
   const parts = [];
-  if (!s.running) parts.push("paused");
-  if (!s.online) parts.push("offline");
-  if (s.source === "bluetooth") parts.push(s.bleLinked ? `${s.sensorName} connected` : "sensor reconnecting");
-  if (s.source === "microphone") parts.push("microphone");
-  if (!s.sensorConnected) parts.push(s.sensorSilent ? "sensor silent" : "sensor unplugged");
-  else if (s.sensorSilent) parts.push("sensor silent");
-  if (s.fault !== "none") parts.push(FAULT_LABELS[s.fault].toLowerCase());
+  if (!s.running) parts.push(tr("demo.sumPaused"));
+  if (!s.online) parts.push(tr("demo.sumOffline"));
+  if (s.source === "bluetooth") parts.push(s.bleLinked ? tr("demo.sumConnected", { name: s.sensorName ?? "" }) : tr("demo.sumReconnecting"));
+  if (s.source === "microphone") parts.push(tr("demo.sumMic"));
+  if (!s.sensorConnected) parts.push(s.sensorSilent ? tr("demo.sumSilent") : tr("demo.sumUnplugged"));
+  else if (s.sensorSilent) parts.push(tr("demo.sumSilent"));
+  if (s.fault !== "none") parts.push(tr(`signals.fault_${s.fault}`).toLowerCase());
   return parts.join(" · ");
 }
 
 export default function DemoDrawer({ open, gw, state, onClose }: {
   open: boolean; gw: Gateway; state: GatewayState; onClose: () => void;
 }) {
+  const { t } = useT();
   const closeRef = useRef<HTMLButtonElement>(null);
   const learning = state.phase === "baseline";
   const real = state.source !== "simulated";
@@ -58,7 +60,7 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
       await gw.connectMicrophone();
     } catch (e) {
       const err = e as Error;
-      setPairError(err.name === "NotAllowedError" ? "Microphone permission was refused." : err.message);
+      setPairError(err.name === "NotAllowedError" ? t("demo.micRefused") : err.message);
     } finally {
       setPairing(false);
     }
@@ -84,100 +86,100 @@ export default function DemoDrawer({ open, gw, state, onClose }: {
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}>
             <header className="demo-head">
               <div>
-                <span className="kicker">{state.source === "microphone" ? "Phone microphone" : real ? "Real sensor · Bluetooth" : "Simulated sensor"}</span>
-                <h2 id="demo-title">Demo controls</h2>
+                <span className="kicker">{state.source === "microphone" ? t("demo.srcMic") : real ? t("demo.srcBle") : t("demo.srcSim")}</span>
+                <h2 id="demo-title">{t("nav.demoControls")}</h2>
               </div>
-              <button ref={closeRef} className="btn btn-ghost icon-btn" onClick={onClose} aria-label="Close demo controls">
+              <button ref={closeRef} className="btn btn-ghost icon-btn" onClick={onClose} aria-label={t("demo.close")}>
                 <X size={18} />
               </button>
             </header>
 
             <section className="demo-section">
-              <h3>Sensor input</h3>
+              <h3>{t("demo.sensorInput")}</h3>
               {real ? (
                 <>
                   <p className="small">
-                    {state.source === "microphone" ? <><Mic size={14} className="volt" /> Listening with the <b>phone microphone</b>. Only features leave the phone; no sound is recorded or uploaded.</>
-                      : state.bleLinked ? <><Bluetooth size={14} className="volt" /> <b>{state.sensorName}</b> connected over Bluetooth</>
-                      : <><BluetoothOff size={14} /> <b>{state.sensorName}</b> out of reach; reconnecting…</>}
-                    {state.droppedWindows > 0 && <span className="muted"> · {state.droppedWindows} incomplete windows discarded</span>}
+                    {state.source === "microphone" ? <><Mic size={14} className="volt" /> {t("demo.listeningMic")}<b>{t("demo.listeningMicBold")}</b>{t("demo.listeningMicRest")}</>
+                      : state.bleLinked ? <><Bluetooth size={14} className="volt" /> <b>{state.sensorName}</b>{t("demo.bleConnected")}</>
+                      : <><BluetoothOff size={14} /> <b>{state.sensorName}</b>{t("demo.bleReconnecting")}</>}
+                    {state.droppedWindows > 0 && <span className="muted">{t("demo.droppedWindows", { n: state.droppedWindows })}</span>}
                   </p>
                   <div className="demo-row">
-                    <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> Use simulator</button>
+                    <button className="btn btn-ghost" onClick={() => void gw.useSimulator()}><Cpu size={16} /> {t("demo.useSim")}</button>
                   </div>
                 </>
               ) : (
                 <>
-                  <p className="muted small">Simulated sensor. Pair the clip-on ESP32 sensor, or lay this phone on the motor and listen with its microphone.</p>
+                  <p className="muted small">{t("demo.simHint")}</p>
                   <div className="demo-row">
                     <button className="btn btn-ghost" disabled={pairing || !bluetoothSupported()} onClick={() => void pair()}
-                      title={bluetoothSupported() ? "Opens the Bluetooth picker: choose SPANDAN-…" : "Needs Chrome on Android or a laptop, over https or localhost"}>
-                      <Bluetooth size={16} /> {pairing ? "Connecting…" : "Pair Bluetooth sensor"}
+                      title={bluetoothSupported() ? t("demo.pairBleTitle") : t("demo.pairBleDisabled")}>
+                      <Bluetooth size={16} /> {pairing ? t("demo.connecting") : t("demo.pairBle")}
                     </button>
                     <button className="btn btn-ghost" disabled={pairing || !micSupported()} onClick={() => void listen()}
-                      title="Asks for the microphone. Only vibration features leave the phone, never the sound.">
-                      <Mic size={16} /> Use phone microphone
+                      title={t("demo.useMicTitle")}>
+                      <Mic size={16} /> {t("demo.useMic")}
                     </button>
                   </div>
-                  {!bluetoothSupported() && <p className="muted small">This browser has no Bluetooth (use Chrome on Android or a laptop).</p>}
+                  {!bluetoothSupported() && <p className="muted small">{t("demo.noBleBrowser")}</p>}
                 </>
               )}
               {pairError && <p className="error small">{pairError}</p>}
             </section>
 
             <section className="demo-section">
-              <h3>Sensor</h3>
+              <h3>{t("demo.sensorSection")}</h3>
               <div className="demo-row">
                 <button className="btn btn-ghost" onClick={() => (state.running ? gw.pause() : gw.start())}>
-                  {state.running ? <><Pause size={16} /> Pause</> : <><Play size={16} /> Resume</>}
+                  {state.running ? <><Pause size={16} /> {t("demo.pause")}</> : <><Play size={16} /> {t("demo.resume")}</>}
                 </button>
                 <button className={`btn ${state.online ? "btn-ghost" : "btn-warn"}`} onClick={() => gw.setOnline(!state.online)}>
-                  {state.online ? <><Wifi size={16} /> Online</> : <><WifiOff size={16} /> Offline</>}
+                  {state.online ? <><Wifi size={16} /> {t("demo.online")}</> : <><WifiOff size={16} /> {t("demo.offline")}</>}
                 </button>
                 <button className={`btn ${state.sensorConnected ? "btn-ghost" : "btn-warn"}`} disabled={real} onClick={() => gw.setSensorConnected(!state.sensorConnected)}
-                  title="Unplug: the phone keeps running but gets no readings; after 5 minutes it warns the owner">
-                  {state.sensorConnected ? <><Unplug size={16} /> Unplug sensor</> : <><Plug size={16} /> Plug in sensor</>}
+                  title={t("demo.unplugTitle")}>
+                  {state.sensorConnected ? <><Unplug size={16} /> {t("demo.unplug")}</> : <><Plug size={16} /> {t("demo.plugIn")}</>}
                 </button>
-                <button className="btn btn-ghost" onClick={() => void gw.startBaseline()} title="Re-learn normal vibration, e.g. after a repair">
-                  <RotateCcw size={16} /> Re-learn
+                <button className="btn btn-ghost" onClick={() => void gw.startBaseline()} title={t("demo.relearnTitle")}>
+                  <RotateCcw size={16} /> {t("demo.relearn")}
                 </button>
               </div>
               <div className="sync-row">
                 <CloudUpload size={16} />
-                <span><b>{state.synced}</b> uploaded</span>
-                <span><b>{state.queued}</b> waiting{!state.online && " (offline)"}</span>
-                <span title="Every reading is saved on this device before upload and kept for 30 days"><b>{state.stored}</b> on this device</span>
-                {state.duplicates > 0 && <span><b>{state.duplicates}</b> already stored</span>}
+                <span><b>{state.synced}</b> {t("demo.uploaded")}</span>
+                <span><b>{state.queued}</b> {t("demo.waiting")}{!state.online && t("demo.offlineTag")}</span>
+                <span title={t("demo.storedTitle")}><b>{state.stored}</b> {t("demo.onDevice")}</span>
+                {state.duplicates > 0 && <span><b>{state.duplicates}</b> {t("demo.alreadyStored")}</span>}
               </div>
             </section>
 
             <section className="demo-section">
-              <h3>Inject a fault</h3>
-              <p className="muted small">{real ? "Off while a real input is in use: faults come from the motor itself." : "Watch the monitor react: alert, diagnosis, then a repair plan for the owner."}</p>
+              <h3>{t("demo.injectFault")}</h3>
+              <p className="muted small">{real ? t("demo.realInputHint") : t("demo.simFaultHint")}</p>
               <div className="demo-faults">
                 {DEMO_FAULTS.map((f) => (
                   <motion.button key={f.id} whileTap={{ scale: 0.97 }} disabled={learning || real}
                     className={`fault-btn ${state.fault === f.id ? "active" : ""}`} onClick={() => gw.injectFault(f.id, state.progressive)}>
                     <span className="fault-emoji">{f.tag}</span>
                     <span className="demo-fault-text">
-                      {f.id === "none" ? "Healthy / repaired" : FAULT_LABELS[f.id]}
-                      <small>{f.hint}</small>
+                      {f.id === "none" ? t("demo.healthyRepaired") : t(`signals.fault_${f.id}`)}
+                      <small>{t(f.hintKey)}</small>
                     </span>
                   </motion.button>
                 ))}
               </div>
               <label className="toggle">
                 <input type="checkbox" checked={state.progressive} onChange={(e) => gw.injectFault(state.fault, e.target.checked)} />
-                Wear gets worse over time
+                {t("demo.progressive")}
               </label>
               {state.fault !== "none" && (
                 <div className="severity">
-                  <span>Fault severity</span>
+                  <span>{t("demo.severity")}</span>
                   <div className="sev-track"><motion.div className="sev-fill" animate={{ width: `${state.severity * 100}%` }} /></div>
                   <span>{Math.round(state.severity * 100)}%</span>
                 </div>
               )}
-              {learning && <p className="hint">Faults unlock once the baseline is learned.</p>}
+              {learning && <p className="hint">{t("demo.unlockHint")}</p>}
             </section>
           </motion.aside>
         </>

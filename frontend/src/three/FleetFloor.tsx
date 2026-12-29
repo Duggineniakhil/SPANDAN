@@ -8,6 +8,7 @@ import { useFrame } from "@react-three/fiber";
 import { useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import type { FleetMachine } from "../lib/api";
+import { useT } from "../lib/i18n";
 import { PinLayer, RED, Stage, Studio, VOLT, healthTint, type Pin } from "./kit";
 
 const GAP = 2.6;
@@ -145,6 +146,7 @@ function CameraGlide({ target, span }: { target: [number, number] | null; span: 
 }
 
 export default function FleetFloor({ fleet, selected, onSelect }: { fleet: FleetMachine[]; selected: string | null; onSelect: (id: string) => void }) {
+  const { t } = useT();
   const pos = useMemo(() => layout(fleet.length), [fleet.length]);
   const span = useMemo(() => Math.max(GAP, ...pos.map(([x, z]) => Math.max(Math.abs(x), Math.abs(z)) * 2 + GAP)), [pos]);
   const idx = fleet.findIndex((m) => m.machine_id === selected);
@@ -161,7 +163,7 @@ export default function FleetFloor({ fleet, selected, onSelect }: { fleet: Fleet
         <b>{m.name}</b>
         <span>
           {v.health === null ? m.state : `${Math.round(v.health)}%`}
-          {v.alert ? " · ALERT" : m.pending_plan_id ? " · PLAN WAITING" : ""}
+          {v.alert ? t("fleet.floorAlert") : m.pending_plan_id ? t("fleet.floorPlanWaiting") : ""}
         </span>
       </div>
     );

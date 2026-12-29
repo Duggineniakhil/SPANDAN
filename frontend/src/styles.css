@@ -1458,12 +1458,22 @@ textarea:focus {
   gap: 10px;
 }
 
-.lang-cloud span {
+.lang-cloud span,
+.lang-cloud button {
   padding: 10px 16px;
   border-radius: 999px;
   background: var(--paper);
   border: 1px solid var(--line);
   font-size: 19px;
+  color: inherit;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.lang-cloud button[aria-pressed="true"] {
+  border: 2px solid var(--ink);
+  padding: 9px 15px;
+  background: var(--wheat-wash);
 }
 
 .closing {
@@ -2287,17 +2297,40 @@ html { scroll-behavior: smooth; }
   background: var(--night);
   color: var(--on-night);
   overflow: hidden;
-  padding: 18px 0;
+  padding: 13px 0;
 }
 .lang-strip-track {
   display: flex;
-  gap: 48px;
+  align-items: center;
+  gap: 24px;
   width: max-content;
   animation: lang-slide 60s linear infinite;
   font-size: 26px;
   font-weight: 500;
 }
-.lang-strip-track span:nth-child(3n) { color: #e8c77e; }
+.lang-strip-track span:nth-child(3n),
+.lang-strip-track button:nth-child(3n) { color: #e8c77e; }
+.lang-strip-track button {
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  padding: 4px 12px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.lang-strip-track button:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.24);
+}
+.lang-strip-track button[aria-pressed="true"] {
+  background: rgba(232, 199, 126, 0.16);
+  border-color: #e8c77e;
+}
+.lang-strip:hover .lang-strip-track,
+.lang-strip:focus-within .lang-strip-track {
+  animation-play-state: paused;
+}
 @keyframes lang-slide { to { transform: translateX(-33.333%); } }
 
 .problem { gap: 36px; }
